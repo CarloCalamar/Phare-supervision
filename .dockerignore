@@ -1,0 +1,22 @@
+# Ce qui ne doit JAMAIS entrer dans l'image.
+#
+# config.json contient le mot de passe des agents NSClient++ et la communauté
+# SNMP : il est monté depuis l'hôte en lecture seule, jamais copié. Une image
+# se pousse, se partage et se conserve — un secret qui y entre en ressort.
+config.json
+config.json.*
+
+# Données d'exploitation : elles appartiennent à l'hôte, pas à l'image.
+donnees/
+
+# Spécifique à Windows
+*.cmd
+Lancer*.cmd
+
+# Bruit
+.git
+.gitignore
+*.log
+*.tmp
+
+config.docker.json

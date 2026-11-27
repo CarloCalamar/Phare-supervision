@@ -1,0 +1,142 @@
+/* Phare — menu « Services en ligne » (13/11/2026, services.js) : les pannes des services dont le
+   parc dépend, d'après les pages de statut de leurs éditeurs. Et, plus bas, le bouton et la fenêtre
+   « Déclarer chez Orange » des alertes d'un routeur (app.js, declarerChezOrange). */
+.services { display: flex; flex-direction: column; gap: 16px; }
+.services[hidden] { display: none; }
+.sv-tete h2 { margin: 0; font-size: 22px; }
+.sv-sous { margin: 4px 0 0; color: var(--texte-doux); font-size: 13.5px; }
+
+/* le verdict : une phrase, sa pastille */
+.sv-verdict {
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px 18px; border-radius: 12px;
+  border: 1px solid var(--bord); border-left: 5px solid var(--etat-ok); background: var(--fond-carte);
+}
+.sv-verdict[data-etat="alerte"] { border-left-color: var(--etat-alerte); background: color-mix(in srgb, var(--etat-alerte) 7%, var(--fond-carte)); }
+.sv-verdict[data-etat="critique"] { border-left-color: var(--etat-critique); background: color-mix(in srgb, var(--etat-critique) 8%, var(--fond-carte)); }
+.sv-verdict[data-etat="inconnu"] { border-left-color: var(--bord-fort); }
+.sv-v-g {
+  flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--etat-ok); color: #fff; font-size: 15px; font-weight: 800;
+}
+.sv-verdict[data-etat="alerte"] .sv-v-g { background: var(--etat-alerte); border-radius: 6px; }
+.sv-verdict[data-etat="critique"] .sv-v-g { background: var(--etat-critique); clip-path: var(--forme-critique); border-radius: 0; }
+.sv-verdict[data-etat="inconnu"] .sv-v-g { background: var(--etat-inconnu); }
+.sv-v-t { display: grid; gap: 3px; min-width: 0; padding-top: 2px; }
+.sv-v-t strong { font-size: 16px; line-height: 1.3; }
+.sv-v-sous { font-size: 13px; color: var(--texte-doux); }
+.sv-v-lu { font-size: 12px; color: var(--texte-faible); }
+
+/* une carte par service suivi ; celles en panne d'abord (services.js) */
+.sv-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); gap: 14px; align-items: start; }
+.sv-carte {
+  display: grid; gap: 8px; min-width: 0; padding: 14px 16px 12px; border-radius: 12px;
+  border: 1px solid var(--bord); border-left: 4px solid var(--etat-ok); background: var(--fond-carte);
+}
+.sv-carte[data-etat="mineur"] { border-left-color: var(--accent); }
+.sv-carte[data-etat="degrade"] { border-left-color: var(--etat-alerte); }
+.sv-carte[data-etat="panne"] { border-left-color: var(--etat-critique); }
+.sv-carte[data-etat="inconnu"], .sv-carte[data-etat="attente"] { border-left-color: var(--bord-fort); }
+.sv-carte[data-alerte][data-etat="degrade"] { background: color-mix(in srgb, var(--etat-alerte) 6%, var(--fond-carte)); }
+.sv-carte[data-alerte][data-etat="panne"] { background: color-mix(in srgb, var(--etat-critique) 7%, var(--fond-carte)); }
+/* (depuis une alerte : la carte de ce service, entourée quelques secondes) */
+.sv-carte.sv-montree { box-shadow: 0 0 0 2px var(--accent); scroll-margin-top: 16px; }
+.sv-c-tete { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sv-c-tete h3 { margin: 0; font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
+.sv-pastille {
+  flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--etat-ok); color: #fff; font-size: 11px; font-weight: 800;
+}
+.sv-pastille[data-etat="mineur"] { background: var(--accent); font-style: italic; font-family: Georgia, serif; }
+.sv-pastille[data-etat="degrade"] { background: var(--etat-alerte); border-radius: 4px; }
+.sv-pastille[data-etat="panne"] { background: var(--etat-critique); clip-path: var(--forme-critique); border-radius: 0; }
+.sv-pastille[data-etat="inconnu"], .sv-pastille[data-etat="attente"] { background: var(--etat-inconnu); }
+.sv-etat { margin-left: auto; flex: none; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--bord-fort); font-size: 12px; font-weight: 600; color: var(--texte-doux); white-space: nowrap; }
+.sv-carte[data-etat="ok"] .sv-etat { color: var(--etat-ok); border-color: color-mix(in srgb, var(--etat-ok) 45%, var(--bord)); }
+.sv-carte[data-etat="degrade"] .sv-etat { color: var(--puce-alerte-encre); background: var(--puce-alerte-fond); border-color: var(--etat-alerte); }
+.sv-carte[data-etat="panne"] .sv-etat { color: var(--puce-critique-encre); background: var(--puce-critique-fond); border-color: var(--etat-critique); }
+.sv-usage { margin: -4px 0 0; font-size: 12.5px; color: var(--texte-doux); }
+.sv-rien { margin: 0; font-size: 13px; color: var(--texte-doux); }
+.sv-erreur { margin: 0; font-size: 12.5px; color: var(--etat-alerte); }
+.sv-aide { margin: 0; font-size: 12.5px; color: var(--texte-doux); }
+.sv-c-pied { display: flex; align-items: baseline; gap: 10px; padding-top: 6px; border-top: 1px solid var(--bord); font-size: 12px; }
+.sv-lu { color: var(--texte-faible); }
+.sv-lien, .sv-r-titre, .sv-inc-titre { color: var(--accent); font-weight: 600; text-decoration: none; }
+.sv-lien { margin-left: auto; }
+.sv-lien:hover, .sv-r-titre:hover, .sv-inc-titre:hover { text-decoration: underline; text-underline-offset: 2px; }
+.sv-lien:focus-visible, .sv-r-titre:focus-visible, .sv-inc-titre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+/* un incident : ce qu'en dit l'éditeur */
+.sv-incs { display: grid; gap: 8px; }
+.sv-inc { display: grid; gap: 5px; min-width: 0; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--bord); background: var(--fond-doux); }
+.sv-inc[data-calme] { background: transparent; border-style: dashed; }
+.sv-inc-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; }
+.sv-inc-imp { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--texte-doux); }
+.sv-inc[data-impact="degrade"]:not([data-calme]) .sv-inc-imp { color: var(--etat-alerte); }
+.sv-inc[data-impact="panne"]:not([data-calme]) .sv-inc-imp { color: var(--etat-critique); }
+.sv-inc-titre { color: var(--texte); font-size: 14px; overflow-wrap: anywhere; }
+.sv-inc-vo { margin: -2px 0 0; font-size: 12px; color: var(--texte-doux); font-style: italic; overflow-wrap: anywhere; }
+.sv-inc-meta, .sv-inc-touches, .sv-inc-suite, .sv-inc-note { margin: 0; font-size: 12.5px; color: var(--texte-doux); overflow-wrap: anywhere; }
+.sv-inc-note { color: var(--texte-faible); }
+.sv-lib { color: var(--texte-faible); font-weight: 600; }
+.sv-inc-actuel { margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--bord-fort); font-size: 12.5px; line-height: 1.45; color: var(--texte); overflow-wrap: anywhere; }
+.sv-plus { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.sv-plus:hover { text-decoration: underline; }
+
+/* dessous : les incidents terminés, et les services suivis */
+.sv-bas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 16px; align-items: start; }
+.sv-bas .carte { margin: 0; min-width: 0; }
+.sv-bas h3 { margin: 0 0 10px; font-size: 15.5px; }
+.sv-r-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 13px; }
+.sv-r-liste li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.sv-r-titre { font-weight: 500; overflow-wrap: anywhere; }
+.sv-r-quand { flex-basis: 100%; font-size: 12px; color: var(--texte-faible); }
+.sv-suivis { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+.sv-s { display: flex; align-items: flex-start; gap: 10px; padding: 6px 4px; border-radius: 7px; cursor: pointer; }
+.sv-s:hover { background: var(--fond-doux); }
+.sv-s input { flex: none; margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.sv-s-t { display: grid; gap: 1px; min-width: 0; font-size: 13px; }
+.sv-s-usage { color: var(--texte-doux); font-size: 12.5px; }
+.sv-s-seuil { color: var(--texte-faible); font-size: 12px; }
+
+/* --- (13/11) « Déclarer chez Orange » : le bouton d'une alerte de routeur, et sa fenêtre --- */
+.a-orange-btn {
+  white-space: nowrap; cursor: pointer; font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 7px;
+  border: 1px solid var(--bord-fort); background: transparent; color: var(--texte);
+}
+.a-orange-btn:hover { border-color: var(--accent); color: var(--accent); }
+.a-orange-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.milieu > .a-orange-btn { margin-top: 6px; }
+.ps-v-alertes .a-orange-btn { padding: 1px 9px; font-size: 11.5px; font-weight: 600; }
+.dlg-orange {
+  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--bord-fort); border-radius: 14px;
+  background: var(--fond-carte); color: var(--texte); box-shadow: 0 18px 50px rgb(0 0 0 / .3);
+}
+.dlg-orange::backdrop { background: rgb(8 12 18 / .5); }
+.do-form { display: grid; gap: 12px; padding: 18px 20px 20px; }
+.do-tete { display: flex; align-items: center; gap: 12px; }
+.do-tete h2 { margin: 0; font-size: 18px; }
+.do-fermer { margin-left: auto; width: 32px; height: 32px; border: 1px solid var(--bord); border-radius: 8px; background: var(--fond-doux); color: var(--texte-doux); font-size: 20px; line-height: 1; cursor: pointer; }
+.do-fermer:hover { color: var(--texte); border-color: var(--bord-fort); }
+.do-resume { margin: -4px 0 0; font-size: 13.5px; color: var(--texte-doux); }
+.do-etapes { margin: 0; padding-left: 22px; display: grid; gap: 12px; font-size: 13.5px; line-height: 1.5; }
+.do-etapes li::marker { font-weight: 700; color: var(--accent); }
+.do-champ { display: inline-flex; align-items: center; gap: 6px; margin: 2px 2px 2px 0; padding: 2px 3px 2px 8px; border: 1px solid var(--bord-fort); border-radius: 7px; background: var(--fond-doux); vertical-align: middle; }
+.do-champ code { font-family: var(--police-mono); font-size: 12.5px; color: var(--texte); overflow-wrap: anywhere; }
+.do-copier { padding: 1px 8px; border: 1px solid var(--bord); border-radius: 5px; background: var(--fond-carte); color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.do-copier:hover { border-color: var(--accent); }
+.do-aide, .do-ou { font-size: 12.5px; color: var(--texte-doux); }
+.do-refs { margin-top: 4px; }
+.do-texte {
+  display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--bord-fort); border-radius: 8px;
+  background: var(--fond); color: var(--texte); font: inherit; font-size: 13px; line-height: 1.45; resize: vertical;
+}
+.do-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.do-suite { display: grid; gap: 8px; padding: 12px 14px; border: 1px dashed var(--bord-fort); border-radius: 10px; }
+.do-suite.do-suite-active { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.do-suite h3 { margin: 0; font-size: 14px; }
+.do-l-ligne { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.do-l { display: grid; gap: 3px; font-size: 12.5px; color: var(--texte-doux); }
+.do-l input { min-width: 0; width: 210px; max-width: 100%; padding: 6px 9px; border: 1px solid var(--bord-fort); border-radius: 7px; background: var(--fond); color: var(--texte); font: inherit; font-size: 13px; }
+.do-l input:focus-visible, .do-texte:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.do-erreur { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--etat-critique); }
+.do-erreur[hidden] { display: none; }

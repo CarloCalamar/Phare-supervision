@@ -1,0 +1,57 @@
+{
+  "_aide": "Profil réseau : les CONVENTIONS D'ADRESSAGE de votre parc, ce que Phare peut deviner d'une adresse. Copiez ce fichier en donnees/profil-reseau.json et adaptez-le ; chaque section est facultative, une section absente = aucune convention. Les modèles d'adresse emploient {n} pour le numéro du site (ici « 192.168.{n}.0/24 » : le site n° 10 a le réseau 192.168.10.0/24). Phare relit ce fichier à son démarrage. Voir moteur/Profil.ps1 et INSTALLATION.md.",
+
+  "routeurs": {
+    "_aide": "dernierOctet : la fin d'adresse du routeur de chaque site (null : aucune). physiques : ses adresses réelles derrière une adresse partagée (VRRP/HSRP), reconnues comme routeur quand elles n'ont aucun port ouvert. exclus : les réseaux où cette fin d'adresse n'est PAS un routeur (datacenter…). interfaces : les routeurs qui répondent sur plusieurs réseaux, à réunir sur une ligne — la première adresse est la principale.",
+    "dernierOctet": 254,
+    "physiques": [252, 253],
+    "exclus": ["192.168.1.0/24"],
+    "interfaces": [
+      { "nom": "le routeur du siège", "ips": [["192.168.1.254", "VLAN 1"], ["192.168.101.254", "VLAN 11 · Utilisateurs"], ["192.168.110.254", "VLAN 20 · Wi-Fi"]] }
+    ]
+  },
+
+  "switchs": {
+    "_aide": "Les équipements réseau d'un site, de .debut (le switch principal) à .fin. Un simple indice : le SNMP, le nom ou le contrôleur UniFi le confirment ou le contredisent.",
+    "debut": 240,
+    "fin": 249
+  },
+
+  "telephonie": {
+    "_aide": "site : le réseau d'un site ; reseau : sa téléphonie ; autocom : l'adresse de son autocom (IPBX) ; vlan : le VLAN de la voix. Laissez vide ce que votre parc ne suit pas.",
+    "site": "192.168.{n}.0/24",
+    "reseau": "172.20.{n}.0/24",
+    "autocom": "172.20.{n}.1",
+    "vlan": 100
+  },
+
+  "vlans": {
+    "_aide": "Les numéros de VLAN habituels d'un site : son réseau, son Wi-Fi, son réseau usagers (box). null : inconnu.",
+    "site": 1,
+    "wifi": 20,
+    "usagers": null
+  },
+
+  "_zonesServeurs": "Où sont vos serveurs : hors de ces réseaux, une page web ou un port de base de données ne fait pas un « serveur ». Liste vide : aucune restriction.",
+  "zonesServeurs": ["192.168.1.0/24"],
+  "_dmz": "Vos réseaux de DMZ (affichés comme tels sur le plan).",
+  "dmz": [],
+  "_vpn": "Vos réseaux VPN { réseau : nom } : leurs postes ne sont ni un site, ni un réseau inconnu.",
+  "vpn": { "192.168.250.0/24": "VPN des nomades" },
+
+  "_datacenters": "Vos datacenters (facultatif) : chacun devient un site de la carte, repéré par l'adresse de son routeur ; un nœud de cluster peut y être suivi. Voir l'exemple ci-dessous (cle, nom, role nominal|secours, cidr, adresse, commune, lon, lat, routeur{ip,nom,ref}, noeud{ip,nom,simplivity,esx}).",
+  "datacenters": [],
+  "_arbitre": "Le témoin d'un cluster étiré entre deux datacenters (adresse), vide : aucun.",
+  "arbitre": "",
+
+  "_baux": "Des baux DHCP connus d'avance, pour des appareils sans autre identité : { adresse : { mac, nom, fab, reserve } }.",
+  "baux": {},
+
+  "noms": {
+    "_aide": "Les noms à citer dans les consignes et sur la télé : le serveur qui héberge Phare, l'outil de mise à jour de ses conteneurs, l'endroit d'où la GPO installe l'agent NSClient++, le lieu où est la télé (« la DG », « l'accueil »…).",
+    "serveurPhare": "",
+    "outilConteneurs": "",
+    "kitAgent": "",
+    "lieuTele": ""
+  }
+}

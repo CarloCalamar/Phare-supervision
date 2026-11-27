@@ -1,0 +1,264 @@
+/* Phare — onglet « Sécurité » (03/11/2026). Les lignes reprennent celles de la
+   conformité (.cv-liste, .conf-ligne, app.css) ; s'y ajoutent la synthèse en
+   quatre chiffres, la liste des avis du CERT-FR et le classement des sites. */
+.securite { display: flex; flex-direction: column; gap: 16px; }
+.securite[hidden] { display: none; }
+.sec-tete h2 { margin: 0; font-size: 22px; }
+.sec-sous { margin: 4px 0 0; color: var(--texte-doux); font-size: 13.5px; }
+
+/* la synthèse */
+.sec-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.sec-chiffre {
+  display: grid; gap: 2px; align-content: start; text-align: left; padding: 14px 16px; border-radius: 12px;
+  border: 1px solid var(--bord); border-left: 5px solid var(--etat-ok); background: var(--fond-carte); color: var(--texte); font: inherit; cursor: pointer;
+}
+.sec-chiffre:disabled { cursor: default; }
+.sec-chiffre[data-niveau="alerte"] { border-left-color: var(--etat-alerte); }
+.sec-chiffre[data-niveau="critique"] { border-left-color: var(--etat-critique); }
+.sec-chiffre strong { font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.sec-chiffre[data-niveau="critique"] strong { color: var(--etat-critique); }
+.sec-chiffre[data-niveau="alerte"] strong { color: var(--etat-alerte); }
+.sec-c-lib { font-weight: 600; font-size: 14px; }
+.sec-c-sous { font-size: 12px; color: var(--texte-doux); }
+.sec-chiffre:not(:disabled):hover .sec-c-lib { text-decoration: underline; text-underline-offset: 2px; }
+.sec-chiffre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* (13/11) UNE PAGE PAR ONGLET : les avis du CERT-FR, les postes et leurs logiciels,
+   l'infrastructure et les sites, le BPDU Guard. Dans un onglet, les cartes côte à côte. */
+.sec-onglets { align-self: flex-start; margin: 0; flex-wrap: wrap; max-width: 100%; }
+/* (le nombre d'avis : un compte, pas une alarme — les failles exploitées ont leur tuile et la pastille du menu) */
+#secVeilleCompte.a-o-n { background: transparent; color: var(--texte-doux); border: 1px solid var(--bord-fort); line-height: 16px; }
+/* (deux cartes côte à côte dès 976 px de large : un portable à 1366 px en fait partie) */
+.sec-panneau { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 16px; align-items: start; }
+.sec-panneau[hidden] { display: none; }
+.sec-carte { margin: 0; min-width: 0; }
+.sec-carte h3 { margin: 0 0 12px; font-size: 15.5px; }
+.sec-veille { grid-column: 1 / -1; }
+/* « Mises à jour et hygiène » (« Postes et logiciels » jusqu'au lot 168) : les deux cartes l'une sous l'autre, leurs lignes en colonnes alignées.
+   Côte à côte, la carte « Hygiène » (7 lignes) laissait 330 px de vide à côté de celle des logiciels (11). */
+.sec-panneau[data-onglet="postes"] { grid-template-columns: minmax(0, 1fr); }
+.sec-panneau[data-onglet="postes"] .cv-liste { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 6px 12px; }
+
+/* les avis du CERT-FR : sur deux colonnes quand l'écran le permet (26 avis faisaient 3 800 px) —
+   on lit de gauche à droite, les failles exploitées en tête. Deux colonnes dès 972 px (un portable
+   à 1366 px), jamais trois : ce sont des phrases, pas des étiquettes. */
+.sec-avis { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(480px, calc(50% - 6px))), 1fr)); gap: 8px 12px; }
+.sec-a { align-content: start; }
+.sec-a { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--bord); border-left: 4px solid var(--etat-ok); background: var(--fond-doux); display: grid; gap: 4px; }
+.sec-a[data-niveau="alerte"] { border-left-color: var(--etat-alerte); }
+.sec-a[data-niveau="critique"] { border-left-color: var(--etat-critique); }
+.sec-a-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.sec-a-type { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--texte-doux); }
+.sec-a[data-niveau="critique"] .sec-a-type { color: var(--etat-critique); }
+.sec-a-titre { font-weight: 600; color: var(--texte); text-decoration: none; }
+.sec-a-titre:hover { text-decoration: underline; text-underline-offset: 2px; }
+.sec-a-titre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.sec-a-date { margin-left: auto; font-size: 12px; color: var(--texte-faible); white-space: nowrap; }
+.sec-a { min-width: 0; overflow-wrap: anywhere; }
+.sec-a-marques { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+/* (une liste de CVE ne doit pas élargir la fiche sur un téléphone) */
+.sec-a-marques .svc-resume { white-space: normal; }
+.sec-a-risque { font-size: 12px; color: var(--texte-doux); }
+.sec-a-prod { font-size: 13px; color: var(--texte-doux); }
+.sec-a-voir {
+  justify-self: start; margin-top: 2px; padding: 4px 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--accent);
+}
+.sec-a-voir:hover { text-decoration: underline; text-underline-offset: 2px; }
+.sec-a-voir:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.sec-a-prod strong { color: var(--texte); }
+/* ce que vise un avis « à vérifier », pour le comparer au parc (06/11) */
+.sec-a-vise { font-size: 12.5px; color: var(--texte-doux); padding-left: 9px; border-left: 2px solid var(--bord-fort); max-width: 110ch; overflow-wrap: anywhere; }
+.sec-a-prod[data-statut="concerne"] strong { color: var(--etat-alerte); }
+.sec-a[data-niveau="critique"] .sec-a-prod[data-statut="concerne"] strong { color: var(--etat-critique); }
+
+/* les sites les plus exposés */
+.sec-sites { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sec-site {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 11em) minmax(60px, 1fr); gap: 2px 12px; align-items: center;
+  padding: 6px 4px; border: 0; border-radius: 6px; background: none; color: var(--texte); font: inherit; text-align: left; cursor: pointer;
+}
+.sec-site:hover { background: var(--fond-doux); }
+.sec-site:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sec-s-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.sec-s-barre { height: 8px; border-radius: 4px; background: var(--fond-doux); overflow: hidden; }
+.sec-s-barre i { display: block; height: 100%; border-radius: 4px; background: var(--etat-alerte); }
+.sec-s-detail { grid-column: 1 / -1; font-size: 12px; color: var(--texte-doux); }
+
+/* une ligne sans suite (certificats, services hors schéma) : pas l'allure d'un lien */
+.securite .conf-ligne:disabled { cursor: default; color: inherit; opacity: 1; }
+.securite .conf-ligne:disabled:hover .conf-texte { text-decoration: none; }
+
+/* les prises des bornes Wi-Fi (BPDU Guard, 03/11) : filtres en pastilles, puis
+   les prises groupées par switch, une ligne par prise (port, bornes, raison) */
+.sec-bpdu { grid-column: 1 / -1; }
+.sec-b-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.sec-b-tete h3 { margin-bottom: 4px; }
+.sec-b-export { padding: 6px 13px; font-size: 12.5px; }
+.sec-b-export[hidden] { display: none; }
+.sec-bpdu > .sec-sous { margin: 0 0 12px; max-width: 80ch; }
+.sec-b-filtres { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.sec-b-filtre {
+  display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 13px; border-radius: 999px;
+  border: 1px solid var(--bord); background: var(--fond-doux); color: var(--texte-doux); font: inherit; font-size: 13px; cursor: pointer;
+}
+.sec-b-filtre strong { color: var(--texte); font-variant-numeric: tabular-nums; }
+.sec-b-filtre[data-niveau="critique"] strong { color: var(--etat-critique); }
+.sec-b-filtre[data-niveau="alerte"] strong { color: var(--etat-alerte); }
+.sec-b-filtre[data-niveau="ok"] strong { color: var(--etat-ok); }
+.sec-b-filtre:hover { color: var(--texte); border-color: var(--bord-fort); }
+.sec-b-filtre[aria-pressed="true"] { color: var(--texte); background: var(--fond-carte); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.sec-b-filtre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sec-b-maillage, .sec-b-expl { margin: 0 0 12px; font-size: 13px; color: var(--texte-doux); max-width: 80ch; }
+.sec-bpdu .au-ok { margin: 0 0 12px; }
+
+/* (13/11) les switchs en cartes côte à côte : 59 switchs l'un sous l'autre faisaient 6 100 px.
+   En colonnes « maçonnées » — les cartes s'empilent de haut en bas dans chaque colonne : pas de
+   vide sous un petit switch posé à côté d'un grand (une grille alignait les rangées). */
+.sec-b-switchs { columns: 470px; column-gap: 12px; }
+.sec-b-sw { break-inside: avoid; margin: 0 0 10px; border: 1px solid var(--bord); border-radius: 10px; overflow: hidden; min-width: 0; container-type: inline-size; }
+/* le choix du site, à côté de l'export */
+.sec-b-site {
+  margin-left: auto; max-width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--bord-fort);
+  background: var(--fond); color: var(--texte); font: inherit; font-size: 13px;
+}
+.sec-b-site[hidden] { display: none; }
+.sec-b-sw-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 7px 12px; background: var(--fond-doux); border-bottom: 1px solid var(--bord); }
+.sec-b-sw-info { font-size: 12px; color: var(--texte-doux); }
+.sec-b-lien {
+  padding: 0; border: 0; background: none; font: inherit; color: var(--texte); cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--bord-fort); text-underline-offset: 2px;
+}
+.sec-b-lien:hover { color: var(--accent); text-decoration-color: currentColor; }
+.sec-b-lien:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.sec-b-sw-nom { font-weight: 700; font-size: 14px; }
+.sec-b-ports { list-style: none; margin: 0; padding: 0; }
+.sec-b-ports li {
+  display: grid; grid-template-columns: minmax(7em, 10em) minmax(0, 17em) minmax(0, 1fr); gap: 3px 14px; align-items: baseline;
+  padding: 7px 12px; border-left: 4px solid var(--etat-ok);
+}
+.sec-b-ports li + li { border-top: 1px solid var(--bord); }
+.sec-b-ports li[data-niveau="alerte"] { border-left-color: var(--etat-alerte); }
+.sec-b-ports li[data-niveau="critique"] { border-left-color: var(--etat-critique); }
+.sec-b-port { font-weight: 600; font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sec-b-port small { font-weight: 400; font-size: 12px; color: var(--texte-doux); }
+.sec-b-bornes { min-width: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.sec-b-marque {
+  display: inline-block; margin-left: 5px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--bord);
+  background: var(--fond-doux); color: var(--texte-doux); font-size: 11px; line-height: 17px; vertical-align: 1px;
+}
+.sec-b-plus, .sec-b-inconnue { color: var(--texte-doux); cursor: help; text-decoration: underline dotted; text-underline-offset: 2px; }
+.sec-b-raison { min-width: 0; font-size: 13px; color: var(--texte-doux); }
+.sec-b-ports li[data-niveau="critique"] .sec-b-raison { color: var(--texte); }
+
+/* toutes les prises des switchs (05/11) : les prises sans risque d'un switch en
+   une liste de ports, la commande d'un HP à copier ; sinon une ligne par prise */
+.sec-p-sur { padding: 8px 12px 10px; display: grid; gap: 6px; }
+.sec-p-sur p { margin: 0; }
+.sec-p-liste { font-size: 13.5px; overflow-wrap: anywhere; }
+.sec-p-liste strong { font-variant-numeric: tabular-nums; }
+.sec-p-liste span { color: var(--texte-doux); font-size: 13px; }
+.sec-p-attention { font-size: 13px; color: var(--texte); padding-left: 9px; border-left: 3px solid var(--etat-alerte); }
+.sec-p-cmd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.sec-p-cmd code {
+  font-family: var(--police-mono, ui-monospace, monospace); font-size: 12.5px; padding: 3px 8px; border-radius: 6px;
+  background: var(--fond-doux); border: 1px solid var(--bord); overflow-wrap: anywhere;
+}
+.sec-b-ports li.sec-p-ligne { grid-template-columns: minmax(7em, 12em) minmax(0, 1fr); }
+
+/* les bornes sans prise connue, par site */
+.sec-b-sites { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.sec-b-sites details { border: 1px solid var(--bord); border-radius: 8px; background: var(--fond-doux); }
+.sec-b-sites summary { padding: 7px 12px; cursor: pointer; font-size: 13.5px; }
+.sec-b-sites summary span { color: var(--texte-doux); }
+.sec-b-sites summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
+.sec-b-liste { margin: 0; padding: 4px 12px 9px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.sec-b-derriere { font-weight: 600; }
+
+@media (max-width: 760px) {
+  .sec-b-ports li { grid-template-columns: minmax(6em, auto) minmax(0, 1fr); }
+  .sec-b-raison { grid-column: 1 / -1; }
+}
+/* dans une carte étroite (trois de front) : le port et ses bornes, la raison dessous */
+@container (max-width: 620px) {
+  .sec-b-ports li { grid-template-columns: minmax(6em, auto) minmax(0, 1fr); }
+  .sec-b-ports li .sec-b-raison { grid-column: 1 / -1; }
+  .sec-b-ports li.sec-p-ligne { grid-template-columns: minmax(6em, auto) minmax(0, 1fr); }
+  .sec-b-ports li.sec-p-ligne .sec-b-raison { grid-column: 2; }
+}
+
+@media (max-width: 600px) {
+  .sec-chiffre strong { font-size: 24px; }
+  .sec-a-date { margin-left: 0; }
+}
+
+/* ---- les versions dans les conteneurs (lot 118) : une carte par conteneur, ses logiciels alignés dessous.
+   La couleur redit ce que le texte dit (le verdict est écrit) : risque orange ou rouge, « à mettre à jour » bleu doux. */
+/* (lot 168) « Mises à jour et hygiène » : les logiciels à mettre à jour — orange, rouge tant qu'un critique reste */
+#secPostesCompte.a-o-n:not(:empty) { background: color-mix(in srgb, var(--etat-alerte) 22%, transparent); color: var(--texte); border: 1px solid var(--etat-alerte); line-height: 16px; }
+#secPostesCompte.a-o-n[data-niveau="critique"]:not(:empty) { background: color-mix(in srgb, var(--etat-critique) 22%, transparent); border-color: var(--etat-critique); }
+#secContCompte.a-o-n:not(:empty) { background: color-mix(in srgb, var(--etat-alerte) 22%, transparent); color: var(--texte); border: 1px solid var(--etat-alerte); line-height: 16px; }
+.sec-ct-filtres { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
+.sec-ct-f { min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--bord); background: var(--fond-carte); color: var(--texte-doux); font: inherit; font-size: 13px; cursor: pointer; }
+.sec-ct-f[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--fond-carte)); color: var(--texte); font-weight: 600; }
+.sec-ct-f:disabled { opacity: .5; cursor: default; }
+.sec-ct-f:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sec-ct-liste { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 10px 14px; align-items: start; }
+.sec-ct { min-width: 0; padding: 10px 14px 12px; border-radius: 12px; border: 1px solid var(--bord); border-left: 5px solid var(--etat-ok); background: var(--fond-doux); display: grid; gap: 8px; }
+.sec-ct[data-niveau="alerte"] { border-left-color: var(--etat-alerte); }
+.sec-ct[data-niveau="critique"] { border-left-color: var(--etat-critique); }
+/* (lot 142, « en mode clair on a du mal à distinguer les différences de couleur bleu vert ») « à mettre à jour » n'est
+   plus l'accent sarcelle — en clair, presque le vert de « à jour » — mais l'indigo de l'information ; « à jour » se
+   dit aussi en vert sur sa pastille */
+.sec-ct[data-niveau="info"] { border-left-color: var(--etiq-info-bord); }
+.sec-ct[data-niveau="inconnu"] { border-left-color: var(--bord-fort); }
+.sec-ct-tete { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.sec-ct-nom { padding: 0; border: 0; background: none; color: var(--texte); font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.sec-ct-nom:not(:disabled):hover { text-decoration: underline; text-underline-offset: 2px; }
+.sec-ct-nom:disabled { cursor: default; }
+.sec-ct-nom:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.sec-ct-image { flex: 1 1 120px; min-width: 0; font-size: 12px; color: var(--texte-faible); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-ct-etat { flex: 0 0 auto; margin-left: auto; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--bord); color: var(--texte-doux); background: var(--fond-carte); }
+.sec-ct-etat[data-niveau="alerte"] { border-color: var(--etat-alerte); color: var(--etat-alerte); }
+.sec-ct-etat[data-niveau="critique"] { border-color: var(--etat-critique); color: var(--etat-critique); }
+.sec-ct-etat[data-niveau="info"] { border-color: var(--etiq-info-bord); color: var(--etiq-info); background: var(--etiq-info-fond); }
+.sec-ct-etat[data-niveau="ok"] { border-color: color-mix(in srgb, var(--etat-ok) 55%, var(--bord)); color: var(--etiq-ok); background: var(--etiq-ok-fond); }
+.sec-ct-rien { margin: 0; font-size: 12.5px; color: var(--texte-faible); }
+.sec-ct-comps { display: grid; gap: 4px; }
+.sec-ct-l { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 3px 0; border-top: 1px dashed var(--bord); font-size: 13px; min-width: 0; }
+.sec-ct-l:first-child { border-top: 0; }
+.sec-ct-l strong { min-width: 96px; font-weight: 600; }
+.sec-ct-v { min-width: 70px; font-variant-numeric: tabular-nums; color: var(--texte-doux); }
+.sec-ct-txt { flex: 1 1 180px; min-width: 0; color: var(--texte-doux); overflow-wrap: anywhere; }
+.sec-ct-l[data-niveau="critique"] .sec-ct-txt { color: var(--etat-critique); font-weight: 700; }
+.sec-ct-l[data-niveau="alerte"] .sec-ct-txt { color: var(--etat-alerte); font-weight: 600; }
+.sec-ct-conseil { flex: 1 1 100%; font-size: 12px; color: var(--texte-doux); }
+.sec-ct-avis { font-size: 12px; color: var(--accent); overflow-wrap: anywhere; }
+/* (lot 148) comment corriger : sous la ligne du logiciel, en étapes */
+.sec-ct-corr {
+  flex: 1 1 100%; margin: 4px 0 2px; padding: 7px 10px; border-radius: 8px; font-size: 12.5px; color: var(--texte);
+  background: color-mix(in srgb, var(--accent) 7%, var(--fond-carte)); border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--bord));
+}
+.sec-ct-corr > strong { display: block; min-width: 0; margin-bottom: 2px; font-size: 12px; color: var(--accent); }
+.sec-ct-etapes { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+.sec-ct-etapes code { font-family: var(--police-mono); font-size: 11.5px; padding: 0 4px; border-radius: 4px; background: var(--fond-doux); border: 1px solid var(--bord); overflow-wrap: anywhere; }
+.sec-ct-avis:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+/* (lot 166) NSClient++ : une nouvelle version disponible SANS risque connu — une information, avec la marche à suivre dépliable */
+.sec-maj { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--bord); border-left: 3px solid var(--accent); border-radius: 9px; background: var(--fond-doux); font-size: 13px; }
+.sec-maj > summary { cursor: pointer; list-style: none; line-height: 1.45; }
+.sec-maj > summary::-webkit-details-marker { display: none; }
+.sec-maj > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.sec-maj-i { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 50%; background: var(--accent); color: var(--accent-encre, #fff); font-size: 11px; font-weight: 800; }
+.sec-maj-qui { color: var(--texte-doux); }
+.sec-maj-note { margin: 10px 0 0; padding: 6px 10px; border-radius: 7px; background: var(--fond-carte); border: 1px solid var(--bord); font-size: 12.5px; color: var(--texte-doux); }
+.sec-maj-etapes { margin: 10px 0 2px; padding-left: 22px; display: grid; gap: 6px; color: var(--texte); line-height: 1.4; }
+/* (lot 167) SNMP par défaut : la liste des appareils, par famille, dans un cadre qui défile */
+.sec-snmp-liste { margin-top: 10px; max-height: 300px; overflow: auto; padding: 4px 10px 8px; border: 1px solid var(--bord); border-radius: 8px; background: var(--fond-carte); }
+.sec-snmp-fam { margin: 8px 0 4px; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--texte-faible); }
+.sec-snmp-liste ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 18px; }
+.sec-snmp-liste li { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 3px 0; border-bottom: 1px solid var(--bord); }
+.sec-snmp-liste li .lien-txt { font-weight: 600; white-space: nowrap; }
+.sec-snmp-ou { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texte-doux); font-size: 12.5px; }
+.sec-snmp-c { flex: none; font-size: 11.5px; color: var(--texte-faible); font-family: Consolas, "Cascadia Mono", monospace; }
+.sec-snmp-liste li[data-ecriture="1"] .sec-snmp-c { color: var(--etat-alerte); font-weight: 700; }

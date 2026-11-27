@@ -1,0 +1,16 @@
+Polices embarquées dans Phare (aucune n'est chargée depuis internet)
+
+- Inter (sous-ensemble latin, graisses 400 à 700) — texte de l'interface.
+  Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+- JetBrains Mono (sous-ensemble latin, graisses 500 et 600) — chiffres et adresses.
+  Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+- Fraunces (les seules lettres du mot « Phare », graisse 600) — le logo.
+  Copyright 2018 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces)
+
+Toutes trois sont publiées sous la SIL Open Font License 1.1 : textes complets
+dans OFL-inter.txt, OFL-jetbrainsmono.txt et OFL-fraunces.txt, à garder avec
+les fichiers .woff2. Récupérées le 30/10/2026 via Google Fonts.
+
+Fond de carte (geo-bretagne.json, dossier parent) : contours IGN Admin Express
+(via france-geojson) et centres des communes (geo.api.gouv.fr), Licence Ouverte
+Etalab 2.0 ; projetés et simplifiés par Phare.

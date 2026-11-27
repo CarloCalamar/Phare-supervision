@@ -1,0 +1,418 @@
+/* Phare — écran de connexion (02/11/2026).
+   Une nuit sur la mer. Le phare du logo TOURNE : deux faisceaux opposés, vus
+   de profil, raccourcissent en venant vers nous et la lanterne éclate quand
+   l'un d'eux nous fait face (toutes les 6 s) ; celui qui part derrière pâlit.
+   Autour : les balises d'un chenal vu du rivage (rouge à droite, verte à
+   gauche), une cardinale Est et une bouée d'eau saine, chacune avec son vrai
+   rythme de feu ; au loin un îlot et son phare, la côte et ses lumières, un
+   voilier qui passe ; la lune et son sillage, quelques vagues, une étoile
+   filante de temps en temps. Toujours de nuit, quel que soit le thème : c'est
+   la porte d'entrée, pas l'application.
+   Mouvements : transform et opacity SEULS, sur de petits calques — aucun grand
+   calque qui tourne (coûteux sur les postes sans carte graphique) — et tout
+   s'arrête si l'on préfère moins de mouvement. */
+
+.ecran-cnx {
+  --ec-nuit: #060c16; --ec-ciel: #10203a; --ec-or: #f4c95d; --ec-or-fonce: #d8a536;
+  --ec-encre: #e8eef5; --ec-doux: #a3b3c7; --ec-faible: #7a8da5;
+  --ec-carte: rgba(15, 25, 39, .97); --ec-bord: rgba(255, 255, 255, .09);
+  --ec-champ: #0a1320; --ec-champ-bord: #283a52; --ec-erreur: #ffa3a3;
+  --ec-lune: #efe6cf;
+  position: fixed; inset: 0; z-index: 90; overflow-x: hidden; overflow-y: auto;
+  display: grid; place-items: center; padding: 40px 16px 48px;
+  background: radial-gradient(130% 95% at 50% 12%, var(--ec-ciel) 0%, #0a1528 46%, var(--ec-nuit) 100%);
+  color: var(--ec-encre); font-family: var(--police); color-scheme: dark;
+}
+.ecran-cnx[hidden] { display: none; }
+
+/* ================================================================= ciel === */
+.ec-decor { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.ec-defs { position: absolute; width: 0; height: 0; }
+/* les étoiles fixes */
+.ec-etoiles {
+  position: absolute; inset: 0 0 24% 0; opacity: .8;
+  background-image:
+    radial-gradient(1.2px 1.2px at 8% 14%, #fff, transparent), radial-gradient(1px 1px at 17% 38%, #cfe0ff, transparent),
+    radial-gradient(1.4px 1.4px at 26% 9%, #fff, transparent), radial-gradient(1px 1px at 33% 27%, #fff, transparent),
+    radial-gradient(1px 1px at 44% 6%, #dfe8ff, transparent), radial-gradient(1.3px 1.3px at 58% 17%, #fff, transparent),
+    radial-gradient(1px 1px at 66% 34%, #cfe0ff, transparent), radial-gradient(1.2px 1.2px at 74% 11%, #fff, transparent),
+    radial-gradient(1px 1px at 83% 26%, #fff, transparent), radial-gradient(1.4px 1.4px at 91% 8%, #dfe8ff, transparent),
+    radial-gradient(1px 1px at 96% 41%, #fff, transparent), radial-gradient(1px 1px at 4% 46%, #cfe0ff, transparent),
+    radial-gradient(1.1px 1.1px at 52% 44%, #fff, transparent), radial-gradient(1px 1px at 38% 52%, #dfe8ff, transparent);
+}
+/* quelques-unes scintillent */
+.ec-astres { position: absolute; inset: 0 0 24% 0; }
+.ec-astres i {
+  position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fff;
+  box-shadow: 0 0 5px 1px rgba(210, 225, 255, .55); animation: ec-scintille 4s ease-in-out infinite alternate;
+}
+.ec-astres i:nth-child(1) { left: 9%; top: 21%; animation-duration: 3.1s; animation-delay: -1.2s; }
+.ec-astres i:nth-child(2) { left: 22%; top: 7%; width: 2.6px; height: 2.6px; animation-duration: 4.6s; animation-delay: -.4s; }
+.ec-astres i:nth-child(3) { left: 36%; top: 30%; animation-duration: 3.7s; animation-delay: -2.9s; }
+.ec-astres i:nth-child(4) { left: 63%; top: 9%; animation-duration: 5.2s; animation-delay: -1.8s; }
+.ec-astres i:nth-child(5) { left: 71%; top: 27%; width: 2.6px; height: 2.6px; animation-duration: 3.4s; animation-delay: -.9s; }
+.ec-astres i:nth-child(6) { left: 84%; top: 37%; animation-duration: 4.2s; animation-delay: -3.3s; }
+.ec-astres i:nth-child(7) { left: 95%; top: 17%; animation-duration: 2.8s; animation-delay: -1.5s; }
+/* une étoile filante, toutes les 21 s */
+.ec-filante {
+  position: absolute; left: 12%; top: 9%; width: 120px; height: 1.6px; border-radius: 1px; opacity: 0;
+  background: linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, .95));
+  transform-origin: 100% 50%; animation: ec-filante 21s linear 5s infinite;
+}
+/* la lune en croissant, et son halo */
+.ec-lune {
+  position: absolute; top: 8%; right: 11%; width: 28px; height: 28px; border-radius: 50%;
+  box-shadow: inset -8px 3px 0 0 var(--ec-lune), 0 0 26px 3px rgba(239, 230, 207, .09);
+}
+
+/* ================================================================== mer === */
+.ec-mer {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 24%;
+  background: linear-gradient(180deg, #091526 0%, #050a13 100%);
+  border-top: 1px solid rgba(244, 201, 93, .14);
+}
+/* la lumière du phare effleure l'eau */
+.ec-mer::before {
+  content: ''; position: absolute; left: 50%; top: 0; width: min(560px, 80vw); height: 60%; transform: translateX(-50%);
+  background: radial-gradient(50% 100% at 50% 0%, rgba(244, 201, 93, .10), transparent 70%);
+}
+/* la brume de l'horizon : de quoi détacher la côte et l'îlot du ciel */
+.ec-mer::after {
+  content: ''; position: absolute; z-index: -1; left: 0; right: 0; bottom: 100%; height: 64px;
+  background: linear-gradient(to top, rgba(86, 118, 168, .15), rgba(86, 118, 168, 0));
+}
+/* le phare se reflète : une colonne de lumière qui s'allume à chaque éclat */
+.ec-reflet-phare {
+  position: absolute; left: 50%; top: 0; width: 120px; height: 100%; margin-left: -60px; opacity: .16;
+  background: radial-gradient(50% 100% at 50% 0%, rgba(244, 201, 93, .55), rgba(244, 201, 93, 0) 80%);
+  -webkit-mask-image: repeating-linear-gradient(to bottom, #000 0 2px, transparent 2px 6px);
+  mask-image: repeating-linear-gradient(to bottom, #000 0 2px, transparent 2px 6px);
+  animation: ec-reflet-eclat 6s ease-in-out infinite;
+}
+/* le sillage de la lune : une colonne à peine claire, et des reflets fins et
+   irréguliers qui s'allument et s'éteignent sur les vagues */
+.ec-sillage {
+  position: absolute; top: 0; bottom: 0; left: calc(89% - 64px); width: 100px;
+  background: radial-gradient(30% 100% at 50% 0%, rgba(239, 230, 207, .07), rgba(239, 230, 207, 0) 92%);
+}
+.ec-sillage i {
+  position: absolute; height: 1px; border-radius: 1px; opacity: .05;
+  background: linear-gradient(to right, rgba(239, 230, 207, 0), rgba(239, 230, 207, .9) 50%, rgba(239, 230, 207, 0));
+  animation: ec-miroite 3s ease-in-out infinite;
+}
+.ec-sillage i:nth-child(1) { top: 3%; left: 46%; width: 6px; animation-duration: 2.4s; animation-delay: -.3s; }
+.ec-sillage i:nth-child(2) { top: 8%; left: 41%; width: 9px; animation-duration: 3.1s; animation-delay: -1.7s; }
+.ec-sillage i:nth-child(3) { top: 12%; left: 52%; width: 7px; animation-duration: 2.7s; animation-delay: -.9s; }
+.ec-sillage i:nth-child(4) { top: 19%; left: 43%; width: 12px; animation-duration: 3.5s; animation-delay: -2.2s; }
+.ec-sillage i:nth-child(5) { top: 24%; left: 55%; width: 9px; animation-duration: 2.3s; animation-delay: -.5s; }
+.ec-sillage i:nth-child(6) { top: 31%; left: 35%; width: 14px; animation-duration: 3.3s; animation-delay: -1.3s; }
+.ec-sillage i:nth-child(7) { top: 37%; left: 49%; width: 12px; animation-duration: 2.9s; animation-delay: -2.6s; }
+.ec-sillage i:nth-child(8) { top: 45%; left: 29%; width: 18px; animation-duration: 3.8s; animation-delay: -.1s; }
+.ec-sillage i:nth-child(9) { top: 50%; left: 57%; width: 13px; animation-duration: 2.5s; animation-delay: -1.9s; }
+.ec-sillage i:nth-child(10) { top: 59%; left: 37%; width: 20px; animation-duration: 3.2s; animation-delay: -2.4s; }
+.ec-sillage i:nth-child(11) { top: 66%; left: 53%; width: 22px; animation-duration: 2.6s; animation-delay: -1.1s; }
+.ec-sillage i:nth-child(12) { top: 74%; left: 24%; width: 24px; animation-duration: 3.6s; animation-delay: -.7s; }
+.ec-sillage i:nth-child(13) { top: 83%; left: 48%; width: 26px; animation-duration: 2.8s; animation-delay: -2.9s; }
+.ec-sillage i:nth-child(14) { top: 92%; left: 31%; width: 32px; animation-duration: 3.4s; animation-delay: -1.5s; }
+/* la côte, à gauche : ses lumières, et le feu rouge d'une antenne */
+.ec-cote { position: absolute; left: 0; bottom: 100%; width: 24%; height: 40px; }
+.ec-cote svg { display: block; width: 100%; height: 100%; }
+.ec-cote .terre { fill: #040912; }
+.ec-cote .mat { fill: none; stroke: #0b1524; stroke-width: 1; }
+.ec-cote i, .ec-cote b { position: absolute; width: 2px; height: 2px; margin: -1px 0 0 -1px; border-radius: 50%; }
+.ec-cote i { background: #ffd08a; box-shadow: 0 0 4px 1px rgba(255, 196, 120, .5); }
+.ec-cote i:nth-of-type(1) { left: 8%; top: 54%; }
+.ec-cote i:nth-of-type(2) { left: 13%; top: 60%; animation: ec-veilleuse 7s ease-in-out -2s infinite; }
+.ec-cote i:nth-of-type(3) { left: 19%; top: 50%; }
+.ec-cote i:nth-of-type(4) { left: 42%; top: 44%; animation: ec-veilleuse 9s ease-in-out -5s infinite; }
+.ec-cote i:nth-of-type(5) { left: 57%; top: 56%; }
+.ec-cote b { left: 30.67%; top: 2.5%; background: #ff4a3d; box-shadow: 0 0 6px 2px rgba(255, 74, 61, .55); animation: ec-antenne 2.4s ease-in-out infinite; }
+/* l'îlot et son phare, au loin : deux éclats blancs toutes les 10 s */
+.ec-ilot { position: absolute; left: 70%; bottom: 100%; width: 44px; height: 24px; margin-left: -22px; }
+.ec-ilot svg { display: block; width: 100%; height: 100%; }
+.ec-ilot .roc { fill: #040912; }
+.ec-ilot .tour { fill: #0a1422; }
+.ec-ilot .lanterne { fill: #3a3018; }
+.ec-ilot .feu {
+  position: absolute; left: 50%; top: 23.5%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle, #fff 0 10%, rgba(255, 244, 214, .9) 22%, rgba(255, 244, 214, 0) 70%);
+  animation: ec-fl2-ilot 10s linear -4s infinite;
+}
+.ec-ilot .reflet {
+  position: absolute; left: 50%; top: 100%; width: 4px; height: 40px; margin-left: -2px; opacity: 0;
+  background: repeating-linear-gradient(to bottom, rgba(255, 244, 214, .7) 0 1.5px, transparent 1.5px 4.5px);
+  -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent);
+  animation: ec-fl2-ilot 10s linear -4s infinite;
+}
+/* quelques vagues qui roulent sur place */
+.ec-vague {
+  position: absolute; height: 6px; overflow: visible; fill: none; stroke: rgba(150, 185, 230, .22); stroke-width: 1.1;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 25%, #000 75%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 25%, #000 75%, transparent);
+  animation: ec-houle 7s ease-in-out infinite alternate;
+}
+.ec-vague.v1 { left: 4%; top: 32%; width: 64px; animation-duration: 6.4s; animation-delay: -2s; }
+.ec-vague.v2 { left: 13%; top: 64%; width: 110px; animation-duration: 7.6s; animation-delay: -5s; }
+.ec-vague.v3 { left: 61%; top: 24%; width: 76px; animation-duration: 6.9s; animation-delay: -1s; }
+.ec-vague.v4 { left: 83%; top: 60%; width: 120px; animation-duration: 8.1s; animation-delay: -3.5s; }
+.ec-vague.v5 { left: 43%; top: 86%; width: 150px; animation-duration: 7.2s; animation-delay: -6s; }
+.ec-vague.v6 { left: 64%; top: 74%; width: 96px; animation-duration: 6.6s; animation-delay: -4.2s; }
+/* un voilier passe (3 min d'un bord à l'autre) : feu de tête de mât, et feu
+   vert de tribord, puisqu'il file vers la droite */
+.ec-bateau { position: absolute; left: 0; top: 12%; width: 30px; height: 26px; margin-top: -23px; animation: ec-traverse 180s linear -50s infinite; }
+.ec-bateau .ec-flotte { position: absolute; inset: 0; transform-origin: 50% 90%; animation: ec-tangue 4.4s ease-in-out -1s infinite alternate; }
+.ec-bateau svg { display: block; width: 100%; height: 100%; }
+.ec-bateau .n-coque { fill: #03070d; }
+.ec-bateau .n-voile { fill: #1a283c; }
+.ec-bateau .n-foc { fill: #152236; }
+.ec-bateau .n-mat { fill: none; stroke: #0d1828; stroke-width: 1; }
+.ec-bateau i { position: absolute; border-radius: 50%; }
+.ec-bateau .tete { left: 50%; top: 10%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; background: #fffbe8; box-shadow: 0 0 5px 1px rgba(255, 251, 232, .75); }
+.ec-bateau .cote { left: 84%; top: 79%; width: 2.6px; height: 2.6px; margin: -1.3px 0 0 -1.3px; background: #7dffae; box-shadow: 0 0 5px 1px rgba(125, 255, 174, .7); }
+/* Les balises (système A, celui de nos côtes). Le chenal est vu du rivage :
+   les bateaux viennent vers nous, leur bâbord (rouge) est donc à NOTRE droite.
+   Chaque feu a son rythme de carte marine. */
+.ec-bouee { position: absolute; width: 20px; height: 40px; margin: -35px 0 0 -10px; transform: scale(var(--t, 1)); transform-origin: 50% 87.5%; }
+.ec-bouee .ec-flotte { position: absolute; inset: 0; transform-origin: 50% 87.5%; animation: ec-tangue 3.6s ease-in-out infinite alternate; }
+.ec-bouee svg { display: block; width: 100%; height: 100%; }
+.ec-bouee svg * { stroke: rgba(205, 220, 240, .16); stroke-width: .5; stroke-linejoin: round; }
+.ec-bouee .b-mat { fill: none; stroke: #1c2a3a; stroke-width: 1.1; }
+.ec-bouee .b-coque { fill: #0a121b; }
+.ec-bouee .b-vert { fill: #2a6b46; }
+.ec-bouee .b-rouge { fill: #9b3934; }
+.ec-bouee .b-noir { fill: #0e141b; }
+.ec-bouee .b-jaune { fill: #b58f35; }
+.ec-bouee .b-blanc { fill: #a9a59c; }
+.ec-bouee .feu {
+  position: absolute; left: 50%; top: 32%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle, #fff 0 9%, var(--c) 22%, transparent 70%);
+}
+.ec-bouee .reflet {
+  position: absolute; left: 50%; top: 87.5%; width: 6px; height: 34px; margin-left: -3px; opacity: 0;
+  background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--c) 75%, transparent) 0 1.5px, transparent 1.5px 4.5px);
+  -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent);
+}
+.ec-bouee .ride {
+  position: absolute; left: 50%; top: 87.5%; width: 28px; height: 6px; margin: -3px 0 0 -14px; border-radius: 50%; opacity: 0;
+  border: 1px solid rgba(170, 200, 240, .3); animation: ec-ride 3.8s ease-out infinite;
+}
+/* tribord, à gauche : verte, conique, Fl G 4s */
+.ec-bouee.verte { left: 21%; top: 46%; --t: .9; --c: #6dffa6; }
+.ec-bouee.verte .ec-flotte { animation-duration: 3.3s; animation-delay: -.8s; }
+.ec-bouee.verte :is(.feu, .reflet) { animation: ec-fl 4s linear -1.3s infinite; }
+.ec-bouee.verte .ride { animation-delay: -1s; }
+/* bâbord, à droite : rouge, cylindrique, Fl(2) R 6s */
+.ec-bouee.rouge { left: 79%; top: 48%; --t: .95; --c: #ff6b5e; }
+.ec-bouee.rouge .ec-flotte { animation-duration: 3.9s; animation-delay: -2.1s; }
+.ec-bouee.rouge :is(.feu, .reflet) { animation: ec-fl2 6s linear -2.2s infinite; }
+.ec-bouee.rouge .ride { animation-delay: -2.6s; }
+/* cardinale Est, tout près : noir-jaune-noir, deux cônes opposés par la base, Q(3) 10s */
+.ec-bouee.cardinale { left: 7%; top: 74%; --t: 1.25; --c: #fff4d6; }
+.ec-bouee.cardinale .ec-flotte { animation-duration: 4.5s; animation-delay: -3s; }
+.ec-bouee.cardinale :is(.feu, .reflet) { animation: ec-q3 10s linear -6.5s infinite; }
+.ec-bouee.cardinale .ride { animation-delay: -.4s; }
+/* eau saine, au large : rayée rouge et blanc, une sphère rouge, LFl 10s */
+.ec-bouee.saine { left: 31%; top: 17%; --t: .6; --c: #fff4d6; }
+.ec-bouee.saine .ec-flotte { animation-duration: 3.1s; animation-delay: -.4s; }
+.ec-bouee.saine :is(.feu, .reflet) { animation: ec-lfl 10s linear -2s infinite; }
+.ec-bouee.saine .ride { animation-delay: -2.2s; }
+
+/* ========================================================== le contenu === */
+.ec-contenu {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 28px;
+  width: min(410px, 100%); animation: ec-entree .55s ease both;
+}
+.ec-marque { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; }
+/* le phare ; tout part du feu, au centre de la lanterne (à 14/42 du haut du logo) */
+.ec-phare { --logo: 96px; position: relative; width: var(--logo); height: var(--logo); }
+.ec-feu { position: absolute; left: 50%; top: calc(var(--logo) * 14 / 42); width: 0; height: 0; }
+/* Un faisceau va vers la droite ; il TOURNE autour de la tour : vu de profil,
+   sa longueur suit le cosinus de l'angle (scaleX), il passe de l'autre côté en
+   s'écrasant quand il nous fait face — l'éclat — et pâlit quand il part
+   derrière (opacity selon le sinus). Le second est la lentille opposée. */
+.ec-faisceau {
+  position: absolute; left: 0; top: -72px; width: min(46vw, 640px); height: 144px; transform-origin: 0 50%;
+  background: linear-gradient(to right, rgba(244, 201, 93, .36), rgba(244, 201, 93, 0) 90%);
+  clip-path: polygon(0 47%, 100% 0, 100% 100%, 0 53%);
+  animation: ec-rotation 12s linear infinite; will-change: transform, opacity;
+}
+/* le cœur du faisceau, plus vif */
+.ec-faisceau::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to right, rgba(255, 241, 204, .34), rgba(255, 241, 204, 0) 72%);
+  clip-path: polygon(0 48.6%, 100% 31%, 100% 69%, 0 51.4%);
+}
+.ec-faisceau.b { animation-delay: -6s; }
+.ec-halo {
+  position: absolute; left: -66px; top: -66px; width: 132px; height: 132px; border-radius: 50%; opacity: .45;
+  background: radial-gradient(circle, rgba(255, 226, 150, .62), rgba(244, 201, 93, 0) 64%);
+  animation: ec-eclat 6s ease-in-out infinite; will-change: transform, opacity;
+}
+/* l'éclat : une étoile à quatre branches, par-dessus la lanterne */
+.ec-eclat {
+  position: absolute; z-index: 2; left: -64px; top: -64px; width: 128px; height: 128px; opacity: 0;
+  background:
+    radial-gradient(circle, rgba(255, 252, 240, .95) 0 2.5px, rgba(255, 236, 170, .55) 6px, rgba(255, 236, 170, 0) 15px),
+    linear-gradient(to right, rgba(255, 240, 200, 0), rgba(255, 240, 200, .9) 50%, rgba(255, 240, 200, 0)) center / 128px 2px no-repeat,
+    linear-gradient(to bottom, rgba(255, 240, 200, 0), rgba(255, 240, 200, .7) 50%, rgba(255, 240, 200, 0)) center / 2px 64px no-repeat;
+  animation: ec-etincelle 6s ease-in-out infinite; will-change: transform, opacity;
+}
+.ec-logo { position: relative; z-index: 1; display: block; width: 100%; height: 100%; }
+/* les petits faisceaux fixes du logo : ici, les vrais tournent */
+.ec-logo .logo-faisceau { display: none; }
+.ec-logo .logo-lampe { fill: var(--ec-or); stroke: var(--ec-or); stroke-width: 1.6; stroke-linejoin: round; }
+.ec-logo .logo-tour { fill: none; stroke: var(--ec-encre); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ec-marque h1 {
+  margin: 14px 0 0; font-family: "Fraunces Phare", Georgia, serif; font-weight: 600; font-size: 56px;
+  line-height: 1; letter-spacing: -.01em; color: #f7f0dd; text-shadow: 0 2px 24px rgba(244, 201, 93, .18);
+}
+.ec-sous { margin: 10px 0 0; font-size: 12px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: var(--ec-doux); }
+.ec-org { margin: 5px 0 0; font-size: 13.5px; color: var(--ec-faible); }
+
+/* -------------------------------------------------------------- la carte --- */
+.ec-carte {
+  width: 100%; padding: 28px 28px 22px; border-radius: 18px;
+  background: var(--ec-carte); border: 1px solid var(--ec-bord);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .04);
+}
+.ec-titre { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; color: var(--ec-encre); }
+.ec-note { margin: 6px 0 4px; font-size: 13.5px; line-height: 1.45; color: var(--ec-doux); }
+.ec-champ { display: block; margin: 16px 0 7px; font-size: 12.5px; font-weight: 600; color: var(--ec-doux); }
+.ec-saisie { position: relative; display: flex; align-items: center; }
+.ec-saisie > svg { position: absolute; left: 13px; width: 17px; height: 17px; color: var(--ec-faible); pointer-events: none; }
+.ec-saisie input {
+  width: 100%; height: 46px; padding: 0 46px 0 41px; border-radius: 11px;
+  border: 1px solid var(--ec-champ-bord); background: var(--ec-champ); color: var(--ec-encre);
+  font: inherit; font-size: 15px; outline: none; transition: border-color .15s ease, box-shadow .15s ease;
+}
+.ec-saisie input::placeholder { color: #566a83; }
+.ec-saisie input:focus { border-color: var(--ec-or); box-shadow: 0 0 0 3px rgba(244, 201, 93, .18); }
+.ec-saisie input:focus + .ec-oeil, .ec-saisie:focus-within > svg { color: var(--ec-or); }
+.ec-oeil {
+  position: absolute; right: 6px; width: 36px; height: 36px; display: grid; place-items: center;
+  border: 0; border-radius: 9px; background: transparent; color: var(--ec-faible); cursor: pointer;
+}
+.ec-oeil svg { width: 18px; height: 18px; }
+.ec-oeil:hover { color: var(--ec-encre); background: rgba(255, 255, 255, .06); }
+.ec-oeil:focus-visible { outline: 2px solid var(--ec-or); outline-offset: 1px; }
+.ec-oeil .ferme { display: none; }
+.ec-oeil[aria-pressed="true"] .ouvert { display: none; }
+.ec-oeil[aria-pressed="true"] .ferme { display: block; }
+.ec-maj { display: flex; align-items: center; gap: 6px; margin: 9px 0 0; font-size: 12.5px; font-weight: 600; color: var(--ec-or); }
+.ec-maj svg { width: 14px; height: 14px; }
+.ec-erreur {
+  display: flex; gap: 9px; align-items: flex-start; margin: 16px 0 0; padding: 10px 12px; border-radius: 10px;
+  background: rgba(255, 105, 105, .10); border: 1px solid rgba(255, 105, 105, .30);
+  color: var(--ec-erreur); font-size: 13.5px; line-height: 1.4;
+}
+.ec-erreur svg { width: 16px; height: 16px; flex: 0 0 auto; margin-top: 1px; }
+.ec-erreur[hidden], .ec-maj[hidden] { display: none; }
+.ec-bouton {
+  width: 100%; height: 48px; margin-top: 22px; display: flex; align-items: center; justify-content: center; gap: 10px;
+  border: 0; border-radius: 12px; cursor: pointer;
+  background: linear-gradient(180deg, #f8d67e 0%, var(--ec-or-fonce) 100%); color: #1c1507;
+  font: inherit; font-size: 15.5px; font-weight: 700; letter-spacing: .01em;
+  box-shadow: 0 8px 24px rgba(244, 201, 93, .22), inset 0 1px 0 rgba(255, 255, 255, .35);
+  transition: filter .15s ease, box-shadow .15s ease, transform .08s ease;
+}
+.ec-bouton:hover { filter: brightness(1.05); box-shadow: 0 10px 28px rgba(244, 201, 93, .32), inset 0 1px 0 rgba(255, 255, 255, .35); }
+.ec-bouton:active { transform: translateY(1px); }
+.ec-bouton:focus-visible { outline: 3px solid rgba(244, 201, 93, .55); outline-offset: 3px; }
+.ec-bouton:disabled { cursor: progress; filter: saturate(.75); }
+.ec-roue { display: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(28, 21, 7, .25); border-top-color: #1c1507; animation: tourne .8s linear infinite; }
+.ec-bouton:disabled .ec-roue { display: block; }
+.ec-pied { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 18px 0 0; font-size: 12px; line-height: 1.4; color: var(--ec-faible); text-align: center; }
+.ec-pied svg { width: 13px; height: 13px; flex: 0 0 auto; }
+
+/* ============================================================ mouvements === */
+/* le feu qui tourne : 12 s par tour, pas de 15° (cos pour la longueur,
+   0,6 + 0,4 × sin pour l'éclat du faisceau) */
+@keyframes ec-rotation {
+  0%       { transform: scaleX(1);      opacity: .6; }
+  4.1667%  { transform: scaleX(.9659);  opacity: .704; }
+  8.3333%  { transform: scaleX(.866);   opacity: .8; }
+  12.5%    { transform: scaleX(.7071);  opacity: .883; }
+  16.6667% { transform: scaleX(.5);     opacity: .946; }
+  20.8333% { transform: scaleX(.2588);  opacity: .986; }
+  25%      { transform: scaleX(.001);   opacity: 1; }
+  29.1667% { transform: scaleX(-.2588); opacity: .986; }
+  33.3333% { transform: scaleX(-.5);    opacity: .946; }
+  37.5%    { transform: scaleX(-.7071); opacity: .883; }
+  41.6667% { transform: scaleX(-.866);  opacity: .8; }
+  45.8333% { transform: scaleX(-.9659); opacity: .704; }
+  50%      { transform: scaleX(-1);     opacity: .6; }
+  54.1667% { transform: scaleX(-.9659); opacity: .496; }
+  58.3333% { transform: scaleX(-.866);  opacity: .4; }
+  62.5%    { transform: scaleX(-.7071); opacity: .317; }
+  66.6667% { transform: scaleX(-.5);    opacity: .254; }
+  70.8333% { transform: scaleX(-.2588); opacity: .214; }
+  75%      { transform: scaleX(-.001);  opacity: .2; }
+  79.1667% { transform: scaleX(.2588);  opacity: .214; }
+  83.3333% { transform: scaleX(.5);     opacity: .254; }
+  87.5%    { transform: scaleX(.7071);  opacity: .317; }
+  91.6667% { transform: scaleX(.866);   opacity: .4; }
+  95.8333% { transform: scaleX(.9659);  opacity: .496; }
+  100%     { transform: scaleX(1);      opacity: .6; }
+}
+/* l'éclat, quand un faisceau nous fait face : à 3 s, puis toutes les 6 s */
+@keyframes ec-eclat { 0%, 38%, 66%, 100% { opacity: .45; transform: scale(1); } 50% { opacity: 1; transform: scale(1.65); } }
+@keyframes ec-etincelle { 0%, 43%, 59%, 100% { opacity: 0; transform: scale(.35) rotate(-6deg); } 50% { opacity: 1; transform: scale(1) rotate(6deg); } }
+@keyframes ec-reflet-eclat { 0%, 38%, 66%, 100% { opacity: .16; } 50% { opacity: .85; } }
+/* les feux, comme sur la carte marine */
+@keyframes ec-fl { 0%, 100% { opacity: 0; } 2%, 10.5% { opacity: 1; } 13% { opacity: 0; } }
+@keyframes ec-fl2 { 0%, 100% { opacity: 0; } 1.4%, 7% { opacity: 1; } 8.6%, 23.6% { opacity: 0; } 25%, 30.6% { opacity: 1; } 32.2% { opacity: 0; } }
+@keyframes ec-q3 {
+  0%, 100% { opacity: 0; } .8%, 2.6% { opacity: 1; } 3.6%, 10% { opacity: 0; } 10.8%, 12.6% { opacity: 1; }
+  13.6%, 20% { opacity: 0; } 20.8%, 22.6% { opacity: 1; } 23.6% { opacity: 0; }
+}
+@keyframes ec-lfl { 0%, 100% { opacity: 0; } 3%, 19% { opacity: 1; } 22% { opacity: 0; } }
+@keyframes ec-fl2-ilot { 0%, 100% { opacity: 0; } 1%, 3% { opacity: 1; } 4.2%, 11% { opacity: 0; } 12%, 14% { opacity: 1; } 15.2% { opacity: 0; } }
+@keyframes ec-antenne { 0%, 100% { opacity: .15; } 45%, 55% { opacity: 1; } }
+@keyframes ec-veilleuse { 0%, 100% { opacity: .9; } 50% { opacity: .4; } }
+/* le reste du décor */
+@keyframes ec-scintille { from { opacity: .18; transform: scale(.7); } to { opacity: 1; transform: scale(1.15); } }
+@keyframes ec-filante {
+  0% { opacity: 0; transform: rotate(16deg) translateX(0); } .5% { opacity: 1; }
+  3.8%, 100% { opacity: 0; transform: rotate(16deg) translateX(300px); }
+}
+@keyframes ec-miroite { 0%, 100% { opacity: .05; } 50% { opacity: .75; } }
+@keyframes ec-houle { from { transform: translateX(-7px); opacity: .4; } to { transform: translateX(7px); opacity: 1; } }
+@keyframes ec-tangue { from { transform: translateY(0) rotate(-3deg); } to { transform: translateY(-1.6px) rotate(3deg); } }
+@keyframes ec-traverse { from { transform: translateX(-5vw) scale(.8); } to { transform: translateX(104vw) scale(.8); } }
+@keyframes ec-ride { from { transform: scale(.55); opacity: .6; } to { transform: scale(1.7); opacity: 0; } }
+@keyframes ec-entree { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+/* une erreur se voit : la carte frémit */
+.ec-carte.secoue { animation: ec-secoue .4s ease; }
+@keyframes ec-secoue { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-7px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(2px); } }
+/* entrée dans l'application : un grand éclat, et l'écran s'efface */
+.ecran-cnx.sortie { animation: ec-sortie .5s ease .12s forwards; }
+.ecran-cnx.sortie .ec-halo { animation: ec-grand-eclat .45s ease-out forwards; }
+@keyframes ec-grand-eclat { to { opacity: 1; transform: scale(3.2); } }
+@keyframes ec-sortie { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) {
+  .ec-contenu, .ec-carte.secoue, .ec-faisceau, .ec-halo, .ec-eclat, .ec-decor * { animation: none !important; }
+  .ec-faisceau.a { transform: scaleX(.92); opacity: .95; }
+  .ec-faisceau.b { transform: scaleX(-.92); opacity: .5; }
+  .ec-halo { opacity: .75; }
+  .ec-bouee .feu, .ec-ilot .feu { opacity: .9; }
+  .ec-bouee .reflet, .ec-ilot .reflet { opacity: .55; }
+  .ec-astres i { opacity: .7; }
+  .ec-sillage i { opacity: .5; }
+  .ec-bateau { transform: translateX(16vw) scale(.8); }
+  .ec-filante, .ec-bouee .ride { display: none; }
+  .ecran-cnx.sortie { animation-duration: .01s; animation-delay: 0s; }
+}
+
+/* --------------------------------------------------------------- petits --- */
+@media (max-width: 480px) {
+  .ecran-cnx { padding: 28px 16px 36px; }
+  .ec-phare { --logo: 76px; }
+  .ec-faisceau { top: -60px; height: 120px; width: 52vw; }
+  .ec-marque h1 { font-size: 46px; }
+  .ec-carte { padding: 24px 18px 18px; border-radius: 16px; }
+  .ec-lune { top: 5%; right: 8%; width: 22px; height: 22px; box-shadow: inset -6px 2px 0 0 var(--ec-lune), 0 0 22px 2px rgba(239, 230, 207, .09); }
+  .ec-sillage { left: calc(92% - 61px); }
+  /* derrière la carte sur un téléphone : inutile de les animer */
+  .ec-cote, .ec-ilot, .ec-bateau, .ec-bouee.saine, .ec-vague.v3 { display: none; }
+}
+@media (max-height: 640px) { .ecran-cnx { place-items: start center; } }

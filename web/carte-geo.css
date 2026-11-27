@@ -1,0 +1,180 @@
+/* Phare — carte du réseau sur le Plan IGN (30/10/2026).
+   Le fond, les balises des sites, la bulle d'un site et la liste latérale.
+   Thèmes clair, sombre et daltonien : tout passe par les variables d'app.css. */
+
+.carte-topo .cg-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+.carte-topo .cg-tete h2 { margin: 0; }
+.carte-zoom-ligne { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+.visuellement-cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.cg-env { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; }
+@media (max-width: 1100px) { .cg-env { grid-template-columns: 1fr; } }
+
+/* la carte : elle occupe la hauteur de l'écran, moins l'en-tête */
+.cg-carte {
+  position: relative; height: calc(100vh - 150px); min-height: 460px; overflow: hidden;
+  border-radius: 12px; border: 1px solid var(--bord); background: var(--carte-mer);
+  cursor: grab; touch-action: none; user-select: none; outline: none;
+}
+.cg-carte:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.cg-carte.glisse { cursor: grabbing; }
+.cg-tuiles { position: absolute; left: 0; top: 0; will-change: transform; }
+.cg-tuiles img, .cg-tuiles canvas {
+  position: absolute; width: 256px; height: 256px; max-width: none; opacity: 0;
+  transition: opacity .25s ease; filter: var(--cg-filtre, none);
+}
+.cg-tuiles .pret { opacity: 1; }
+.cg-tuiles img.ko { display: none; }
+/* en sombre, le Plan IGN passe en négatif adouci : mer foncée, routes claires */
+:root[data-theme="dark"] { --cg-filtre: invert(1) hue-rotate(180deg) brightness(.92) contrast(.86) saturate(.55); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --cg-filtre: invert(1) hue-rotate(180deg) brightness(.92) contrast(.86) saturate(.55); } }
+/* les photos aériennes restent des photos : à peine assombries en thème sombre */
+.cg-carte[data-fond="satellite"] { --cg-filtre: none; }
+:root[data-theme="dark"] .cg-carte[data-fond="satellite"] { --cg-filtre: brightness(.85); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cg-carte[data-fond="satellite"] { --cg-filtre: brightness(.85); } }
+@media (prefers-reduced-motion: reduce) { .cg-tuiles img, .cg-tuiles canvas { transition: none; } }
+
+/* balises : un site, ou un groupe de sites proches (chiffre) */
+.cg-balises { position: absolute; inset: 0; pointer-events: none; }
+/* ÉPINGLES : une goutte cerclée de blanc, ombrée, pointe sur le lieu exact.
+   Verte en ordre, orange à surveiller, rouge en critique ; le glyphe ou le
+   nombre de sites s'écrit dedans. */
+.cg-balise {
+  --c: var(--etat-ok);
+  position: absolute; transform: translate(-50%, -38px); pointer-events: auto; cursor: pointer;
+  width: 30px; height: 30px; padding: 0; border: 0; background: none;
+  font: inherit; font-size: 12px; font-weight: 800; line-height: 1; color: #fff;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .35));
+}
+.cg-balise::before {
+  content: ''; position: absolute; inset: 0; box-sizing: border-box;
+  border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  background: var(--c); border: 2.5px solid #fff;
+}
+.cg-balise > span { position: relative; display: grid; place-items: center; width: 100%; height: 100%; }
+.cg-balise::after { content: ''; position: absolute; inset: -6px -4px -10px; }   /* zone de clic élargie */
+.cg-balise[data-groupe] { width: 34px; height: 34px; transform: translate(-50%, -43px); font-size: 13px; }
+.cg-balise[data-etat="alerte"] { --c: var(--etat-alerte); z-index: 2; }
+.cg-balise[data-etat="critique"] { --c: var(--etat-critique); z-index: 3; }
+.cg-balise:hover { filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .45)) brightness(1.08); z-index: 4; }
+.cg-balise:focus-visible { outline: none; }
+.cg-balise:focus-visible::before { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* le site que le mode télé montre : une onde part du lieu (transform et opacity) */
+.cg-balise .cg-onde {
+  position: absolute; z-index: -1; left: 50%; top: calc(100% + 8px); width: 56px; height: 56px; margin: -28px 0 0 -28px;
+  border-radius: 50%; border: 3px solid var(--c); pointer-events: none; animation: cg-onde 1.8s ease-out infinite;
+}
+@keyframes cg-onde { from { transform: scale(.35); opacity: .95; } to { transform: scale(1.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cg-balise .cg-onde { animation: none; transform: scale(1.1); opacity: .6; } }
+/* le nom du site (ou « commune · N sites ») à côté de son épingle */
+.cg-nom {
+  position: absolute; pointer-events: auto; cursor: pointer; white-space: nowrap; height: 24px;
+  overflow: hidden; text-overflow: ellipsis; padding: 0 8px; border-radius: 7px;
+  border: 1px solid var(--bord); border-left: 3px solid var(--etat-ok); background: var(--fond-carte);
+  color: var(--texte); font: inherit; font-size: 12px; font-weight: 600; line-height: 22px; text-align: left;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+}
+.cg-nom:hover { background: var(--fond-doux); z-index: 4; }
+.cg-nom[data-etat="alerte"] { border-left-color: var(--etat-alerte); }
+.cg-nom[data-etat="critique"] { border-left-color: var(--etat-critique); }
+/* site en difficulté : « Nom · ce qui ne va pas », une ligne par site ; au-dessus
+   des autres noms (la spécificité l'emporte aussi sur la hauteur fixe du mode télé) */
+.cg-balises .cg-nom.cg-nom-panne { height: auto; z-index: 3; font-weight: 500; color: var(--texte-doux); }
+.cg-nom-panne .cg-nl { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-nom-panne strong { font-weight: 700; color: var(--texte); }
+.cg-nl-g { font-weight: 700; }
+.cg-nom-panne .cg-nl-reste { color: var(--texte-faible); }
+/* le trait qui relie une étiquette posée à l'écart à son épingle */
+.cg-trait { position: absolute; height: 0; border-top: 2px solid var(--etat-critique); transform-origin: 0 0; pointer-events: none; opacity: .9; }
+.cg-trait[data-etat="alerte"] { border-top-color: var(--etat-alerte); }
+.tele .cg-trait { border-top-width: 3px; }
+.cg-nl-g[data-etat="critique"] { color: var(--etat-critique); }
+.cg-nl-g[data-etat="alerte"] { color: var(--etat-alerte); }
+
+/* commandes, légende, source */
+.cg-outils { position: absolute; top: 12px; left: 12px; display: flex; flex-direction: column; gap: 6px; z-index: 5; }
+.cg-outils button {
+  min-width: 36px; height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--bord-fort);
+  background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .2);
+}
+.cg-outils #cgTout { font-size: 12.5px; }
+.cg-outils button:hover { background: var(--fond-doux); }
+/* le fond : sobre, Plan IGN complet ou photos aériennes (03/11) — trois boutons
+   d'un bloc, celui qui est choisi marqué */
+.cg-fonds { display: flex; flex-direction: column; margin-top: 4px; border-radius: 9px; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+.cg-outils .cg-fonds button { height: 30px; font-size: 12.5px; border-radius: 0; box-shadow: none; }
+.cg-outils .cg-fonds button + button { border-top: 0; }
+.cg-outils .cg-fonds button:first-child { border-radius: 9px 9px 0 0; }
+.cg-outils .cg-fonds button:last-child { border-radius: 0 0 9px 9px; }
+.cg-outils .cg-fonds button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cg-outils button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cg-legende {
+  position: absolute; left: 12px; bottom: 12px; z-index: 5; margin: 0; padding: 6px 10px; border-radius: 9px;
+  display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; background: var(--fond-carte); border: 1px solid var(--bord);
+}
+/* la légende reprend les couleurs des épingles */
+.cg-legende .acc-pt { background: var(--etat-ok); color: #fff; }
+.cg-legende .acc-l[data-etat="alerte"] .acc-pt { background: var(--etat-alerte); }
+.cg-legende .acc-l[data-etat="critique"] .acc-pt { background: var(--etat-critique); }
+.cg-source { position: absolute; right: 8px; bottom: 6px; z-index: 5; margin: 0; padding: 1px 6px; border-radius: 5px; font-size: 10.5px; color: var(--texte-doux); background: color-mix(in srgb, var(--fond-carte) 80%, transparent); pointer-events: none; }
+.cg-hors { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 6; margin: 0; padding: 6px 12px; border-radius: 9px; font-size: 12.5px; background: var(--puce-alerte-fond); color: var(--puce-alerte-encre); }
+
+/* bulle d'un site : état, alertes, où il est, et les deux gestes */
+.cg-bulle {
+  position: absolute; z-index: 7; width: 320px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); overflow: auto;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--bord-fort); background: var(--fond-carte); box-shadow: var(--ombre);
+  cursor: auto; user-select: text;
+}
+.cg-b-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; margin-bottom: 4px; }
+.cg-bulle ul { list-style: none; margin: 0; padding: 0; }
+.cg-b-site { padding: 6px 0; border-top: 1px solid var(--bord); }
+.cg-b-site:first-child { border-top: 0; }
+.cg-b-site p { margin: 3px 0; }
+.cg-b-l1 { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.cg-b-etat { margin-left: auto; font-size: 12px; color: var(--texte-faible); }
+.cg-b-alerte { font-size: 12.5px; line-height: 1.35; }
+.cg-b-ou { font-size: 12.5px; color: var(--texte-doux); }
+.cg-b-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px !important; }
+.cg-b-actions button { min-height: 32px; }
+/* un bâtiment à plusieurs réseaux : l'adresse une fois, puis chaque réseau
+   (son plan à lui d'un clic), puis le plan du bâtiment entier */
+.cg-b-bat { margin: 2px 0 6px; }
+.cg-b-reseaux > li { padding: 4px 0; border-top: 1px solid var(--bord); }
+.cg-b-reseaux > li:first-child { border-top: 0; }
+.cg-b-reseaux .cg-b-alerte { margin: 2px 0 2px 26px; }
+.cg-b-r {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 6px; border: 0; border-radius: 7px;
+  background: none; color: var(--texte); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.cg-b-r:hover { background: var(--fond-doux); }
+.cg-b-r:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cg-b-r strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-b-cidr { font-family: var(--police-mono); font-size: 11px; color: var(--texte-doux); white-space: nowrap; }
+.cg-g {
+  display: inline-grid; place-items: center; width: 18px; height: 18px; flex: 0 0 auto; border-radius: 50%;
+  font-size: 10.5px; font-weight: 800; background: var(--trait-ok); color: #0a1726;
+}
+.cg-g[data-etat="alerte"] { background: var(--trait-alerte); color: #1f1600; }
+.cg-g[data-etat="critique"] { background: var(--trait-critique); color: #fff; }
+
+/* liste latérale : chercher un site, le centrer d'un clic */
+.cg-cote { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-height: calc(100vh - 150px); }
+@media (max-width: 1100px) { .cg-cote { max-height: 420px; } }
+.cg-cherche input {
+  width: 100%; height: 38px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--bord-fort);
+  background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 13.5px;
+}
+.cg-cherche input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cg-compte { margin: 0; font-size: 12.5px; color: var(--texte-faible); }
+.cg-liste { list-style: none; margin: 0; padding: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.cg-item {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 9px;
+  background: none; color: var(--texte); font: inherit; text-align: left; cursor: pointer;
+}
+.cg-item:hover { background: var(--fond-doux); }
+.cg-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cg-item .cg-g { margin-top: 1px; }
+.cg-item-t { display: flex; flex-direction: column; min-width: 0; }
+.cg-item-t strong { font-size: 13px; font-weight: 600; }
+.cg-item-t small { font-size: 12px; color: var(--texte-faible); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

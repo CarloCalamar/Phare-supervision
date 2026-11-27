@@ -1,0 +1,93 @@
+# Phare — supervision réseau.
+#
+#   docker compose up -d --build        démarrer
+#   docker compose logs -f phare        suivre
+#   docker compose down                 arrêter
+#
+# Interface : http://<ip-du-serveur>:8777/
+#
+# ────────────────────────────────────────────────────────────────────────────
+#  LE POINT À RÉGLER AVANT TOUT : L'ADRESSE SOURCE
+#
+#  Phare interroge les agents NSClient++ (port 12489) et les switchs en SNMP.
+#  Les uns comme les autres FILTRENT PAR ADRESSE SOURCE :
+#     - « allowed hosts » dans nsclient.ini des serveurs ;
+#     - les listes de contrôle SNMP des switchs.
+#
+#  En network_mode: host, l'adresse source devient CELLE DU SERVEUR HÔTE, et
+#  non celle du poste depuis lequel Phare tournait jusqu'ici. Il faut donc
+#  autoriser cette nouvelle adresse (GPO NSClient++ et ACL SNMP) avant de
+#  déplacer Phare, sinon toutes les jauges retomberont à « — ».
+#
+#  Vérification depuis l'hôte, avant de migrer :
+#     ip -4 addr        (relever l'adresse qui sert à joindre 10.10.x)
+# ────────────────────────────────────────────────────────────────────────────
+
+services:
+  phare:
+    build: .
+    image: phare:2
+    container_name: phare
+    restart: unless-stopped
+
+    # Le conteneur doit joindre tout le parc (10.10.0.0/16, 172.16.1.0/24) et
+    # être joignable sur le port 8777 : le plus simple est de partager la pile
+    # réseau de l'hôte. Sans network_mode: host, remplacez-le par
+    #     ports: ["8777:8777"]
+    # et assurez-vous que le routage vers le parc fonctionne depuis le conteneur.
+    network_mode: host
+
+    # Le ping a besoin des sockets ICMP. NET_RAW suffit ; en variante sans
+    # capacité ajoutée, décommentez le sysctl ci-dessous.
+    cap_add:
+      - NET_RAW
+    # sysctls:
+    #   net.ipv4.ping_group_range: "0 2147483647"
+
+    environment:
+      TZ: Europe/Paris
+
+    volumes:
+      # Configuration : mot de passe agent, communauté SNMP, sites, seuils,
+      # serveurs DNS, courriel. En lecture seule : Phare n'y écrit jamais.
+      # ATTENTION : si ce fichier n'existe pas sur l'hôte, Docker crée un
+      # RÉPERTOIRE à sa place et Phare démarrera avec une configuration vide.
+      # Créez-le d'abord :   cp config.exemple.json config.json
+      - ./config.json:/app/config.json:ro
+
+      # Données persistantes : inventaire, relevés, alertes, silences, noms de
+      # sites, historique des mesures, journal — et le référentiel importé du
+      # schéma réseau (referentiel.json), à déposer ici.
+      # Un montage lié plutôt qu'un volume nommé : on voit les fichiers, on peut
+      # y déposer le référentiel et sauvegarder le dossier simplement.
+      - ./donnees:/app/donnees
+
+      # ─── Développement ───────────────────────────────────────────────────
+      # Le code est monté depuis l'hôte plutôt que figé dans l'image : on
+      # modifie, on redémarre, on voit. Sans cela il faudrait reconstruire
+      # l'image à chaque retouche, soit une minute à chaque fois.
+      #
+      #   fichiers de web/   -> rechargez simplement la page du navigateur
+      #   Phare.ps1, moteur/ -> docker compose restart phare   (≈ 5 s)
+      #
+      # Pour figer une version en production, commentez ces trois lignes et
+      # reconstruisez : l'image embarque alors sa propre copie du code.
+      - ./web:/app/web:ro
+      - ./moteur:/app/moteur:ro
+      - ./Phare.ps1:/app/Phare.ps1:ro
+
+    healthcheck:
+      # Pas de $ dans cette commande : docker compose substituerait la variable
+      # avant que PowerShell ne la voie, et le test échouerait toujours.
+      test: ["CMD", "pwsh", "-NoLogo", "-Command",
+             "if ((Invoke-RestMethod http://127.0.0.1:8777/api/sante -TimeoutSec 5).collecte -eq 'Running') { exit 0 } else { exit 1 }"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

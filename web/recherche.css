@@ -1,0 +1,210 @@
+/* Phare — recherche globale (palette de commandes).
+   Ne s'appuie que sur les variables de thème d'app.css : clair, sombre et
+   palette daltonienne suivent d'eux-mêmes. Aucune ressource externe. */
+
+/* --------------------------------------------------- bouton du bandeau */
+.bouton-txt .bt-ic svg { display: block; width: 13px; height: 13px; }
+/* Le raccourci est écrit sur le bouton : on ne découvre pas un raccourci
+   qu'on ne voit jamais. Il disparaît avec le libellé quand la place manque. */
+.bouton-txt .bt-kbd {
+  font-family: "Cascadia Mono", Consolas, monospace; font-size: 10px; font-weight: 600; line-height: 1;
+  padding: 2px 5px; margin-left: 1px; border-radius: 4px;
+  border: 1px solid var(--bord-fort); border-bottom-width: 2px;
+  background: var(--fond); color: var(--texte-faible);
+}
+@media (max-width: 1250px) { .bouton-txt .bt-kbd { display: none; } }
+
+/* ------------------------------------------------------------- fenêtre */
+/* Sous le voile partagé des dialogues (60) : si la connexion s'ouvre, elle
+   passe devant. Au-dessus du tiroir de fiche (30) et du bandeau (10). */
+.rch-voile {
+  position: fixed; inset: 0; z-index: 59;
+  display: flex; justify-content: center; align-items: flex-start;
+  padding: max(16px, 9vh) 16px 16px;
+  background: rgba(0, 0, 0, .45); backdrop-filter: blur(2px);
+  opacity: 0; transition: opacity .16s ease;
+}
+.rch-voile.ouvert { opacity: 1; }
+/* la règle globale [hidden] d'app.css suffit, mais un élément en flex resterait
+   visible si elle venait à manquer : on la redit ici */
+.rch-voile[hidden] { display: none !important; }
+
+.rch-boite {
+  width: min(760px, 100%); max-height: min(78vh, 760px);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--fond-carte); color: var(--texte);
+  border: 1px solid var(--bord-fort); border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, .45);
+  transform: translateY(-10px) scale(.985);
+  transition: transform .2s cubic-bezier(.2, .7, .2, 1);
+}
+.rch-voile.ouvert .rch-boite { transform: none; }
+
+.rch-cache {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+
+.rch-tete { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--bord); }
+.rch-loupe { flex: 0 0 18px; width: 18px; height: 18px; color: var(--accent); }
+.rch-champ {
+  flex: 1 1 auto; min-width: 0; font: inherit; font-size: 16.5px; line-height: 1.3;
+  padding: 6px 2px; border: 0; outline: 0; background: transparent; color: var(--texte);
+}
+.rch-champ::placeholder { color: var(--texte-faible); }
+.rch-fermer { flex: 0 0 auto; }
+
+.rch-aide {
+  margin: 0; padding: 7px 16px 8px; font-size: 12px; line-height: 1.45; color: var(--texte-doux);
+  background: var(--fond-doux); border-bottom: 1px solid var(--bord);
+}
+.rch-aide code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 11.5px; color: var(--texte); }
+
+/* ------------------------------------------------------------ résultats */
+.rch-liste {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 2px 8px 8px; scroll-padding-top: 34px; scroll-padding-bottom: 6px;
+}
+.rch-liste[hidden] { display: none !important; }
+.rch-groupe + .rch-groupe { margin-top: 2px; }
+/* titres collants : en faisant défiler 40 lignes, on sait toujours dans quel
+   groupe on se trouve */
+.rch-groupe-titre {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 10px 8px 5px; background: var(--fond-carte);
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texte-doux);
+}
+.rch-groupe-nb { margin-left: auto; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--texte-faible); font-variant-numeric: tabular-nums; }
+
+.rch-opt {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 4px 11px;
+  padding: 7px 10px; border-radius: 9px; cursor: pointer;
+  border: 1px solid transparent; border-left-width: 3px;
+}
+.rch-opt[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, var(--fond-carte));
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  border-left-color: var(--accent);
+}
+.rch-corps { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.rch-l1, .rch-l2 { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rch-l1 { font-size: 13.5px; line-height: 1.35; }
+.rch-l2 { font-size: 11.5px; line-height: 1.4; color: var(--texte-doux); }
+.rch-nom { font-weight: 600; }
+.rch-raison { font-weight: 600; }
+.rch-domaine { color: var(--texte-faible); }
+.rch-mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; }
+.rch-l1 .rch-mono { font-size: 12.5px; }
+.rch-etoile { margin-left: 6px; font-size: 11px; color: var(--accent); }
+.rch-sep { color: var(--texte-faible); }
+.rch-lib { color: var(--texte-faible); }
+.rch-note { font-style: italic; }
+.rch-roles { display: inline; }
+.rch-role {
+  display: inline-block; margin: 0 3px 0 0; padding: 0 7px; border-radius: 999px; line-height: 1.45;
+  font-size: 10.5px; font-weight: 600; border: 1px solid var(--accent); color: var(--accent);
+}
+.rch-plus { font-size: 10.5px; color: var(--texte-faible); }
+
+/* ce qui a été trouvé : souligné ET teinté, lisible sans la couleur */
+.rch-opt mark {
+  background: color-mix(in srgb, var(--accent) 24%, transparent); color: inherit;
+  border-radius: 3px; padding: 0 1px; margin: 0 -1px;
+  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  text-decoration-thickness: 1px; text-underline-offset: 2px;
+}
+
+/* État : la forme et le glyphe de la pastille (cercle ✓, carré !, triangle ✕),
+   comme partout ailleurs dans Phare, puis le mot écrit à droite. */
+.rch-pastille {
+  width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 11px; font-weight: 800; line-height: 1; color: #fff; background: var(--etat-inconnu);
+}
+.rch-pastille[data-etat="ok"] { background: var(--etat-ok); }
+.rch-pastille[data-etat="alerte"] { background: var(--etat-alerte); border-radius: 4px; }
+.rch-pastille[data-etat="critique"] { background: var(--etat-critique); clip-path: var(--forme-critique); border-radius: 0; font-size: 9.5px; }
+.rch-pastille[data-retrait="1"] { background: var(--texte-doux); clip-path: none; border-radius: 50%; padding-top: 0; font-size: 11px; }
+.rch-pastille[data-etat="action"] {
+  background: transparent; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 6px; font-size: 11.5px; font-weight: 700;
+}
+
+/* Le mot d'état garde la teinte de l'état, rapprochée du texte : l'orange pur
+   sur blanc se lit mal en petit. Le mot, lui, suffit sans couleur. */
+.rch-etat { font-size: 12px; font-weight: 600; white-space: nowrap; text-align: right; color: var(--texte-doux); }
+.rch-etat[data-etat="ok"] { color: color-mix(in srgb, var(--etat-ok) 82%, var(--texte)); }
+.rch-etat[data-etat="alerte"] { color: color-mix(in srgb, var(--etat-alerte) 75%, var(--texte)); }
+.rch-etat[data-etat="critique"] { color: color-mix(in srgb, var(--etat-critique) 82%, var(--texte)); }
+.rch-etat[data-etat="action"] { font-weight: 500; color: var(--texte-faible); }
+.rch-sil { font-weight: 500; color: var(--texte-doux); }
+.rch-opt[data-retrait="1"] .rch-raison { font-weight: 500; color: var(--texte-doux); }
+.rch-opt-plus .rch-nom { color: var(--accent); }
+
+.rch-vide { padding: 22px 20px 26px; font-size: 13px; line-height: 1.5; color: var(--texte-doux); }
+.rch-vide strong { color: var(--texte); }
+.rch-vide[hidden] { display: none !important; }
+
+/* ---------------------------------------------------------------- pied */
+.rch-pied {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
+  padding: 8px 14px; border-top: 1px solid var(--bord); background: var(--fond-doux);
+  font-size: 11.5px; color: var(--texte-doux);
+}
+.rch-touche { white-space: nowrap; }
+.rch-pied kbd {
+  font-family: "Cascadia Mono", Consolas, monospace; font-size: 10.5px; padding: 1px 5px; margin-right: 2px;
+  border: 1px solid var(--bord-fort); border-bottom-width: 2px; border-radius: 4px; background: var(--fond); color: var(--texte);
+}
+.rch-statut { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------- deux volets (lot 152, maquette B)
+   La liste à gauche, l'aperçu de la sélection à droite. Hauteur fixe : l'aperçu
+   ne fait pas sauter la fenêtre d'une sélection à l'autre. */
+.rch-boite { width: min(1140px, 100%); height: min(78vh, 760px); max-height: none; }
+.rch-volets { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 470px) minmax(0, 1fr); }
+.rch-gauche { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--bord); }
+.rch-gauche .rch-liste { flex: 1 1 auto; }
+/* une ligne par résultat : le nom, puis le contexte en plus discret */
+.rch-corps { flex-direction: row; align-items: baseline; gap: 10px; }
+.rch-l1 { flex: 0 1 auto; max-width: 72%; }
+.rch-l2 { flex: 1 1 0; }
+.rch-apercu { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px 20px; background: var(--fond-doux); }
+.rch-ap-tete { display: flex; align-items: center; gap: 10px; }
+.rch-ap-tete .rch-pastille { flex: 0 0 auto; width: 22px; height: 22px; font-size: 12px; }
+.rch-ap-titre { margin: 0; font-size: 18px; line-height: 1.3; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.rch-ap-tete .rch-etat { margin-left: auto; padding-left: 10px; }
+.rch-ap-faits { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 7px 14px; margin: 16px 0 4px; font-size: 13px; }
+.rch-ap-faits dt { color: var(--texte-faible); }
+.rch-ap-faits dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.rch-ap-faits .rch-mono { font-size: 12.5px; }
+.rch-ap-bloc { margin-top: 14px; padding: 11px 14px 12px; border: 1px solid var(--bord); border-radius: 10px; background: var(--fond-carte); font-size: 13px; }
+.rch-ap-bloc h4 { margin: 0 0 7px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texte-faible); }
+.rch-ap-bloc p { margin: 0; line-height: 1.5; white-space: pre-line; }
+.rch-ap-bloc p + p { margin-top: 4px; }
+.rch-ap-alerte { font-weight: 600; }
+.rch-ap-alerte[data-etat="critique"] { color: color-mix(in srgb, var(--etat-critique) 82%, var(--texte)); }
+.rch-ap-alerte[data-etat="alerte"] { color: color-mix(in srgb, var(--etat-alerte) 75%, var(--texte)); }
+.rch-ap-doux { color: var(--texte-doux); font-weight: 400; }
+.rch-ap-aide { margin: 0; font-size: 13px; line-height: 1.55; color: var(--texte-doux); }
+.rch-ap-barre { margin-top: 8px; height: 8px; border-radius: 4px; background: var(--fond-doux); border: 1px solid var(--bord); overflow: hidden; }
+.rch-ap-barre i { display: block; height: 100%; background: var(--etat-ok); }
+.rch-ap-barre i[data-etat="alerte"] { background: var(--etat-alerte); }
+.rch-ap-barre i[data-etat="critique"] { background: var(--etat-critique); }
+.rch-ap-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+@media (max-width: 900px) {
+  .rch-boite { width: min(760px, 100%); }
+  .rch-volets { grid-template-columns: minmax(0, 1fr); }
+  .rch-apercu { display: none; }
+  .rch-gauche { border-right: 0; }
+}
+
+/* --------------------------------------------------------------- étroit */
+@media (max-width: 600px) {
+  .rch-voile { padding: 10px 10px 16px; }
+  .rch-boite { max-height: calc(100vh - 26px); border-radius: 12px; }
+  .rch-opt { grid-template-columns: 20px minmax(0, 1fr); }
+  .rch-etat { grid-column: 2; text-align: left; }
+  .rch-touche { display: none; }
+  .rch-statut { margin-left: 0; }
+}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phare</title>
+<meta http-equiv="refresh" content="0; url=./">
+<link rel="icon" href="favicon.ico">
+</head>
+<!-- (lot 123, 26/11, « tu peux supprimer la nouvelle interface ») La nouvelle interface (lot 111) est retirée : ce qui
+     lui plaisait est passé dans la classique (lots 112 à 122). Ce renvoi garde les favoris : « #/machine/<ip> » ouvre
+     la fiche de la machine, « #/alertes » et « #/machines » leur onglet, « #/sites » la carte ; le reste, l'accueil. -->
+<body>
+<p><a href="./">Ouvrir Phare</a></p>
+<script>
+(function () {
+  var h = location.hash || '', m, cible = './';
+  if ((m = /^#\/machine\/(.+)$/.exec(h))) cible = './#machine/' + m[1];
+  else if (/^#\/alertes/.test(h)) cible = './?vue=alertes';
+  else if (/^#\/machines/.test(h)) cible = './?vue=machines';
+  else if (/^#\/sites?(\/|$)/.test(h)) cible = './?vue=carte';
+  location.replace(cible);
+})();
+</script>
+</body>
+</html>

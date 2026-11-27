@@ -1,0 +1,258 @@
+#!/usr/bin/python3 -I
+"""Phare : les versions des logiciels DANS les conteneurs Docker (lot 118, 24/11/2026).
+
+Posé par installer-versions-conteneurs.sh dans /usr/local/sbin (root, 0755) et lancé par root toutes les six heures
+(/etc/cron.d/phare-versions-conteneurs). Il demande à chaque conteneur EN MARCHE la version de ses logiciels connus
+(« php -v », « nginx -v », « mariadbd --version »…) avec `docker exec` : il ne change rien, ne lit aucun mot de passe ni
+aucune variable d'environnement, et n'écrit qu'UN fichier, dans le dossier de données de Phare :
+    donnees/conteneurs-versions.json   (nom du conteneur, système, logiciels et versions ; rien d'autre)
+Un conteneur sans « sh » n'est lu que pour son système (/etc/os-release). Phare contrôle encore tout ce qu'il lit.
+
+(lot 150, 27/11) « Si je mets à jour un conteneur, qu'il repasse sous la lecture : attendre 6 h, c'est long. »
+    --si-change   lancé toutes les deux minutes : compare les conteneurs en marche à la dernière lecture (un simple
+                  « docker ps ») et ne relit QUE ceux qui sont nouveaux ou recréés (mise à jour par Castor, docker compose
+                  up…), une fois démarrés (30 s, et pas pendant « health: starting »). Les autres ne sont pas touchés.
+Un verrou empêche deux passages en même temps.
+"""
+import fcntl
+import io
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import datetime
+import threading
+
+SORTIE = '/mnt/docker-data/docker-shared/phare/donnees/conteneurs-versions.json'
+VERROU = '/run/phare-versions-conteneurs.lock'   # (lot 150)
+DOCKER = '/usr/bin/docker'
+DELAI_S = 20          # par conteneur
+MAXI_OCTETS = 8192    # ce qu'on accepte de lire d'un conteneur
+
+# ce que la sonde a le droit de rendre ; tout le reste est ignoré
+LOGICIELS = {
+    'php', 'nginx', 'apache', 'mariadb', 'mysql', 'postgresql', 'redis', 'valkey', 'mongodb', 'memcached', 'haproxy',
+    'traefik', 'nodejs', 'python', 'powershell', 'nextcloud', 'bookstack', 'glpi', 'vaultwarden', 'wordpress',
+}
+DISTROS = {'alpine', 'debian', 'ubuntu'}
+RE_VERSION = re.compile(r'^[0-9A-Za-z][0-9A-Za-z .+~_-]{0,39}$')
+RE_OS = re.compile(r'^[a-z0-9-]{1,30}$')
+RE_OSV = re.compile(r'^[0-9][0-9A-Za-z.]{0,19}$')
+
+# Exécutée DANS le conteneur par « sh » (dash, busybox…) : lecture seule, sans réseau, sans variable d'environnement.
+SONDE = r'''
+PATH=$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+s() { [ -n "$2" ] && printf '%s=%s\n' "$1" "$2"; }
+osid=''
+if [ -r /etc/os-release ]; then
+  osid=$(sed -n 's/^ID=//p' /etc/os-release | head -n 1 | tr -d '"')
+  s os "$osid"
+  s osv "$(sed -n 's/^VERSION_ID=//p' /etc/os-release | head -n 1 | tr -d '"')"
+fi
+# de quelle distribution vient un programme : « alpine », « debian », « ubuntu » ; rien pour un logiciel de son éditeur
+d() {
+  f=$(readlink -f "$1" 2>/dev/null); [ -n "$f" ] || f=$1
+  if command -v apk >/dev/null 2>&1; then
+    p=$(apk info -W "$f" 2>/dev/null | sed -n 's/.* is owned by //p' | head -n 1 | sed 's/-[0-9][^-]*-r[0-9]*$//')
+    [ -n "$p" ] || return 0
+    m=$(awk -v p="$p" 'BEGIN{RS="";FS="\n"}{n="";m="";for(i=1;i<=NF;i++){if($i~/^P:/)n=substr($i,3);if($i~/^m:/)m=$i} if(n==p)print m}' /lib/apk/db/installed 2>/dev/null | head -n 1)
+    case "$m" in *alpinelinux.org*) echo alpine ;; esac
+  elif command -v dpkg >/dev/null 2>&1; then
+    p=$(dpkg -S "$f" 2>/dev/null | head -n 1 | cut -d: -f1)
+    [ -n "$p" ] || return 0
+    m=$(dpkg-query -W -f='${Maintainer}' "$p" 2>/dev/null)
+    case "$m" in *debian.org*|*debian.net*) case "$osid" in ubuntu) echo ubuntu ;; *) echo debian ;; esac ;; *ubuntu.com*|*canonical.com*) echo ubuntu ;; esac
+  fi
+  return 0
+}
+# un programme : son nom chez nous, ses noms sur le disque, la version qu'il annonce (sed), l'option
+v() {
+  k=$1; o=$2; e=$3; shift 3
+  for b in "$@"; do
+    c=$(command -v "$b" 2>/dev/null) || continue
+    x=$("$c" $o 2>&1 </dev/null | sed -n "$e" | head -n 1)
+    if [ -n "$x" ]; then s "$k" "$x"; s "$k.d" "$(d "$c")"; return 0; fi
+  done
+  return 0
+}
+v php -v 's/^PHP \([0-9][0-9.]*\).*/\1/p' php php85 php84 php83 php82 php81 php80 php8 php74 php7 php-fpm php-fpm85 php-fpm84 php-fpm83 php-fpm82 php-fpm81 php-fpm80 php-fpm8 php-fpm7
+v nginx -v 's#.*nginx/\([0-9][0-9.]*\).*#\1#p' nginx
+v apache -v 's#.*Apache/\([0-9][0-9.]*\).*#\1#p' apache2 httpd
+v mariadb --version 's/.*Ver \([0-9][0-9.]*\)-MariaDB.*/\1/p' mariadbd mysqld
+[ -n "$(command -v mysqld 2>/dev/null)" ] && [ -z "$(command -v mariadbd 2>/dev/null)" ] && v mysql --version 's/.*Ver \([0-9][0-9.]*\) .*/\1/p' mysqld
+v postgresql --version 's/.*(PostgreSQL) \([0-9][0-9.]*\).*/\1/p' postgres
+v redis --version 's/^Redis server v=\([0-9][0-9.]*\).*/\1/p' redis-server
+v valkey --version 's/^Valkey server v=\([0-9][0-9.]*\).*/\1/p' valkey-server
+v mongodb --version 's/.*db version v\([0-9][0-9.]*\).*/\1/p' mongod
+v memcached -V 's/^memcached \([0-9][0-9.]*\).*/\1/p' memcached
+v haproxy -v 's/.*version \([0-9][0-9.]*\).*/\1/p' haproxy
+v traefik version 's/^Version: *v\{0,1\}\([0-9][0-9.]*\).*/\1/p' traefik
+v nodejs --version 's/^v\([0-9][0-9.]*\)$/\1/p' node nodejs
+v python --version 's/^Python \([0-9][0-9.]*\).*/\1/p' python3
+v powershell --version 's/^PowerShell \([0-9][0-9.]*\).*/\1/p' pwsh
+# les applications, d'après leurs propres fichiers de version
+for f in /app/www/public/version.php /config/www/nextcloud/version.php /var/www/html/version.php /var/www/nextcloud/version.php; do
+  if [ -r "$f" ]; then x=$(sed -n "s/.*OC_VersionString *= *'\([0-9][0-9.]*\)'.*/\1/p" "$f" 2>/dev/null | head -n 1); [ -n "$x" ] && { s nextcloud "$x"; break; }; fi
+done
+for f in /app/www/version /var/www/bookstack/version; do
+  if [ -r "$f" ]; then x=$(head -n 1 "$f" 2>/dev/null | tr -d ' v' | sed -n 's/^\([0-9][0-9.]*\).*/\1/p'); [ -n "$x" ] && { s bookstack "$x"; break; }; fi
+done
+for f in /var/www/html/glpi/inc/define.php /var/www/glpi/inc/define.php /var/www/html/inc/define.php /usr/share/glpi/inc/define.php; do
+  if [ -r "$f" ]; then x=$(sed -n "s/.*GLPI_VERSION'[, ]*'\([0-9][0-9.]*\).*/\1/p" "$f" 2>/dev/null | head -n 1); [ -n "$x" ] && { s glpi "$x"; break; }; fi
+done
+if [ -x /vaultwarden ]; then x=$(/vaultwarden --version 2>/dev/null </dev/null | sed -n 's/.* \([0-9][0-9.]*\).*/\1/p' | head -n 1); s vaultwarden "$x"; fi
+if [ -r /var/www/html/wp-includes/version.php ]; then s wordpress "$(sed -n "s/.*wp_version *= *'\([0-9][0-9.]*\)'.*/\1/p" /var/www/html/wp-includes/version.php 2>/dev/null | head -n 1)"; fi
+exit 0
+'''
+
+
+def lancer(arguments, delai=DELAI_S, maxi=MAXI_OCTETS):
+    """Lance docker (liste d'arguments, pas de shell) ; rend (code, texte) — le texte est borné, le temps aussi."""
+    try:
+        p = subprocess.Popen([DOCKER] + arguments, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return 1, b''
+    def couper():
+        try:
+            os.killpg(p.pid, signal.SIGKILL)   # le client docker et ce qu'il a lancé
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    garde = threading.Timer(delai, couper)
+    garde.start()
+    try:
+        donnees = p.stdout.read(maxi)
+        p.stdout.close()
+        if len(donnees) >= maxi:
+            couper()
+        p.wait()
+        return p.returncode, donnees
+    finally:
+        garde.cancel()
+
+
+def lire_conteneur(identifiant):
+    """Les versions d'un conteneur : { os, osv, logiciels, distro, erreur }."""
+    res = {'os': '', 'osv': '', 'logiciels': {}, 'distro': {}, 'erreur': ''}
+    code, brut = lancer(['exec', identifiant, 'sh', '-c', SONDE])
+    texte = brut.decode('utf-8', 'replace')
+    if code != 0 and not texte.strip():
+        # pas de shell (image « scratch », distroless) : au moins son système, sans rien y lancer
+        res['erreur'] = 'sans shell'
+        c2, tar = lancer(['cp', identifiant + ':/etc/os-release', '-'], delai=10, maxi=65536)
+        if c2 == 0 and tar:
+            try:
+                with tarfile.open(fileobj=io.BytesIO(tar), mode='r:') as t:
+                    m = t.getmember('os-release')
+                    if m.isfile() and m.size <= 4096:
+                        for ligne in t.extractfile(m).read().decode('utf-8', 'replace').splitlines():
+                            if ligne.startswith('ID='):
+                                texte += 'os=' + ligne[3:].strip('"') + '\n'
+                            elif ligne.startswith('VERSION_ID='):
+                                texte += 'osv=' + ligne[11:].strip('"') + '\n'
+            except (tarfile.TarError, KeyError, OSError):
+                pass
+    for ligne in texte.splitlines():
+        cle, egal, valeur = ligne.partition('=')
+        valeur = valeur.strip()
+        if not egal or not valeur:
+            continue
+        if cle == 'os':
+            if RE_OS.match(valeur.lower()):
+                res['os'] = valeur.lower()
+        elif cle == 'osv':
+            if RE_OSV.match(valeur):
+                res['osv'] = valeur
+        elif cle.endswith('.d'):
+            if cle[:-2] in LOGICIELS and valeur in DISTROS:
+                res['distro'][cle[:-2]] = valeur
+        elif cle in LOGICIELS and RE_VERSION.match(valeur):
+            res['logiciels'][cle] = valeur
+    return res
+
+
+RE_DEMARRE = re.compile(r'^Up (\d+) seconds?\b')
+
+
+def pas_encore_pret(statut):
+    """(lot 150) un conteneur qui démarre : relu au passage suivant, quand ses programmes répondent."""
+    return ('health: starting' in statut) or statut.startswith('Up Less than') or bool(RE_DEMARRE.match(statut) and int(RE_DEMARRE.match(statut).group(1)) < 30)
+
+
+def ancienne_lecture():
+    """La dernière lecture écrite : { id -> entrée }, ou None si elle manque ou est illisible."""
+    try:
+        with open(SORTIE, encoding='utf-8') as f:
+            doc = json.load(f)
+        return {c['id']: c for c in doc.get('conteneurs', []) if isinstance(c, dict) and isinstance(c.get('id'), str)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def main():
+    if os.geteuid() != 0:
+        print('à lancer en root (sudo)', file=sys.stderr)
+        return 1
+    si_change = '--si-change' in sys.argv[1:]
+    # (lot 150) un seul passage à la fois (le passage complet des six heures et ceux des deux minutes peuvent se croiser)
+    verrou = open(VERROU, 'w')
+    try:
+        fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+    code, brut = lancer(['ps', '--format', '{{.ID}}\t{{.Names}}\t{{.Status}}'], delai=20, maxi=65536)
+    lignes = [x.split('\t') for x in brut.decode('utf-8', 'replace').splitlines() if x.count('\t') >= 2]
+    if code != 0 or not lignes:
+        # Docker ne répond pas : on n'écrit rien, l'ancien fichier vieillit et Phare le dit
+        print('docker ps ne répond pas : rien écrit', file=sys.stderr)
+        return 1
+    avant = ancienne_lecture() if si_change else None
+    if si_change and avant is None:
+        si_change = False   # pas de lecture à compléter : tout lire
+    maintenant = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
+    conteneurs = []
+    relus = 0
+    for identifiant, nom, statut in lignes:
+        nom = nom.split(',')[0].strip()
+        if not re.match(r'^[0-9a-f]{12}$', identifiant) or not re.match(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$', nom):
+            continue
+        if si_change:
+            if identifiant in avant:
+                conteneurs.append(avant[identifiant])   # déjà lu : tel quel
+                continue
+            if pas_encore_pret(statut):
+                continue                                # relu au passage suivant (il manque encore à la lecture)
+        r = lire_conteneur(identifiant)
+        relus += 1
+        conteneurs.append({'nom': nom, 'id': identifiant, 'os': r['os'], 'osv': r['osv'], 'logiciels': r['logiciels'], 'distro': r['distro'], 'erreur': r['erreur'], 'lu': maintenant})
+    if si_change:
+        partis = set(avant) - {c['id'] for c in conteneurs}
+        if not relus and not partis:
+            return 0                                    # rien de neuf : le fichier n'est pas touché
+    _, v = lancer(['version', '--format', '{{.Server.Version}}'], delai=10)
+    moteur = v.decode('utf-8', 'replace').strip()
+    doc = {'lu': maintenant, 'hote': socket.gethostname(),
+           'docker': moteur if re.match(r'^[0-9][0-9A-Za-z.+~_-]{0,39}$', moteur) else '', 'conteneurs': conteneurs}
+    dossier = os.path.dirname(SORTIE)
+    if not os.path.isdir(dossier):
+        print('dossier absent : ' + dossier, file=sys.stderr)
+        return 1
+    fd, temporaire = tempfile.mkstemp(prefix='.conteneurs-versions.', dir=dossier)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(doc, f, ensure_ascii=True)
+    os.chmod(temporaire, 0o644)
+    os.replace(temporaire, SORTIE)
+    avec = sum(1 for c in conteneurs if c['logiciels'] or c['os'])
+    print('%d conteneurs lus, %d avec des versions ; écrit dans %s' % (len(conteneurs), avec, SORTIE))
+    for c in conteneurs:
+        print('  %-28s %s %s  %s' % (c['nom'], c['os'] or '-', c['osv'], ', '.join(k + ' ' + x + (' [' + c['distro'][k] + ']' if k in c['distro'] else '') for k, x in c['logiciels'].items()) or c['erreur'] or 'rien de connu'))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

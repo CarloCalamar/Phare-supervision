@@ -1,0 +1,400 @@
+/* Phare — mode télé (30/10/2026).
+   Un grand écran au mur, lu de loin : une seule page, sans défilement. La
+   colonne de gauche (bilans, chiffres, « À traiter ») est agrandie d'un seul
+   coefficient --zt calculé d'après la taille de l'écran (tele.js) ; la carte,
+   à droite, garde son échelle et agrandit seulement ses épingles et ses noms. */
+
+.mode-tele, .mode-tele body { overflow: hidden; }
+/* l'application reste vivante dessous (ses données arrivent), sans se peindre
+   ni se remettre en page à chaque état reçu (content-visibility, 02/11) */
+.mode-tele .appli { visibility: hidden; content-visibility: hidden; }
+/* ses animations (la pastille qui bat d'une alerte critique…) attendent : sous
+   la télé, personne ne les voit, et elles recalculaient le style à chaque image */
+.mode-tele .appli *, .mode-tele .appli *::before, .mode-tele .appli *::after { animation-play-state: paused !important; }
+
+.tele {
+  position: fixed; inset: 0; z-index: 70; overflow: hidden;
+  display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); grid-template-rows: auto minmax(0, 1fr);
+  gap: 1.6vh 1.2vw; padding: 1.6vh 1.4vw 1.8vh; background: var(--fond); color: var(--texte);
+}
+.tele[hidden] { display: none !important; }
+.tele.calme, .tele.calme * { cursor: none !important; }
+
+/* ------------------------------------------------------------- en-tête --- */
+.tl-tete { grid-column: 1 / -1; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 2vw; min-height: 7vh; }
+.tl-marque { display: flex; align-items: center; gap: .9vw; min-width: 0; }
+.tl-logo .logo { width: 5.4vh; height: 5.4vh; display: block; }
+.tl-marque strong { display: block; font-family: "Fraunces Phare", Georgia, serif; font-size: 3.6vh; font-weight: 600; line-height: 1; }
+.tl-org { display: block; margin-top: .4vh; font-size: 1.7vh; color: var(--texte-faible); white-space: nowrap; }
+.tl-etat {
+  display: inline-flex; align-items: center; gap: .9vw; padding: 1vh 2.2vw; border-radius: 999px;
+  font-size: 3.2vh; font-weight: 700; white-space: nowrap;
+  background: var(--fond-carte); border: 2px solid var(--bord);
+}
+.tl-etat .tl-g { font-weight: 800; }
+.tl-etat[data-etat="ok"] { color: var(--etat-ok); border-color: color-mix(in srgb, var(--etat-ok) 55%, transparent); background: var(--puce-ok-fond); }
+.tl-etat[data-etat="alerte"] { color: var(--puce-alerte-encre); border-color: var(--etat-alerte); background: var(--puce-alerte-fond); }
+.tl-etat[data-etat="critique"] { color: #fff; border-color: var(--etat-critique); background: var(--etat-critique); }
+.tl-heure { text-align: right; }
+.tl-horloge { display: block; font-family: var(--police-mono); font-size: 6vh; font-weight: 600; line-height: 1; letter-spacing: -.02em; }
+.tl-date { display: block; margin-bottom: .3vh; font-size: 1.8vh; color: var(--texte-doux); }
+/* le gros message et, à côté, POURQUOI : les causes en attente, regroupées */
+.tl-centre { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 1.4vw; }
+.tl-pourquoi {
+  margin: 0; min-width: 0; max-width: 44vw; font-size: 2.3vh; font-weight: 600; line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  padding-left: 1.4vw; border-left: 3px solid var(--bord-fort); color: var(--texte);
+}
+.tl-pourquoi[data-etat="critique"] { border-left-color: var(--etat-critique); }
+.tl-pourquoi[data-etat="alerte"] { border-left-color: var(--etat-alerte); }
+/* thème et sortie n'apparaissent que quand la souris bouge */
+.tl-boutons {
+  position: absolute; top: 0; left: 50%; transform: translate(-50%, -2px); z-index: 2;
+  display: flex; gap: 8px; transition: opacity .2s ease;
+}
+.tl-boutons button {
+  padding: .6vh 1.2vw; border-radius: 0 0 10px 10px; border: 1px solid var(--bord-fort); border-top: 0;
+  background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 1.5vh; font-weight: 600; cursor: pointer;
+}
+.tl-boutons button:hover { background: var(--fond-doux); }
+.tl-boutons button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tele.calme .tl-boutons { opacity: 0; pointer-events: none; }
+
+/* ------------------------------------------- colonne de gauche, agrandie --- */
+.tl-gauche { position: relative; min-height: 0; min-width: 0; overflow: hidden; contain: strict; }
+/* la colonne est mise en page sur une surface 1/--zt plus petite, puis agrandie
+   d'autant : les cartes se recomposent comme sur un écran ordinaire et
+   ressortent grandes (transform plutôt que zoom : comportement constant) */
+.tl-zoom {
+  position: absolute; left: 0; top: 0;
+  width: calc(100% / var(--zt, 1)); height: calc(100% / var(--zt, 1));
+  transform: scale(var(--zt, 1)); transform-origin: 0 0;
+  display: flex; flex-direction: column; gap: 12px; min-height: 0;
+}
+/* Les deux bilans en larges bandeaux, l'un sous l'autre : la place des
+   chiffres clés (retirés du mur le 30/10) leur revient. Côte à côte, chacun
+   n'avait que 150 px de texte à côté de son anneau et cassait chaque phrase ;
+   sur toute la largeur, le titre tient sur une ligne et se lit de loin. */
+.tl-bilans { display: flex; flex-direction: column; gap: 12px; flex: 0 0 auto; }
+.tele .tl-bilans .bilan { flex: 0 0 auto; flex-wrap: nowrap; min-width: 0; margin: 0; padding: 18px 24px; gap: 12px 26px; }
+.tele .bi-anneau, .tele .bi-anneau svg { width: 124px; height: 124px; }
+/* Lisible de loin (03/11) : à 1080 px, rien de ce qui doit se lire ne passe
+   sous ~20 px à l'écran (tailles ci-dessous AVANT l'agrandissement --zt, 1,2
+   à 1080 px) ; les lignes secondaires disent moins (nom court et site, sans
+   l'adresse ni la parenthèse : app.js, accueil.js). */
+.tele .ba-n { font-size: 34px; }
+/* (lot 79, sa demande) plus de petite écriture « sites », « serveurs »… sous le nombre des ronds : le titre de la carte le dit */
+.tele .ba-l { display: none; }
+.tele .bilan .bi-textes { flex: 1 1 0; gap: 8px; }
+.tele .bilan .bi-lib { font-size: 16px; }
+.tele .bilan .bi-haut { --titre: clamp(22px, calc((100cqi - 8px) / (var(--titre-em, 10.2) + .75)), 36px); }
+.tele .bilan .bi-resume { font-size: 23px; }
+.tele .bilan .bi-dispo, .tele .bilan .bi-recent { font-size: 20px; line-height: 1.3; }
+/* (10/11) « SUR LA TÉLÉ ON NE VOIT PLUS LES ALERTES. » Les deux bilans, en
+   phrases entières, prenaient toute la hauteur ; « À traiter », qui a ce qui
+   reste, n'avait plus qu'une ligne, parfois aucune. Dès qu'il y a une alerte à
+   montrer, les bilans se resserrent en bandeaux — l'anneau, le verdict sur une
+   ligne, deux lignes de faits au plus, la disponibilité en haut à droite — et
+   la liste prend les deux tiers de la colonne. Sans alerte, rien ne change :
+   les bilans gardent leurs phrases, la liste dit que tout va bien. */
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .tl-bilans .bilan { position: relative; align-items: center; padding: 13px 22px; gap: 8px 22px; }
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bi-anneau,
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bi-anneau svg { width: 100px; height: 100px; }
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .ba-n { font-size: 29px; }
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .ba-l { font-size: 15px; }
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bilan .bi-textes { gap: 4px; }
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bilan .bi-haut { --titre: clamp(18px, calc((100cqi - 8px) / (var(--titre-em, 10.2) + .75)), 33px); }
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bilan .bi-etat { white-space: nowrap; }
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bilan .bi-resume { font-size: 21px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* « le plus récent » est la première ligne de la liste, juste en dessous */
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bilan .bi-recent { display: none; }
+/* la disponibilité : son chiffre, en haut à droite du bandeau, sans prendre de ligne */
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bilan .bi-dispo { position: absolute; top: 13px; right: 22px; font-size: 17px; line-height: 1.2; white-space: nowrap; }
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bilan .bi-dispo-lib,
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bilan .bi-pire { display: none; }
+.tl-zoom:has(#alertesUneListe .alerte-ligne) .bilan .bi-dispo-court { display: inline; }
+/* (lot 79, « les conteneurs à droite, dans la même rubrique que Serveurs ») une rangée sous les sites : Serveurs
+   à gauche, Docker à droite, deux demi-cartes de même taille — avec ou sans alerte à montrer. (Le préfixe :is() est
+   là pour la priorité : il passe devant les règles en bandeau ci-dessus, dans les deux cas.) */
+.tl-rang { display: flex; gap: 12px; align-items: stretch; min-width: 0; }
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang > .bilan { flex: 1 1 0; padding: 12px 16px; gap: 6px 14px; align-items: center; }
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang .bilan .bi-anneau,
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang .bilan .bi-anneau svg { width: 84px; height: 84px; }
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang .bilan .ba-n { font-size: 26px; }
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang .bilan .bi-textes { gap: 3px; }
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang .bilan .bi-lib { font-size: 14px; }
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang .bilan .bi-haut { --titre: clamp(18px, calc((100cqi - 8px) / (var(--titre-em, 10.2) + .75)), 26px); }
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang .bilan .bi-etat { white-space: normal; line-height: 1.15; }
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang .bilan .bi-resume { font-size: 18px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang .bilan .bi-recent,
+:is(.tele, .tl-zoom:has(#alertesUneListe .alerte-ligne)) .tl-rang .bilan .bi-dispo { display: none; }
+.tl-alertes { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.tl-alertes > .carte { height: 100%; margin: 0; overflow: hidden; }
+.tele .alertes-une > h2 { font-size: 20px; }
+.tele .alertes-une .ac-sous { font-size: 16px; }
+/* (10/11) des rangées de deux lignes — la cause, puis la machine et son site —
+   un peu resserrées : cinq alertes tiennent sans défiler sur un écran 1080p */
+.tele .alertes-une .alerte-ligne { padding: 9px 4px; }
+.tele .alertes-une .alerte-ligne .a-cible .a-retours { margin-left: 6px; vertical-align: 1px; }
+/* (deux lignes au plus : la cause arrive déjà raccourcie, app.js) */
+.tele .alertes-une .alerte-ligne .a-raison { font-size: 21px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tele .alertes-une .alerte-ligne .a-cible { font-size: 18px; }
+.tele .alertes-une .alerte-ligne .a-depuis { font-size: 17px; }
+.tele .alertes-une .alerte-ligne .a-grav { font-size: 16px; }
+.tele .alertes-une .au-ok { font-size: 20px; }
+/* au mur on regarde, on n'agit pas : les boutons d'action disparaissent — et
+   « 14 acquittée(s) — tout voir », un lien qu'on ne peut pas suivre */
+.tele .a-acq-btn, .tele .bouton-oublier, .tele .bi-bouton, .tele .bi-actions .bi-acq, .tele #alertesUneVoir { display: none !important; }
+.tele .bi-actions:empty { display: none; }
+
+/* ------------------------------------------------- carte, à droite ------- */
+/* leur taille vient de la grille : contenues, leurs changements (scènes de la
+   visite, tuiles, épingles) ne remettent pas en page le reste du document */
+.tl-carte { min-height: 0; min-width: 0; position: relative; contain: strict; }
+.tl-carte > .cg-carte { height: 100%; min-height: 0; }
+.tele .cg-outils { display: none; }
+.tele .cg-legende { font-size: 18px; padding: 9px 16px; gap: 6px 20px; }
+.tele .cg-balise { width: 40px; height: 40px; transform: translate(-50%, -50px); font-size: 17px; }
+.tele .cg-balise[data-groupe] { width: 46px; height: 46px; transform: translate(-50%, -57px); font-size: 19px; }
+/* (19 px et 34 px d'interligne : les mêmes que la mesure des places, carte-geo.js) */
+.tele .cg-nom { height: 36px; line-height: 34px; padding: 0 12px; font-size: 19px; border-left-width: 4px; }
+.tele .cg-source { font-size: 12px; }
+.tele .cg-balise .cg-onde { top: calc(100% + 10px); width: 72px; height: 72px; margin: -36px 0 0 -36px; border-width: 4px; }
+
+/* ------------------------------------------ la visite (02/11/2026) ------ */
+/* un fondu rapide de ce qui change d'une scène à l'autre */
+.tl-gauche, .tl-carte > .cg-carte { transition: opacity .3s ease; }
+.tele.tl-bascule-gauche .tl-gauche, .tele.tl-bascule-carte .tl-carte > .cg-carte { opacity: 0; }
+/* le bandeau de la scène, en haut à gauche de la carte, et le temps qui reste */
+.tl-scene {
+  position: absolute; z-index: 8; left: 14px; top: 14px; max-width: min(72%, 660px); display: grid; gap: 4px;
+  padding: 9px 16px 11px; border-radius: 12px; border: 1px solid var(--bord); border-left: 5px solid var(--accent);
+  background: color-mix(in srgb, var(--fond-carte) 92%, transparent); box-shadow: 0 6px 20px rgba(0, 0, 0, .25); pointer-events: none;
+}
+.tl-scene[hidden] { display: none; }
+.tl-scene[data-etat="alerte"] { border-left-color: var(--etat-alerte); }
+.tl-scene[data-etat="critique"] { border-left-color: var(--etat-critique); }
+.tl-scene-lib { font-size: 22px; font-weight: 700; line-height: 1.25; }
+.tl-scene-pos { font-size: 15px; font-weight: 600; color: var(--texte-doux); }
+/* (animée par tele.js : une animation neuve à chaque scène, mise en pause avec la visite) */
+.tl-scene-barre { display: block; height: 3px; margin-top: 3px; border-radius: 2px; background: var(--texte-doux); transform: scaleX(0); transform-origin: 0 50%; }
+/* le plan d'un site, à la place des bilans */
+.tl-focus { display: none; flex: 1 1 auto; min-height: 0; flex-direction: column; gap: 12px; overflow: hidden; }
+.tele[data-scene="focus"] .tl-bilans, .tele[data-scene="focus"] .tl-alertes,
+.tele[data-scene="site"] .tl-bilans, .tele[data-scene="site"] .tl-alertes { display: none; }
+.tele[data-scene="focus"] .tl-focus, .tele[data-scene="site"] .tl-focus { display: flex; }
+.tl-f-tete h2 { margin: 0; font-family: "Fraunces Phare", Georgia, serif; font-size: 34px; font-weight: 600; line-height: 1.1; }
+.tl-f-tete p { margin: 5px 0 0; font-size: 19px; color: var(--texte-doux); }
+/* le point du matin et les conteneurs en défaut (lot 78) : la même place que le plan */
+.tele[data-scene="nuit"] .tl-bilans, .tele[data-scene="nuit"] .tl-alertes,
+.tele[data-scene="docker"] .tl-bilans, .tele[data-scene="docker"] .tl-alertes { display: none; }
+.tele[data-scene="nuit"] .tl-focus, .tele[data-scene="docker"] .tl-focus { display: flex; }
+.tl-n-liste { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 8px; font-size: 20px; }
+.tl-n-liste li {
+  display: grid; grid-template-columns: 22px auto auto minmax(0, 1fr); align-items: baseline; gap: 4px 12px;
+  padding: 9px 13px; border-radius: 10px; border: 1px solid var(--bord); background: var(--fond-doux);
+}
+.tl-n-liste li > i { font-style: normal; font-weight: 800; color: var(--etat-ok); }
+.tl-n-liste li[data-etat="critique"] > i { color: var(--etat-critique); }
+.tl-n-liste li[data-etat="alerte"] > i { color: var(--etat-alerte); }
+/* la colonne de l'heure garde sa largeur même vide (un conteneur pas encore confirmé n'a pas d'heure) : les noms restent alignés */
+.tele[data-scene="docker"] .tl-n-liste li { grid-template-columns: 22px 214px auto minmax(0, 1fr); }
+.tele[data-scene="docker"] .tl-n-liste li.tl-n-calme { grid-template-columns: none; }
+.tele[data-scene="docker"] .tl-n-raison { white-space: normal; overflow: visible; text-overflow: clip; }
+.tele[data-scene="docker"] .tl-n-liste li[data-etat="critique"] { border-color: color-mix(in srgb, var(--etat-critique) 55%, var(--bord)); background: color-mix(in srgb, var(--etat-critique) 9%, var(--fond-doux)); }
+.tele[data-scene="docker"] .tl-n-liste li[data-etat="alerte"] { border-color: color-mix(in srgb, var(--etat-alerte) 50%, var(--bord)); background: color-mix(in srgb, var(--etat-alerte) 8%, var(--fond-doux)); }
+.tl-n-quand { font-family: var(--police-mono); font-size: 17px; color: var(--texte-doux); white-space: nowrap; }
+.tl-n-raison { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texte-doux); }
+.tl-n-liste li.tl-n-calme { display: block; font-weight: 600; color: var(--etat-ok); }
+/* depuis quand l'équipement est en défaut : le chrono avance à la minute */
+.tl-f-depuis { margin: 6px 0 0; font-size: 19px; font-weight: 700; color: var(--etat-alerte); }
+.tl-f-depuis[data-etat="critique"] { color: var(--etat-critique); }
+/* (13/11) L'ÉQUIPEMENT EN DÉFAUT DOIT SE VOIR. L'en-tête, le verdict et UNE ligne de chiffres restent
+   en place ; dessous, le réseau du site et les équipements prennent la hauteur qui reste, chacun dans sa
+   colonne, et celle qui porte l'équipement entouré défile jusqu'à lui (tele.js, cadrerFocus). Mesuré
+   sur les incidents du 13/11 : de 881 à 4 467 px de plan dans une colonne de 751, l'équipement entouré
+   sous l'écran dans quatre scènes sur cinq. */
+.tele .tl-focus > .ps { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.tele .tl-focus > .ps > * { flex: 0 0 auto; }
+.tele .tl-focus > .ps > .ps-grille { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+/* à gauche, le titre « Réseau du site » reste en place : c'est la chaîne, dessous, qui défile ; à droite,
+   la colonne des équipements entière. (9 px de chaque côté, 6 au-dessus : la place de l'anneau qui
+   entoure l'équipement visé ; un maillon ne se tasse pas pour tenir, il dépasse et se coupe.) */
+.tele .tl-focus .ps-grille > .ps-reseau { min-height: 0; display: flex; flex-direction: column; }
+.tele .tl-focus .ps-grille > .ps-reseau > * { flex: 0 0 auto; }
+.tele .tl-focus .ps-grille > .ps-reseau > .ps-chaine { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 6px 9px 0; margin: -6px -9px 0; }
+.tele .tl-focus .ps-grille > .ps-reseau > .ps-chaine > * { flex-shrink: 0; }
+.tele .tl-focus .ps-grille > .ps-equip { min-height: 0; overflow: hidden; padding: 0 9px; margin: 0 -9px; }
+.tele .tl-focus .ps-grille [data-fondu="bas"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+}
+.tele .tl-focus .ps-grille [data-fondu="haut"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px); mask-image: linear-gradient(to bottom, transparent, #000 26px);
+}
+.tele .tl-focus .ps-grille [data-fondu="deux"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 30px), transparent);
+}
+/* une interface du routeur qui ne répond pas : « ne répond pas » passe sous son VLAN — sur une ligne, à
+   la taille du mur, il débordait de la carte (346 px) et se coupait */
+.tele .tl-focus .ps-vlans li[data-etat="critique"] .ps-vlan, .tele .tl-focus .ps-vlans li[data-etat="muet"] .ps-vlan { grid-template-columns: 18px 84px minmax(0, 1fr); }
+.tele .tl-focus .ps-vlans li[data-etat="critique"] .ps-vlan-role, .tele .tl-focus .ps-vlans li[data-etat="muet"] .ps-vlan-role { display: none; }
+.tele .tl-focus .ps-vlans li[data-etat="critique"] .ps-vlan-etat, .tele .tl-focus .ps-vlans li[data-etat="muet"] .ps-vlan-etat { grid-column: 2 / -1; }
+/* les chiffres : une seule ligne au mur, l'important d'abord (ceux qui n'y tiennent pas passent à la
+   ligne, et la seconde ligne ne se voit pas) */
+.tele .tl-focus > .ps > .ps-chiffres { max-height: 44px; overflow: hidden; }
+.tele .tl-focus > .ps > .ps-chiffres > [data-quoi="defaut"] { order: -5; }
+.tele .tl-focus > .ps > .ps-chiffres > [data-quoi="vigilance"] { order: -4; }
+.tele .tl-focus > .ps > .ps-chiffres > [data-quoi="liaison"] { order: -3; }
+.tele .tl-focus > .ps > .ps-chiffres > [data-wifi] { order: -2; }
+/* (le chrono de l'en-tête dit déjà depuis quand, pour l'alerte de l'équipement visé) */
+.tele .tl-focus .ps-v-alertes li.ps-focus-l .ps-v-depuis { display: none; }
+/* un routeur en défaut : la latence et les pertes de sa liaison sur 24 h, l'une sous l'autre, en
+   tête de la colonne de droite — à côté du réseau du site, plus au-dessus */
+.tl-liaison { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; }
+.tl-liaison > .ps-h { margin: 0 0 -2px; }
+.tele .tl-liaison .courbe { padding: 10px 12px 6px; }
+.tele .tl-liaison .co-nom { font-size: 15px; }
+.tele .tl-liaison .co-val { font-size: 22px; }
+/* (la hauteur du tracé est donnée à tracerCourbe : « hauteur: 120 », tele.js —
+   une hauteur CSS écraserait le dessin, tracé à sa vraie taille depuis le 06/11) */
+.tele .tl-liaison .co-grad { font-size: 12px; }
+
+/* « À traiter » : la liste prend la hauteur qui reste et défile d'elle-même
+   quand elle déborde (tele.js) ; un dégradé, en bas ou en haut, dit qu'il y a
+   d'autres alertes. (Le fil des événements en bas de l'écran est retiré.) */
+.tele .alertes-une { display: flex; flex-direction: column; }
+.tele #alertesUneListe { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; transition: opacity .3s ease; }
+.tele #alertesUneListe.tl-a-retour { opacity: 0; }
+.tele #alertesUneListe[data-fondu="bas"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent);
+}
+.tele #alertesUneListe[data-fondu="haut"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 44px); mask-image: linear-gradient(to bottom, transparent, #000 44px);
+}
+.tele #alertesUneListe[data-fondu="deux"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 44px, #000 calc(100% - 44px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 44px, #000 calc(100% - 44px), transparent);
+}
+
+/* la nuit : l'horloge et l'état, sur fond noir, et rien d'autre */
+.tl-nuit { display: none; }
+.tele[data-nuit] { background: #000; }
+.tele[data-nuit] > :not(.tl-nuit):not(.tl-signal) { display: none !important; }
+.tele[data-nuit] .tl-nuit { position: absolute; inset: 0; display: grid; place-items: center; }
+.tl-nuit-bloc { display: grid; justify-items: center; gap: 1.6vh; transition: transform 2s ease; }
+.tl-nuit-heure { font-family: var(--police-mono); font-size: 18vh; font-weight: 600; line-height: 1; letter-spacing: -.02em; color: rgba(255, 255, 255, .34); }
+.tl-nuit-date { font-size: 3vh; color: rgba(255, 255, 255, .26); }
+.tl-nuit-etat { font-size: 3.2vh; font-weight: 700; color: rgba(255, 255, 255, .3); }
+.tl-nuit-etat[data-etat="alerte"] { color: rgba(245, 184, 61, .55); }
+.tl-nuit-etat[data-etat="critique"] { color: rgba(255, 107, 99, .75); }
+.tl-nuit-alerte { max-width: 80vw; text-align: center; font-size: 2.6vh; font-weight: 600; color: rgba(255, 107, 99, .8); }
+.tl-nuit-alerte:empty { display: none; }
+
+/* un nouvel incident : les quatre bords de l'écran clignotent dix secondes
+   (quatre fines bandes : de petits calques, même sans carte graphique) */
+.tl-signal { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
+.tl-signal i { position: absolute; opacity: 0; background: var(--etat-alerte); }
+.tl-signal[data-etat="critique"] i { background: var(--etat-critique); }
+.tl-signal i:nth-child(1) { left: 0; right: 0; top: 0; height: 10px; }
+.tl-signal i:nth-child(2) { left: 0; right: 0; bottom: 0; height: 10px; }
+.tl-signal i:nth-child(3) { top: 0; bottom: 0; left: 0; width: 10px; }
+.tl-signal i:nth-child(4) { top: 0; bottom: 0; right: 0; width: 10px; }
+/* (le clignotement est joué par tele.js, signaler()) */
+
+/* une nouvelle version que la télé ne peut pas charger seule (16/11) : une languette
+   accrochée au bord haut, au-dessus de l'état — discrète, lisible de près */
+.tl-maj { position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 12; margin: 0; padding: .2vh 1.2vw .3vh; border: 2px solid var(--bord-fort); border-top: 0; border-radius: 0 0 1vh 1vh; background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 1.45vh; line-height: 1.15; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.tl-maj[hidden] { display: none; }
+
+/* une panne mondiale (13/11) : une grande fenêtre au milieu de l'écran, dix
+   minutes (tele.js, majPanne). Aplats seulement — ni flou ni ombre floue :
+   la télé dessine sans carte graphique. Le bandeau prend la couleur de la
+   gravité ; son texte est sombre en thème sombre, blanc en thème clair (les
+   deux au-delà de 5:1). */
+.tl-panne { position: absolute; inset: 0; z-index: 15; display: grid; place-items: center; padding: 4vh 4vw; background: color-mix(in srgb, var(--fond) 84%, transparent); cursor: pointer; --tl-p-c: var(--etat-alerte); --tl-p-encre: #fff; }
+.tl-panne[hidden] { display: none; }
+.tl-panne[data-etat="critique"] { --tl-p-c: var(--etat-critique); }
+:root[data-theme="dark"] .tl-panne { --tl-p-encre: #170c03; }
+.tl-p-boite { position: relative; width: min(92vw, 172vh); max-height: 92vh; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--fond-carte); border: .5vh solid var(--tl-p-c); border-radius: 2.4vh; }
+.tl-p-sur { margin: 0; display: flex; align-items: center; gap: 1.6vw; padding: 1.5vh 3.2vw; background: var(--tl-p-c); color: var(--tl-p-encre); font-size: 4.6vh; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; line-height: 1.1; }
+.tl-p-g { font-size: 5.2vh; letter-spacing: 0; }
+.tl-p-rappel { font-size: 3.4vh; letter-spacing: .06em; opacity: .92; }
+.tl-p-corps { display: grid; align-content: start; gap: 2vh; padding: 3.4vh 3.2vw 2.6vh; min-height: 0; }
+.tl-p-corps > * { margin: 0; }
+.tl-p-nom { font-size: 13vh; font-weight: 800; line-height: .98; letter-spacing: -.02em; color: var(--texte); overflow-wrap: anywhere; }
+.tl-p-etat { font-size: 4.6vh; font-weight: 750; line-height: 1.15; color: var(--tl-p-c); }
+.tl-p-titre { font-size: 3.7vh; font-weight: 600; line-height: 1.25; color: var(--texte); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.tl-p-touche, .tl-p-autres { font-size: 2.8vh; line-height: 1.3; color: var(--texte-doux); }
+.tl-p-lib { font-weight: 700; color: var(--texte); }
+.tl-p-quand { display: flex; flex-wrap: wrap; gap: .6vh 2.6vw; font-size: 2.7vh; color: var(--texte-doux); }
+.tl-p-depuis { font-weight: 700; color: var(--texte); font-variant-numeric: tabular-nums; }
+.tl-p-pasnous { justify-self: start; padding: 1.3vh 1.8vw; border-radius: 1.2vh; background: var(--fond-doux); border: 2px solid var(--bord-fort); font-size: 3vh; font-weight: 700; line-height: 1.25; color: var(--texte); }
+.tl-p-pied { display: flex; justify-content: flex-end; padding: 0 3.2vw 2.2vh; font-size: 2vh; color: var(--texte-faible); }
+.tl-p-pied { padding-bottom: 3vh; }
+.tl-p-piste { position: absolute; left: 3.2vw; right: 3.2vw; bottom: 1.6vh; height: .8vh; border-radius: 1vh; overflow: hidden; background: color-mix(in srgb, var(--tl-p-c) 22%, var(--fond-carte)); }
+.tl-p-barre { position: absolute; inset: 0; background: var(--tl-p-c); transform-origin: 0 50%; }
+
+/* (lot 162) plus de nouvelles de Phare (la DG peut-être coupée) : la même grande fenêtre, en rouge, PAR-DESSUS tout —
+   les données derrière sont figées ; elle ne se ferme pas d'un clic, elle s'efface quand Phare répond (tele.js, montrerCoupure) */
+.tl-coupe { position: absolute; inset: 0; z-index: 17; display: grid; place-items: center; padding: 4vh 4vw; background: color-mix(in srgb, var(--fond) 90%, transparent); --tl-p-c: var(--etat-critique); --tl-p-encre: #fff; }
+.tl-coupe[hidden] { display: none; }
+:root[data-theme="dark"] .tl-coupe { --tl-p-encre: #170c03; }
+.tl-coupe .tl-p-nom { font-size: 9.5vh; }
+.tl-c-titre { font-size: 2.8vh; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-doux); }
+.tl-c-voir { margin: -1vh 0 0; padding-left: 3.2vw; display: grid; gap: .8vh; font-size: 3.4vh; font-weight: 650; line-height: 1.25; color: var(--texte); }
+.tl-c-voir li::marker { color: var(--tl-p-c); }
+
+/* un serveur HS (lot 82) : la même grande fenêtre que la panne mondiale, toujours en rouge, et PAR-DESSUS elle
+   (un serveur qui ne répond plus est chez nous, et urgent). Aplats seulement, comme elle. Un serveur : son nom en
+   très gros ; plusieurs : une liste, une ligne chacun (tele.js, majHs). */
+.tl-hs { position: absolute; inset: 0; z-index: 16; display: grid; place-items: center; padding: 4vh 4vw; background: color-mix(in srgb, var(--fond) 84%, transparent); cursor: pointer; --tl-p-c: var(--etat-critique); --tl-p-encre: #fff; }
+.tl-hs[hidden] { display: none; }
+:root[data-theme="dark"] .tl-hs { --tl-p-encre: #170c03; }
+.tl-hs .tl-p-nom { font-size: 15vh; }
+.tl-hs-un { display: grid; gap: 2vh; }
+.tl-hs-un > * { margin: 0; }
+.tl-hs-liste { display: grid; gap: 1.6vh; }
+.tl-hs-l { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .4vh 2.4vw; padding: 1.8vh 1.8vw; border-radius: 1.4vh; background: var(--fond-doux); border: 2px solid color-mix(in srgb, var(--tl-p-c) 55%, var(--bord)); }
+.tl-hs-nom { margin: 0; font-size: 7.2vh; font-weight: 800; line-height: 1; letter-spacing: -.01em; color: var(--texte); overflow-wrap: anywhere; }
+.tl-hs-etat { margin: 0; grid-column: 1; font-size: 3vh; font-weight: 700; line-height: 1.2; color: var(--tl-p-c); }
+.tl-hs-l .tl-p-quand { grid-column: 2; grid-row: 1 / span 2; flex-direction: column; align-items: flex-end; gap: .4vh; text-align: right; }
+/* quatre serveurs ou plus : cinq lignes (et « et N autres ») doivent tenir dans la fenêtre sans toucher son pied */
+.tl-hs .tl-p-corps { overflow: hidden; }
+/* (lot 87) plusieurs pages qui défilent : « 2 / 3 » à droite de l'en-tête */
+.tl-hs-pg { margin-left: auto; font-size: 3.6vh; font-weight: 700; letter-spacing: .06em; font-variant-numeric: tabular-nums; opacity: .92; }
+.tl-hs-liste[data-dense] { gap: .9vh; }
+.tl-hs-liste[data-dense] .tl-hs-l { padding: .8vh 1.6vw; gap: 0 2.4vw; }
+.tl-hs-liste[data-dense] .tl-hs-nom { font-size: 4.6vh; }
+.tl-hs-liste[data-dense] .tl-hs-etat { font-size: 2.3vh; }
+.tl-hs-liste[data-dense] .tl-p-quand { font-size: 2.1vh; gap: 0; }
+.tl-hs .tl-p-corps:has(.tl-hs-liste[data-dense]) { padding-top: 2.2vh; padding-bottom: 1.4vh; gap: 1.2vh; }
+.tl-hs .tl-p-autres { margin-top: .4vh; font-size: 2.6vh; }
+
+/* le plan au mur : plus grand, et seulement ce qui compte */
+.tele .ps-verdict { padding: 14px 18px; }
+.tele .ps-v-g { width: 34px; height: 34px; font-size: 18px; }
+.tele .ps-v-t > strong { font-size: 22px; }
+.tele .ps-v-alertes { gap: 6px; font-size: 19px; }
+.tele .ps-v-depuis, .tele .ps-v-pris { font-size: 17px; }
+.tele .ps-v-alertes .ps-focus-l { font-weight: 700; }
+.tele .ps-chiffres { margin: 10px 0 12px; }
+.tele .ps-chiffre { padding: 6px 13px; font-size: 17px; }
+.tele .ps-chiffre b { font-size: 20px; }
+.tele .ps-grille { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.tele .ps-h { font-size: 15px; }
+.tele .ps-tuiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.tele .ps-tuile { padding: 8px 11px; }
+.tele .ps-nom { font-size: 18px; }
+.tele .ps-ip { font-size: 15px; }
+.tele .ps-p { width: 20px; height: 20px; font-size: 12px; }
+.tele .ps-fam { padding: 10px 12px; }
+.tele .ps-fam h4 { margin-bottom: 6px; font-size: 18px; }
+.tele .ps-fam h4:last-child { margin-bottom: 0; }
+.tele .ps-f-sous { font-size: 16px; }
+.tele .plan-sw { padding: 12px 14px; }
+.tele .psw-tete { font-size: 19px; }
+.tele .psw-ip, .tele .psw-modele, .tele .psw-ports { font-size: 16px; }
+.tele .ps-vlan { font-size: 17px; grid-template-columns: 18px 84px auto minmax(0, 1fr) auto; }
+.tele .ps-vlan-ip, .tele .ps-vlan-etat { font-size: 16px; }
+.tele .ps-branche { font-size: 15px; }

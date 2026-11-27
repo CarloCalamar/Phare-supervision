@@ -1,0 +1,157 @@
+/* colonnes.css — tableau Machines : colonnes qu'on redimensionne, qu'on choisit et qu'on ordonne ; deux premières colonnes figées ;
+   en-têtes plus calmes (lot 95, 17/11/2026). Les gestes sont dans colonnes.js ; le dessin des lignes, dans app.js. */
+
+/* ------------------------------------------------------------- le tableau */
+/* bordures séparées : les bordures fusionnées ne suivent pas une cellule figée qui glisse sur les autres ; le trait sous
+   l'en-tête devient une ombre intérieure, et celui du dessus de chaque ligne reste une bordure */
+.tableau-machines.tableau { border-collapse: separate; border-spacing: 0; --m-survol: color-mix(in srgb, var(--accent) 7%, var(--fond-carte)); }
+.tableau-machines.tableau thead th {
+  border-bottom: 0; box-shadow: inset 0 -1px 0 var(--bord);
+  padding: 9px 14px 9px 12px; letter-spacing: .06em;
+}
+.tableau-machines.tableau tbody tr:hover { background: var(--m-survol); }
+/* (lot 109) une ligne cochée : un fond teinté sur toute la ligne, colonnes figées comprises (plus soutenu au survol) ;
+   pendant une sélection, Maj + clic n'étire pas une sélection de texte, et une machine en ligne ne se coche pas */
+.tableau-machines.tableau { --m-choisie: color-mix(in srgb, var(--accent) 17%, var(--fond-carte)); --m-choisie-survol: color-mix(in srgb, var(--accent) 24%, var(--fond-carte)); }
+.tableau-machines.tableau tbody tr.m-choisie, .tableau-machines.tableau tbody tr.m-choisie > td { background: var(--m-choisie); }
+.tableau-machines.tableau tbody tr.m-choisie:hover, .tableau-machines.tableau tbody tr.m-choisie:hover > td { background: var(--m-choisie-survol); }
+.tableau-machines.m-en-selection tbody { user-select: none; -webkit-user-select: none; }
+.tableau-machines.m-en-selection tbody tr.m-fige { cursor: not-allowed; }
+/* une flèche de tri n'a de sens que sur la colonne triée, ou sous le pointeur */
+.tableau-machines thead th .th-sens { opacity: 0; transition: opacity .12s; flex: none; }
+.tableau-machines thead th:hover .th-sens, .tableau-machines thead th:focus-within .th-sens { opacity: .65; }
+.tableau-machines thead th .th-tri.actif .th-sens { opacity: 1; }
+/* un intitulé trop long se coupe d'un « … » au lieu de passer sous la poignée */
+.tableau-machines .th-tri { max-width: 100%; }
+.tableau-machines .th-tri > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* un « — » (rien à dire) se lit à peine : l'œil va aux vraies valeurs */
+.tableau-machines td.m-vide { color: var(--texte-faible); }
+/* la colonne qui prend le reste de la largeur quand toutes les autres ont la leur */
+.tableau-machines th.th-reste, .tableau-machines td.td-reste { padding: 0; }
+
+/* ------------------------------------------------------------- vers la vue du bâtiment (lot 95) */
+/* le site d'un switch, dans la liste : un lien (le plan du site, ce switch en évidence) */
+.tableau-machines .m-site-lien {
+  display: block; max-width: 100%; padding: 0; margin: 0; border: 0; background: none; font: inherit; text-align: left;
+  color: var(--accent); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.tableau-machines .m-site-lien:hover { color: var(--accent-fort); text-decoration-style: solid; }
+.tableau-machines .m-site-lien:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+/* dans la fiche : le site, puis « Voir le bâtiment → » */
+.sd-site-lien { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+/* le switch qu'on est venu voir sur le plan : un liseré intérieur (une ligne de l'arbre est rognée sur ses côtés : un contour
+   extérieur n'en montrerait que le haut et le bas) et un fond teinté, qui s'éclaircit trois fois */
+.plan-sw.plan-sw-vise {
+  box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 11%, var(--fond-carte));
+  animation: planVise 1.1s ease-out 3;
+}
+@keyframes planVise { 0% { background: color-mix(in srgb, var(--accent) 30%, var(--fond-carte)); } 100% { background: color-mix(in srgb, var(--accent) 11%, var(--fond-carte)); } }
+@media (prefers-reduced-motion: reduce) { .plan-sw.plan-sw-vise { animation: none; } }
+
+/* ------------------------------------------------------------- la poignée de largeur */
+.th-grip { position: absolute; top: 0; right: 0; bottom: 0; width: 11px; cursor: col-resize; touch-action: none; z-index: 1; }
+.th-grip::after {
+  content: ''; position: absolute; top: 28%; bottom: 28%; right: 4px; width: 1px; border-radius: 2px;
+  background: var(--bord-fort); opacity: .55; transition: top .12s, bottom .12s, width .12s, right .12s, background .12s, opacity .12s;
+}
+.th-grip:hover::after, .th-grip.actif::after { top: 14%; bottom: 14%; right: 3px; width: 3px; background: var(--accent); opacity: 1; }
+/* pendant le geste : le curseur reste une poignée partout, et rien ne se sélectionne au passage */
+body.m-redim, body.m-redim * { cursor: col-resize !important; user-select: none !important; -webkit-user-select: none !important; }
+
+/* ------------------------------------------------------------- les deux premières colonnes restent là quand le tableau défile de côté */
+@media (min-width: 900px) {
+  .tableau-machines tr > :nth-child(-n+2) { position: sticky; z-index: 2; background: var(--fond-carte); }
+  .tableau-machines tr > :nth-child(1) { left: 0; }
+  .tableau-machines tr > :nth-child(2) { left: var(--m-fige, 72px); }
+  .tableau-machines thead tr > :nth-child(-n+2) { z-index: 6; background: var(--fond-doux); }
+  .tableau-machines tbody tr:hover > :nth-child(-n+2) { background: var(--m-survol); }
+  /* la ligne d'attente et celle des états vides ne sont pas des colonnes : rien à figer */
+  .tableau-machines tr.m-espace > td, .tableau-machines tr.ligne-vide > td { position: static; background: transparent; }
+  /* l'ombre qui dit « il y a de la suite à gauche », seulement une fois le tableau défilé de côté */
+  .tableau-enveloppe.m-defile-x .tableau-machines tbody tr:not(.m-espace) > :nth-child(2) { box-shadow: 8px 0 9px -8px rgba(0, 0, 0, .45); }
+  .tableau-enveloppe.m-defile-x .tableau-machines thead tr > :nth-child(2) { box-shadow: inset 0 -1px 0 var(--bord), 8px 0 9px -8px rgba(0, 0, 0, .45); }
+}
+
+/* ------------------------------------------------------------- le tableau de mesure (largeur « au contenu »), jamais vu */
+.tableau-machines.m-mesure { position: absolute; left: -99999px; top: 0; visibility: hidden; pointer-events: none; table-layout: auto; width: auto; min-width: 0; }
+.tableau-machines.m-mesure tr > * { position: static !important; }
+
+/* ------------------------------------------------------------- le bouton « Colonnes » et sa fenêtre */
+/* sur la ligne des pastilles, à droite : au-dessus du tableau qu'il règle, et sans pousser « Exporter » à la ligne */
+.m-resume-ligne { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 12px; }
+.m-resume-ligne > .m-resume { flex: 1 1 0; min-width: 0; margin: 0; }
+.m-colwrap { position: relative; display: inline-flex; flex: none; margin-left: auto; }
+.m-colbtn { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; font: inherit; font-size: 13px; font-weight: 600; }
+.m-colbtn svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.m-colbtn-n { min-width: 19px; padding: 0 6px; border-radius: 999px; background: var(--bord); color: var(--texte-doux); font-size: 11.5px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.m-colbtn[data-perso] .m-colbtn-n { background: var(--actif-fond); color: var(--actif-texte); box-shadow: inset 0 0 0 1px var(--accent); }
+.m-colbtn[aria-expanded="true"] { color: var(--texte); border-color: var(--accent); }
+.m-colbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.m-colpanel {
+  position: absolute; z-index: 40; top: calc(100% + 8px); right: 0; width: 392px; max-width: calc(100vw - 24px);
+  max-height: min(74vh, 700px); overflow: auto; padding: 14px 14px 12px;
+  background: var(--fond-carte); color: var(--texte); border: 1px solid var(--bord-fort); border-radius: 12px; box-shadow: var(--ombre);
+  font-size: 13px; text-align: left; scrollbar-width: thin;
+}
+.m-colpanel[hidden], .mcp-ajout-ligne[hidden], .mcp-grp[hidden], .mcp-vide[hidden] { display: none; }
+.m-colpanel:focus { outline: none; }
+.mcp-tete { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.mcp-titre { font-size: 14px; }
+.mcp-vue { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texte-doux); font-size: 12.5px; }
+.mcp-tete .mcp-lien { margin-left: auto; flex: none; }
+.mcp-lien { border: 0; background: none; padding: 2px 4px; font: inherit; font-size: 12.5px; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.mcp-lien:disabled { color: var(--texte-faible); text-decoration: none; cursor: default; }
+.mcp-lien:focus-visible, .mcp-act:focus-visible, .mcp-ajout:focus-visible, .mcp-fermer:focus-visible, .mcp-cherche:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mcp-aide { margin: 0 0 4px; font-size: 12px; line-height: 1.45; color: var(--texte-doux); }
+.mcp-sous { margin: 14px 0 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-faible); }
+.mcp-groupe { margin: 10px 0 3px 8px; font-size: 11.5px; font-weight: 600; color: var(--texte-doux); }
+.mcp-liste { list-style: none; margin: 0; padding: 0; }
+.mcp-ligne { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 8px; border-radius: 7px; }
+.mcp-ligne:hover { background: var(--fond-doux); }
+.mcp-nom { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-actions { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.mcp-act {
+  width: 26px; height: 26px; display: inline-grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--texte-doux); font: inherit; font-size: 13px; line-height: 1; cursor: pointer;
+}
+.mcp-act:hover:not(:disabled) { background: var(--fond-doux); border-color: var(--bord); color: var(--texte); }
+.mcp-act[data-ref^="retirer"]:hover:not(:disabled) { color: var(--etat-critique); }
+.mcp-act:disabled { opacity: .28; cursor: default; }
+.mcp-fixe { padding: 0 6px; font-size: 11px; color: var(--texte-faible); white-space: nowrap; }
+.mcp-cherche {
+  width: 100%; box-sizing: border-box; margin: 0 0 2px; padding: 7px 10px; border: 1px solid var(--bord); border-radius: 8px;
+  background: var(--fond-doux); color: var(--texte); font: inherit; font-size: 13px;
+}
+.mcp-ajout {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 4px 8px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--texte); font: inherit; text-align: left; cursor: pointer;
+}
+.mcp-ajout:hover { background: var(--fond-doux); }
+.mcp-plus { flex: none; width: 14px; color: var(--accent); font-weight: 700; text-align: center; }
+.mcp-desc { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--texte-faible); }
+.mcp-ajout .mcp-nom { flex: none; max-width: 55%; }
+.mcp-vide { margin: 10px 8px; font-size: 12.5px; color: var(--texte-doux); }
+/* (lot 101) les colonnes sans rapport avec la liste, cachées d'office : la phrase et le lien pour les montrer */
+.mcp-hors { margin: 8px 8px 4px; font-size: 12px; color: var(--texte-faible); line-height: 1.5; }
+.mcp-hors .mcp-lien { font-size: 12px; padding: 0 2px; }
+.mcp-pied { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--bord); }
+.mcp-fermer {
+  padding: 6px 14px; border: 1px solid var(--bord); border-radius: 8px; background: var(--fond-doux); color: var(--texte);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.mcp-fermer:hover { border-color: var(--bord-fort); }
+
+/* ------------------------------------------------------------- le menu d'un en-tête (clic droit) */
+.m-colmenu {
+  position: fixed; z-index: 70; min-width: 236px; padding: 5px;
+  background: var(--fond-carte); border: 1px solid var(--bord-fort); border-radius: 10px; box-shadow: var(--ombre); font-size: 13px;
+}
+.mcm-item { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.mcm-item:hover:not(:disabled), .mcm-item:focus-visible { background: var(--actif-fond); color: var(--actif-texte); outline: none; }
+.mcm-item:disabled { color: var(--texte-faible); cursor: default; }
+.mcm-sep { height: 1px; margin: 4px 6px; background: var(--bord); }
+
+/* page étroite : la fenêtre prend la largeur de l'écran, accrochée au bord */
+@media (max-width: 520px) { .m-colpanel { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; max-height: 70vh; } }

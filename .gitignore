@@ -1,0 +1,28 @@
+# Phare — ce qui ne part JAMAIS sur GitHub
+
+# la configuration du site : mots de passe, communautés SNMP, webhooks, annuaire
+# (le modèle à copier : config.exemple.json)
+config.json
+config.json.*
+config.docker.json
+
+# les données du parc : inventaire, journal, historique, sessions, accès (communautés,
+# mots de passe d'agent), canal (webhooks), profil réseau du parc, référentiel…
+# (le modèle du profil réseau : profil-reseau.exemple.json)
+donnees/
+
+# documents propres au parc
+moteur/adressage-dta0008.json
+DOCKER.md
+archives/
+essais/
+
+# restes de travail
+*.log
+*.tmp
+*.nouveau
+*.bak
+Thumbs.db
+desktop.ini
+.vs/
+.vscode/

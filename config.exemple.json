@@ -1,0 +1,34 @@
+{
+  "_aide": "Copiez ce fichier en config.json, puis adaptez-le (voir INSTALLATION.md). Aucun secret ici : les mots de passe, communautés SNMP et webhooks se mettent dans VOTRE config.json, ou se règlent ensuite depuis la page (Réglages). Les conventions d'adressage du parc (routeur en .x, switchs, téléphonie, VLAN…) se règlent dans donnees/profil-reseau.json (modèle : profil-reseau.exemple.json).",
+  "organisation": { "sigle": "ORG", "nom": "Mon organisation" },
+  "rafraichissementSecondes": 10,
+  "ecoute": "http://+:8777/",
+  "cibles": [],
+  "decouverte": {
+    "planification": { "actif": true, "toutesLesMinutes": 120, "sousReseaux": ["annuaire"] },
+    "rattachements": [
+      { "cidr": "192.168.110.0/24", "site": "192.168.10.0/24", "libelle": "Wi-Fi" }
+    ],
+    "surveillerSiAgent": true
+  },
+  "metriques": { "actif": true, "cadenceSec": 300, "delaiSec": 8, "concurrence": 10, "protocole": "Dcom" },
+  "agent": { "actif": true, "port": 12489, "delaiMs": 1500, "motDePasse": "", "lecteurs": ["C", "D", "E", "F"] },
+  "alertes": { "disqueAlertePct": 10, "disqueCritiquePct": 5, "ramAlertePct": 90, "ramCritiquePct": 97, "cpuAlertePct": 95, "nonVuJours": 3, "snmpCommunaute": "", "basculesParHeure": 4 },
+  "sites": [
+    { "code": "1", "nom": "Siège — serveurs", "cidr": "192.168.1.0/24", "type": "serveurs" },
+    { "code": "10", "nom": "Site A", "cidr": "192.168.10.0/24", "type": "site" },
+    { "code": "20", "nom": "Site B", "cidr": "192.168.20.0/24", "type": "site" },
+    { "code": "250", "nom": "VPN nomades", "cidr": "192.168.250.0/24", "type": "vpn" }
+  ],
+  "surveillance": { "cadenceSec": 30, "delaiPingMs": 1500, "delaiConfirmationMs": 2500, "echecsAvantAlerte": 2, "maxHotes": 400 },
+  "retention": { "journalJours": 365, "historiqueJours": 400 },
+  "courriel": { "actif": false, "serveur": "", "port": 25, "tls": false, "utilisateur": "", "motDePasse": "", "de": "", "destinataires": [], "regroupementMinutes": 5, "adresseInterface": "" },
+  "dnsServeurs": [],
+  "annuaire": { "serveurs": [], "port": 636, "domaine": "", "compte": "", "motDePasse": "", "certificat": "empreinte" },
+  "auth": { "actif": false, "groupe": "", "lectureProtegee": false, "dureeHeures": 10, "lectureLibre": [] },
+  "teams": { "actif": false, "webhook": "", "regroupementMinutes": 2 },
+  "glpi": { "actif": false, "url": "", "appToken": "", "userToken": "", "entite": 0, "categorie": 0, "verifierCertificat": true },
+  "traps": { "actif": true, "port": 162, "communaute": "" },
+  "certificats": { "cibles": [], "joursAlerte": 30, "joursCritique": 7 },
+  "services": { "parRoleActif": true, "parRole": {}, "parMachine": {}, "ignorer": [] }
+}

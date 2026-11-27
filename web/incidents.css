@@ -1,0 +1,123 @@
+/* Phare — historique des incidents et disponibilité (onglet Alertes).
+   Uniquement les variables de thème d'app.css : clair, sombre et palette pour
+   daltoniens suivent d'eux-mêmes. Chaque état est aussi écrit (glyphe + mot). */
+
+.inc-onglets { display: inline-flex; gap: 2px; padding: 3px; margin: 2px 0 12px; border: 1px solid var(--bord); border-radius: 10px; background: var(--fond-doux); }
+.inc-onglets button { border: 0; background: none; color: var(--texte-doux); font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+.inc-onglets button:hover { color: var(--texte); }
+.inc-onglets button[aria-selected="true"] { background: var(--fond-carte); color: var(--texte); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
+.inc-onglets button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* un panneau en grille ou en flex resterait visible malgré hidden */
+#aPanneauActives[hidden], #incHistorique[hidden], #aPanneauRecurrents[hidden], #aPanneauReglages[hidden] { display: none !important; }
+
+.inc-barre { flex-wrap: wrap; gap: 8px; }
+/* même habillage que les champs texte de la barre (app.css), qui ne visent que type="text" */
+.inc-barre input[type="search"] {
+  flex: 1 1 220px; min-width: 200px; padding: 8px 11px; border: 1px solid var(--bord); border-radius: 8px;
+  background: var(--fond-doux); color: var(--texte); font-size: 13px; font-family: inherit;
+}
+.inc-barre input[type="search"]::placeholder { color: var(--texte-faible); }
+.inc-barre input[type="search"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.inc-info { flex-basis: 100%; }
+
+.inc-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 12px 0 4px; }
+.inc-tuile { padding: 10px 12px; border: 1px solid var(--bord); border-radius: 10px; background: var(--fond-doux); }
+.inc-l { display: block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--texte-doux); }
+.inc-v { display: block; margin-top: 2px; font-size: 22px; font-weight: 700; color: var(--texte); font-variant-numeric: tabular-nums; }
+.inc-s { display: block; margin-top: 2px; font-size: 12px; color: var(--texte-doux); }
+.inc-tuile[data-niveau="critique"] .inc-v { color: var(--etat-critique); }
+.inc-tuile[data-niveau="alerte"] .inc-v { color: var(--etat-alerte); }
+.inc-tuile[data-niveau="ok"] .inc-v { color: var(--etat-ok); }
+
+.inc-deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
+.inc-bloc { margin-top: 16px; min-width: 0; }
+.inc-bloc h3 { margin: 0 0 8px; font-size: 14px; }
+
+.inc-dispo, .inc-instables { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.inc-dispo li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nom pct" "piste piste" "detail detail";
+  gap: 3px 10px; padding: 7px 10px; font-size: 13px;
+  border: 1px solid var(--bord); border-left-width: 4px; border-radius: 8px; background: var(--fond-doux);
+}
+.inc-dispo .inc-nom { grid-area: nom; justify-self: start; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.inc-dispo .inc-pct { grid-area: pct; font-variant-numeric: tabular-nums; }
+.inc-dispo .inc-piste { grid-area: piste; height: 5px; border-radius: 3px; background: var(--bord); overflow: hidden; }
+.inc-dispo .inc-barre { display: block; height: 100%; border-radius: 3px; background: var(--etat-ok); }
+.inc-dispo .inc-detail { grid-area: detail; }
+.inc-dispo li[data-niveau="critique"] { border-left-color: var(--etat-critique); }
+.inc-dispo li[data-niveau="critique"] .inc-pct { color: var(--etat-critique); }
+.inc-dispo li[data-niveau="critique"] .inc-barre { background: var(--etat-critique); }
+.inc-dispo li[data-niveau="alerte"] { border-left-color: var(--etat-alerte); }
+.inc-dispo li[data-niveau="alerte"] .inc-pct { color: var(--etat-alerte); }
+.inc-dispo li[data-niveau="alerte"] .inc-barre { background: var(--etat-alerte); }
+.inc-dispo li[data-niveau="ok"] { border-left-color: var(--etat-ok); }
+
+.inc-instables li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 7px 10px; font-size: 13px; border: 1px solid var(--bord); border-radius: 8px; background: var(--fond-doux); }
+.inc-instables li strong { margin-left: auto; }
+.inc-instables .inc-detail { width: 100%; }
+.inc-detail { font-size: 12px; color: var(--texte-doux); }
+
+.inc-table th, .inc-table td { white-space: nowrap; }
+.inc-table td.inc-raison { white-space: normal; min-width: 240px; }
+.inc-table tr[data-en-cours] td { background: color-mix(in srgb, var(--etat-alerte) 9%, transparent); }
+.inc-num, .inc-date { font-variant-numeric: tabular-nums; }
+.inc-num { text-align: right; }
+.inc-grav { font-weight: 600; }
+.inc-grav[data-niveau="critique"] { color: var(--etat-critique); }
+.inc-grav[data-niveau="alerte"] { color: var(--etat-alerte); }
+.inc-note { font-size: 12px; color: var(--texte-doux); }
+.inc-vide { margin: 6px 0; font-size: 13px; color: var(--texte-doux); }
+.inc-plus { margin-top: 8px; }
+.inc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#incHistorique[aria-busy="true"] .inc-zone { opacity: .6; transition: opacity .2s; }
+
+/* (lot 152, maquette C « rapport ») */
+.inc-rapport { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: 20px; align-items: center; margin: 12px 0 0; padding: 16px 18px; border: 1px solid var(--bord); border-radius: 12px; background: var(--fond-doux); }
+.inc-rapport-gros { display: grid; gap: 4px; }
+.inc-gros { font-size: 42px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--texte); }
+.inc-gros[data-niveau="critique"] { color: var(--etat-critique); }
+.inc-gros[data-niveau="alerte"] { color: var(--etat-alerte); }
+.inc-gros[data-niveau="ok"] { color: var(--etat-ok); }
+.inc-rapport-texte p { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--texte); }
+.inc-actions-rapport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.inc-graphe { padding: 12px 14px 10px; border: 1px solid var(--bord); border-radius: 12px; background: var(--fond-doux); }
+.inc-graphe h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.inc-leg { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 400; color: var(--texte-doux); }
+.inc-leg i { width: 10px; height: 10px; border-radius: 2px; }
+.inc-leg-c, .inc-b-c { background: var(--etat-critique); }
+.inc-leg-a, .inc-b-a { background: var(--etat-alerte); }
+.inc-barres { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; height: 120px; align-items: end; }
+.inc-col { display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: 2px; height: 100%; }
+.inc-col i { display: block; border-radius: 3px 3px 0 0; min-height: 0; }
+.inc-col i[style*="height: 0%"] { display: none; }
+.inc-col:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 3px; }
+.inc-axe { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; margin-top: 4px; font-size: 10.5px; color: var(--texte-faible); text-align: center; white-space: nowrap; }
+.inc-trois { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
+.inc-trois .inc-dispo .inc-detail { display: none; }   /* trois colonnes : le chiffre et la barre suffisent */
+.inc-classement { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.inc-classement li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nom n" "piste piste"; gap: 3px 10px; padding: 7px 10px; font-size: 13px; border: 1px solid var(--bord); border-radius: 8px; background: var(--fond-doux); }
+.inc-classement .inc-nom { grid-area: nom; justify-self: start; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.inc-classement strong { grid-area: n; font-variant-numeric: tabular-nums; }
+.inc-classement .inc-piste { grid-area: piste; height: 5px; border-radius: 3px; background: var(--bord); overflow: hidden; }
+.inc-barre-neutre { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.inc-couteux { list-style: none; margin: 0; padding: 0; }
+.inc-couteux li { display: grid; grid-template-columns: 96px 14px minmax(90px, 170px) minmax(80px, 150px) minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 6px 4px; border-bottom: 1px solid var(--bord); font-size: 13px; }
+.inc-couteux .inc-raison { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inc-couteux .lien-txt { justify-self: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+@media (max-width: 900px) {
+  .inc-rapport { grid-template-columns: minmax(0, 1fr); }
+  .inc-couteux li { grid-template-columns: 90px 14px minmax(0, 1fr) auto; }
+  .inc-couteux li > .inc-detail, .inc-couteux li > .inc-raison { grid-column: 3 / -1; }
+}
+/* « Imprimer le rapport » : le rapport seul, sans la page autour ni les boutons */
+@media print {
+  body * { visibility: hidden; }
+  #incHistorique, #incHistorique * { visibility: visible; }
+  #incHistorique { position: absolute; inset: 0 auto auto 0; width: 100%; }
+  #incHistorique .inc-barre.releve-barre, #incHistorique .inc-actions-rapport button, #incHistorique .inc-plus { display: none !important; }
+}
+
+@media (max-width: 640px) {
+  .inc-barre input[type="search"] { min-width: 0; }
+  .inc-v { font-size: 19px; }
+}

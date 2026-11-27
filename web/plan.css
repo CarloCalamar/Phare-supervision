@@ -1,0 +1,473 @@
+/* Phare — le plan d'un site (02/11/2026).
+   En-tête (nom, ligne d'identité, gestes), VERDICT (en ordre, ou ce qui ne va
+   pas et depuis quand), chiffres, puis deux colonnes : la chaîne du réseau
+   (lien opérateur, routeur, switchs, bornes) et les équipements par famille, en
+   tuiles serrées. Une machine non surveillée qui ne répond pas est « éteinte » :
+   grise et creuse, pas rouge. Jamais la couleur seule : glyphe et libellé.
+   Le même plan, compact, sert au mode télé (réglages dans tele.css). */
+
+/* ------------------------------------------------------------ en-tête --- */
+.pl-tete { display: flex; align-items: flex-start; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 14px; }
+.pl-tete .btn-retour { flex: none; margin-top: 2px; }
+.pl-titre { flex: 1 1 300px; min-width: 0; }
+.carte .pl-titre h2 { display: block; margin: 0; font-size: 21px; line-height: 1.2; letter-spacing: -.01em; }
+.pl-meta { margin: 4px 0 0; font-size: 12.5px; color: var(--texte-doux); }
+.pl-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.pl-actions .au-voir {
+  border: 1px solid var(--bord); background: var(--fond-doux); color: var(--accent); border-radius: 7px;
+  padding: 5px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.pl-actions .au-voir:hover { border-color: var(--bord-fort); }
+.pl-actions .au-voir:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* oublier un site fermé : le geste se distingue des autres et se confirme */
+.pl-actions .au-oublier { color: var(--etat-critique); border-color: color-mix(in srgb, var(--etat-critique) 45%, var(--bord)); background: transparent; }
+.pl-actions .au-oublier:hover { background: var(--puce-critique-fond); border-color: var(--etat-critique); color: var(--puce-critique-encre); }
+.pl-actions .au-oublier.arme { background: var(--etat-critique); border-color: var(--etat-critique); color: #fff; }
+.pl-actions .au-oublier:disabled { opacity: .6; cursor: default; }
+
+/* les réseaux (VLAN) d'un même bâtiment : le bâtiment entier, puis un onglet
+   par réseau — son état (glyphe), son nom, son sous-réseau et ses équipements */
+.pl-reseaux { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-reseaux[hidden] { display: none; }
+.pl-onglet {
+  display: inline-flex; align-items: baseline; gap: 7px; padding: 6px 12px; border-radius: 9px; cursor: pointer;
+  border: 1px solid var(--bord); background: var(--fond-doux); color: var(--texte); font: inherit; font-size: 12.5px;
+}
+.pl-onglet:hover { border-color: var(--bord-fort); }
+.pl-onglet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pl-onglet[aria-pressed="true"] { border-color: var(--accent); background: var(--actif-fond); color: var(--actif-texte); box-shadow: inset 0 -2px 0 var(--accent); }
+.pl-o-g { font-weight: 800; }
+.pl-onglet[data-etat="ok"] .pl-o-g { color: var(--etat-ok); }
+.pl-onglet[data-etat="alerte"] .pl-o-g { color: var(--etat-alerte); }
+.pl-onglet[data-etat="critique"] .pl-o-g { color: var(--etat-critique); }
+.pl-o-t { font-weight: 650; }
+.pl-o-d { font-family: var(--police-mono); font-size: 11.5px; color: var(--texte-doux); }
+.pl-onglet[aria-pressed="true"] .pl-o-d { color: inherit; opacity: .85; }
+
+/* ------------------------------------------------------------ verdict --- */
+.ps-verdict {
+  display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border-radius: 12px;
+  border: 1px solid var(--bord); border-left: 4px solid var(--etat-ok); background: var(--fond-doux);
+}
+.ps-verdict[data-etat="alerte"] { border-left-color: var(--etat-alerte); background: color-mix(in srgb, var(--etat-alerte) 7%, var(--fond-doux)); }
+.ps-verdict[data-etat="critique"] { border-left-color: var(--etat-critique); background: color-mix(in srgb, var(--etat-critique) 8%, var(--fond-doux)); }
+.ps-verdict[data-etat="pris"] { border-left-color: var(--accent); }
+.ps-v-g {
+  flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--etat-ok); color: #fff; font-size: 14px; font-weight: 800;
+}
+.ps-verdict[data-etat="alerte"] .ps-v-g { background: var(--etat-alerte); border-radius: 6px; }
+.ps-verdict[data-etat="critique"] .ps-v-g { background: var(--etat-critique); clip-path: var(--forme-critique); border-radius: 0; }
+.ps-verdict[data-etat="pris"] .ps-v-g { background: var(--accent); }
+.ps-v-t { min-width: 0; padding-top: 2px; }
+.ps-v-t > strong { display: block; font-size: 15px; line-height: 1.3; }
+.ps-v-sous { display: block; margin-top: 2px; font-size: 12.5px; color: var(--texte-doux); }
+.ps-v-alertes { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.ps-v-alertes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.ps-v-alertes li::before { content: '!'; width: 14px; flex: none; text-align: center; font-weight: 800; color: var(--etat-alerte); }
+.ps-v-alertes li[data-etat="critique"]::before { content: '✕'; color: var(--etat-critique); }
+.ps-v-alertes li[data-etat="pris"]::before { content: '✓'; color: var(--accent); }
+.ps-v-alertes li[data-etat="pris"] { color: var(--texte-doux); }
+.ps-v-depuis { font-size: 12px; color: var(--texte-doux); }
+.ps-v-pris { font-size: 12px; color: var(--accent); }
+/* prendre une alerte en charge depuis le plan (02/11) */
+/* (lot 112, « le bouton pour prendre en charge en couleur ») plein, à l'accent, comme dans les listes d'alertes */
+.ps-v-acq {
+  font: inherit; font-size: 11.5px; font-weight: 600; padding: 1px 9px; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--accent); background: var(--accent); color: var(--accent-encre);
+}
+.ps-v-acq:hover { border-color: var(--accent-fort); background: var(--accent-fort); color: var(--accent-encre); }
+.ps-v-acq:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ps-v-plus { color: var(--texte-doux); padding-left: 22px; }
+.ps-v-plus::before { content: none !important; }
+
+/* ------------------------------------------------------------ chiffres --- */
+.ps-chiffres { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 18px; }
+.ps-chiffre {
+  display: inline-flex; align-items: baseline; gap: 5px; padding: 5px 11px; border-radius: 999px;
+  border: 1px solid var(--bord); background: var(--fond-doux); font-size: 12.5px; color: var(--texte-doux);
+}
+.ps-chiffre b { color: var(--texte); font-size: 14px; font-variant-numeric: tabular-nums; }
+.ps-chiffre[data-etat="ok"] b { color: var(--etat-ok); }
+.ps-chiffre[data-etat="alerte"] b { color: var(--etat-alerte); }
+.ps-chiffre[data-etat="critique"] b { color: var(--etat-critique); }
+.ps-chiffre[data-etat="eteint"] b { color: var(--texte-faible); }
+
+/* ----------------------------------------------------- les deux colonnes --- */
+.ps-grille { display: grid; grid-template-columns: minmax(270px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 900px) { .ps-grille { grid-template-columns: minmax(0, 1fr); } }
+.ps-h { margin: 0 0 10px; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-faible); }
+
+/* la chaîne du réseau : chaque maillon relié au précédent par un trait */
+.ps-chaine { display: flex; flex-direction: column; }
+.ps-n { position: relative; }
+.ps-n + .ps-n { margin-top: 18px; }
+.ps-n + .ps-n::before { content: ''; position: absolute; left: 24px; top: -18px; width: 2px; height: 18px; background: var(--bord-fort); }
+.ps-chaine .plan-sw { cursor: default; }
+.ps-n-lien {
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px;
+  border: 1px dashed var(--bord-fort); color: var(--texte-doux); font-size: 12.5px;
+}
+.ps-n-ic { font-size: 17px; flex: none; }
+.ps-n-t { min-width: 0; }
+.ps-n-t strong { display: block; color: var(--texte); font-size: 13px; }
+.ps-n-sous { display: block; font-size: 12px; }
+.ps-n-vide { padding: 10px 12px; border: 1px dashed var(--bord); border-radius: 10px; color: var(--texte-doux); font-size: 12.5px; text-align: center; }
+.ps-n-bornes { padding: 10px 12px 12px; border: 1px solid var(--bord); border-radius: 11px; background: var(--fond-doux); }
+.ps-n-titre { display: block; margin-bottom: 8px; font-size: 13px; }
+.ps-n-bornes .ps-tuiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.psw-nonlu { margin-top: 2px; font-size: 11.5px; color: var(--texte-faible); }
+/* le routeur opérateur : une seule case, une ligne par interface (VLAN) */
+.ps-vlans { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.ps-vlan {
+  display: grid; grid-template-columns: 14px 64px auto minmax(0, 1fr) auto; align-items: baseline; gap: 8px; width: 100%;
+  padding: 4px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--texte); font: inherit; font-size: 12.5px; text-align: left;
+}
+button.ps-vlan { cursor: pointer; }
+button.ps-vlan:hover { background: var(--fond); }
+button.ps-vlan:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ps-v-glyphe { font-weight: 800; color: var(--texte-faible); }
+.ps-vlans li[data-etat="ok"] .ps-v-glyphe { color: var(--etat-ok); }
+.ps-vlans li[data-etat="alerte"] .ps-v-glyphe { color: var(--etat-alerte); }
+.ps-vlans li[data-etat="critique"] .ps-v-glyphe { color: var(--etat-critique); }
+.ps-vlan-n { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ps-vlan-ip { font-family: var(--police-mono); font-size: 12px; color: var(--texte-doux); }
+.ps-vlan-role { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texte-doux); }
+.ps-vlan-etat { font-size: 12px; color: var(--texte-faible); white-space: nowrap; }
+.ps-vlans li[data-etat="critique"] .ps-vlan-etat { color: var(--etat-critique); font-weight: 600; }
+.ps-vlans li.ps-focus-l .ps-vlan { box-shadow: inset 0 0 0 2px var(--etat-critique); }
+/* l'arbre du câblage : chaque appareil sous celui sur lequel il est branché,
+   avec le port (« sur le port 20 de SW5002 ») */
+.ps-enfants { position: relative; display: grid; gap: 10px; margin: 0 0 0 14px; padding: 10px 0 0 18px; border-left: 2px solid var(--bord-fort); }
+.ps-enfants > .ps-n + .ps-n { margin-top: 0; }
+.ps-enfants > .ps-n + .ps-n::before { content: none; }
+.ps-enfants > .ps-n::after { content: ''; position: absolute; left: -18px; top: 8px; width: 14px; height: 2px; background: var(--bord-fort); }
+.ps-branche { display: block; margin: 0 0 4px; font-size: 11.5px; font-weight: 600; color: var(--texte-faible); }
+.ps-port { flex: none; padding: 0 4px; border: 1px solid var(--bord); border-radius: 5px; font-family: var(--police-mono); font-size: 10.5px; color: var(--texte-doux); }
+/* un câble plus lent que ce que l'appareil sait faire (UniFi) */
+.ps-lent {
+  flex: none; display: inline-block; padding: 0 5px; border-radius: 5px; font-family: var(--police-mono); font-size: 10.5px; font-weight: 700;
+  color: var(--puce-alerte-encre); background: var(--puce-alerte-fond); border: 1px solid var(--etat-alerte);
+}
+.ps-n-inconnus { border-style: dashed; }
+/* (13/11) LE RÉSEAU D'UN SITE : UN TABLEAU EN ARBRE (schemaReseau, app.js) — à l'écran,
+   pour tous les sites : le réseau sur toute la largeur, les équipements dessous. Son
+   retour sur les cadres en escalier du 12/11 : « ça ne fait pas trop ergonomique pour
+   l'œil, tu peux arranger la dispo ». Un seul cadre ; des lignes de même largeur,
+   séparées d'un filet ; des colonnes titrées qui prennent la largeur de leur contenu
+   (sous-grille : plus de vide entre un nom et ses détails) ; l'arbre se lit au retrait
+   du nom et à ses fils fins. L'état se lit à la pastille : seule une ligne en défaut se
+   teinte. (Sa remarque sur la toute première version, en thème clair — « on ne
+   distingue pas grand-chose » — reste tenue : fond de carte, noms en gras, fils d'un
+   gris franc. La cascade en cartes ne sert plus qu'au mur.) */
+.ps[data-large] .ps-grille { grid-template-columns: minmax(0, 1fr); }
+.sr {
+  --sr-pas: 22px; --sr-marge: 14px; --sr-y: 19px; --sr-fil: color-mix(in srgb, var(--texte) 40%, transparent);
+  container-type: inline-size; border: 1px solid var(--bord-fort); border-radius: 12px; background: var(--fond-carte); overflow: clip;
+}
+/* (sans sous-grille : des colonnes fixes, les mêmes pour toutes les lignes) */
+.sr-table { --sr-cols: 310px 92px 168px 96px 120px minmax(0, 1fr); }
+.sr-entete, .sr-ligne, .sr .sr-ligne.plan-sw {
+  position: relative; display: grid; grid-template-columns: var(--sr-cols); column-gap: 22px; align-items: start;
+  margin: 0; padding: 0 var(--sr-marge); border: 0 solid var(--bord); border-radius: 0; background: transparent;
+  font-size: 12.5px; line-height: 20px; text-align: left; cursor: default;
+}
+@supports (grid-template-columns: subgrid) {
+  .sr-table { display: grid; grid-template-columns: fit-content(520px) max-content fit-content(230px) max-content max-content minmax(0, 1fr); column-gap: 22px; }
+  .sr-entete, .sr-ligne, .sr .sr-ligne.plan-sw { grid-column: 1 / -1; grid-template-columns: subgrid; }
+}
+.sr-ligne, .sr .sr-ligne.plan-sw { border-top-width: 1px; }
+.sr-table > .sr-ligne:first-child { border-top-width: 0; }
+.sr .sr-ligne:hover, .sr .sr-ligne.plan-sw:hover { border-color: var(--bord); background: color-mix(in srgb, var(--accent) 5%, transparent); }
+/* seule une ligne en défaut se teinte : un liseré à gauche, un voile de la couleur de son état */
+.sr .sr-ligne.plan-sw[data-etat="alerte"] { background: color-mix(in srgb, var(--etat-alerte) 8%, transparent); box-shadow: inset 3px 0 0 var(--etat-alerte); }
+.sr .sr-ligne.plan-sw[data-etat="critique"] { background: color-mix(in srgb, var(--etat-critique) 7%, transparent); box-shadow: inset 3px 0 0 var(--etat-critique); }
+/* les titres des colonnes, comme ceux de la vue Machines et de la liste des alertes */
+.sr-entete { background: var(--fond-doux); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-faible); }
+.sr-entete > span { padding: 7px 0 6px; line-height: 16px; white-space: nowrap; }
+.sr-entete > .sr-e-casse { text-transform: none; letter-spacing: .04em; font-size: 11px; }
+.sr-qui, .sr-sur, .sr-modele, .sr-actifs, .sr-poe, .sr-ports, .sr-large { min-width: 0; padding: 9px 0; }
+/* qui : le retrait de l'arbre, l'état, le nom, l'adresse — sur une ligne */
+.sr-qui { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding-left: calc(var(--sr-n, 0) * var(--sr-pas)); }
+.sr-large { grid-column: 3 / -1; }
+.sr-texte { color: var(--texte-doux); }
+/* les fils de l'arbre, dans le retrait du nom : « v » un fil qui passe, « c » un embranchement
+   (d'autres appareils suivent), « f » le dernier ; le fil part de sous la pastille du parent */
+.sr-fils { position: absolute; left: var(--sr-marge); top: 0; bottom: 0; display: flex; pointer-events: none; }
+.sr-g { position: relative; flex: none; width: var(--sr-pas); }
+.sr-g[data-t="v"]::before, .sr-g[data-t="c"]::before { content: ''; position: absolute; left: 7px; top: -1px; bottom: 0; width: 2px; background: var(--sr-fil); }
+.sr-g[data-t="c"]::after { content: ''; position: absolute; left: 9px; top: calc(var(--sr-y) - 1px); width: calc(var(--sr-pas) - 12px); height: 2px; background: var(--sr-fil); }
+.sr-g[data-t="f"]::before {
+  content: ''; position: absolute; box-sizing: border-box; left: 7px; top: -1px; width: calc(var(--sr-pas) - 10px); height: calc(var(--sr-y) + 2px);
+  border: solid var(--sr-fil); border-width: 0 0 2px 2px; border-bottom-left-radius: 8px;
+}
+.sr-ligne[data-parent]::after {
+  content: ''; position: absolute; left: calc(var(--sr-marge) + var(--sr-n, 0) * var(--sr-pas) + 7px); top: calc(var(--sr-y) + 12px); bottom: 0; width: 2px;
+  background: var(--sr-fil); pointer-events: none;
+}
+.sr-id { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }
+.sr-id strong, .sr .psw-tete strong { font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
+.sr-id .ps-n-ic { flex: none; width: 16px; font-size: 14px; line-height: 20px; text-align: center; }
+.sr-sous { font-size: 12px; color: var(--texte-doux); }
+.sr-ligne[data-genre="vide"] strong { font-weight: 500; color: var(--texte-doux); }
+/* (13/11) un switch connu seulement par la MAC que ses appareils UniFi donnent pour leur amont */
+.sr-ligne[data-genre="amont"] .sr-id strong { color: var(--texte-doux); }
+.sr-ligne[data-genre="amont"] .ps-n-ic { color: var(--texte-faible); }
+.sr-ligne[data-genre="amont"] .sr-etq { font-family: var(--police-mono); font-weight: 600; }
+.sr .psw-ouvrir { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; width: auto; max-width: 100%; }
+.sr .psw-tete { min-width: 0; gap: 8px; font-size: 13.5px; }
+.sr .psw-ip { margin: 0; color: var(--texte-doux); }
+/* (une étiquette ou un débit lent à côté du nom ne grandit pas la ligne) */
+.sr .psw-role { margin-left: 0; padding: 0 7px; font-size: 10px; line-height: 16px; }
+.sr .ps-lent { line-height: 16px; }
+.sr-ligne[data-role="switch"] .psw-role { display: none; }
+/* branché sur : le port de l'appareil du dessus (« ≈ » : seule la convention d'adressage le place) */
+.sr-port {
+  display: inline-block; padding: 0 6px; border: 1px solid var(--bord-fort); border-radius: 5px; background: var(--fond-doux);
+  font-family: var(--police-mono); font-size: 11px; line-height: 18px; white-space: nowrap; color: var(--texte);
+}
+.sr-estime { border-style: dashed; background: transparent; color: var(--texte-doux); }
+/* le modèle, les ports actifs, le PoE : une colonne chacun, à la même place pour tous */
+.sr-modele { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texte-doux); }
+.sr-actifs, .sr-poe { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--texte-doux); }
+.sr-actifs b { display: inline-block; min-width: 2ch; text-align: right; font-weight: 700; color: var(--texte); }
+.sr-poe[data-niveau="alerte"] { font-weight: 600; color: var(--puce-alerte-encre); }
+.sr-rien { color: var(--texte-faible); }
+/* (les libellés des colonnes, redits dans la ligne quand la page est étroite et l'en-tête absent) */
+.sr-lib { display: none; }
+.sr-ports .psw-grille { margin: 2px 0 1px; }
+/* le routeur : ses interfaces côte à côte, chacune calée à gauche ; le VLAN 100, en information */
+.sr-large > .ps-vlans { margin: -2px 0 -2px -6px; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), max-content)); justify-content: start; gap: 0 22px; }
+.sr .ps-vlan { grid-template-columns: 14px 68px 104px minmax(0, max-content) max-content; justify-content: start; padding: 2px 6px; line-height: 20px; white-space: nowrap; }
+.ps-vlans li[data-etat="info"] .ps-v-glyphe { color: var(--texte-doux); font-weight: 400; }
+/* la ligne du VLAN 100 prend toute la largeur : son réseau, puis l'autocom, à la suite */
+.sr-large > .ps-vlans > li.sr-vlan-tel { grid-column: 1 / -1; }
+.sr .ps-vlan-ip, .sr .ps-vlan-role { color: var(--texte); opacity: .8; }
+.sr .ps-vlan-etat { color: var(--texte-doux); }
+/* la box des usagers, une passerelle : son VLAN en étiquette, ses réseaux, une note */
+.sr-detail { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
+.sr-etq { padding: 0 7px; border: 1px solid var(--bord-fort); border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; color: var(--texte-doux); }
+.sr-res { white-space: nowrap; color: var(--texte-doux); }
+.sr-res code { font-family: var(--police-mono); font-size: 12px; color: var(--texte); }
+.sr-note { color: var(--texte-faible); }
+/* les bornes d'un switch : des entrées d'une ligne, sans cadre au repos, alignées en colonnes */
+.sr-bornes { display: grid; gap: 2px; margin: -3px 0 -3px -9px; }
+.sr-bornes .ps-tuiles { grid-template-columns: repeat(auto-fill, minmax(min(278px, 100%), 278px)); gap: 0 8px; }
+.sr-bornes .ps-tuile { min-height: 26px; padding: 1px 8px; border-color: transparent; border-radius: 7px; background: transparent; }
+.sr-bornes .ps-metr { min-width: 32px; text-align: right; }
+.sr-bornes .ps-port { line-height: 16px; }
+.sr-bornes button.ps-tuile:hover { border-color: var(--bord-fort); background: var(--fond-doux); }
+.sr-bornes .ps-t { flex-direction: row; align-items: baseline; gap: 7px; }
+.sr-bornes .ps-nom { flex: 0 1 auto; }
+.sr-plus > summary { cursor: pointer; padding: 3px 9px; color: var(--texte-doux); }
+.sr-plus > summary:hover { color: var(--texte); }
+.sr-plus[open] > summary { margin-bottom: 2px; }
+/* une page moins large (un portable) : la colonne des prises n'a plus la place de deux rangées égales —
+   la grille passe sous le modèle, les ports et le PoE, sur toute la largeur qui reste */
+@container (max-width: 1340px) {
+  .sr-ports { grid-column: 3 / -1; padding-top: 0; margin-top: -4px; }
+  .sr-entete > span:last-child { visibility: hidden; }
+}
+/* une page étroite : plus de colonnes — le nom et son port, puis le modèle, les ports et le PoE, puis les prises
+   (calés sous le nom, à droite du fil qui descend vers les appareils branchés dessous) */
+@container (max-width: 900px) {
+  .sr-table { display: block; --sr-y: 17px; }
+  .sr-entete { display: none; }
+  .sr-ligne, .sr .sr-ligne.plan-sw { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 7px var(--sr-marge) 7px calc(var(--sr-marge) + var(--sr-n, 0) * var(--sr-pas)); }
+  .sr-ligne::before { content: ''; order: 2; flex: 0 0 100%; height: 0; }
+  .sr-qui { order: 0; flex: 0 1 auto; padding: 0; }
+  .sr-sur { order: 1; flex: 0 0 auto; padding: 0; }
+  .sr-sur:empty, .sr-poe:has(> .sr-rien) { display: none; }
+  .sr-modele, .sr-actifs, .sr-poe { order: 3; flex: 0 1 auto; padding: 1px 0; }
+  .sr-modele { margin-left: 24px; }
+  .sr-ports, .sr-large { order: 4; flex: 1 1 100%; margin-top: 0; padding: 2px 0 2px 24px; }
+  .sr-large > .ps-vlans, .sr-bornes { margin-left: -6px; }
+  .sr-lib { display: inline; }
+}
+@container (max-width: 560px) { .sr-table { --sr-pas: 15px; --sr-marge: 10px; } }
+/* dessous, les réseaux à part : la téléphonie, les usagers sans box située, le câblage non lu */
+/* (en rangées qui se partagent la largeur : une annexe « pleine » — le câblage non lu de Penanros — ne
+   laisse plus les deux autres à un quart de page chacune, un vide à leur droite) */
+.sr-annexes { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; min-width: 0; }
+.sr-annexe { flex: 1 1 380px; min-width: 0; padding: 11px 12px 12px; border: 1px solid var(--bord); border-radius: 12px; background: var(--fond-doux); }
+.sr-annexe.sr-pleine { flex-basis: 100%; }
+.sr-annexe h4 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 9px; font-size: 13.5px; }
+.sr-a-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 12.5px; }
+.sr-a-liste li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.sr-a-g { flex: none; width: 14px; text-align: center; font-weight: 800; color: var(--texte-faible); }
+.sr-a-liste li[data-etat="ok"] .sr-a-g { color: var(--etat-ok); }
+.sr-a-liste li[data-etat="alerte"] .sr-a-g { color: var(--etat-alerte); }
+.sr-a-sous { color: var(--texte-doux); }
+.sr-a-decl { color: var(--texte-faible); }
+.sr-a-titre { margin: 10px 0 6px; font-size: 12.5px; color: var(--texte-doux); }
+.sr-puces { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sr-puce { padding: 2px 10px; border: 1px solid var(--bord); border-radius: 999px; background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 12px; line-height: 18px; }
+button.sr-puce { cursor: pointer; }
+button.sr-puce:hover { border-color: var(--accent); color: var(--accent); }
+button.sr-puce:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr-puce[data-absent] { border-style: dashed; background: transparent; color: var(--texte-doux); }
+/* (13/11) une pastille pleine s'ouvre (le plan d'un site) ; en pointillés, rien à ouvrir : un bâtiment
+   déclaré, sans réseau à lui. Les bâtiments du site même se disent en toutes lettres (.sr-a-batiments). */
+.sr-puce[data-batiment] { border-style: dashed; background: transparent; cursor: default; }
+.sr-puce-groupe:has(> .sr-puce[data-batiment]) { border-style: dashed; background: transparent; }
+.sr-a-batiments { margin-bottom: 0; }
+.sr-a-batiments strong { color: var(--texte); font-weight: 650; }
+/* (13/11) ce qui dépend d'un autocom se déclare ici : une puce déclarée se retire d'un clic sur sa croix */
+.sr-puce-groupe { display: inline-flex; align-items: stretch; border: 1px solid var(--bord); border-radius: 999px; background: var(--fond-carte); overflow: clip; }
+.sr-puce-groupe:hover { border-color: var(--bord-fort); }
+.sr-puce-groupe > .sr-puce { border: 0; border-radius: 0; background: transparent; padding-right: 7px; }
+.sr-puce-x { padding: 0 9px 1px 7px; border: 0; border-left: 1px solid var(--bord); background: transparent; color: var(--texte-doux); font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+.sr-puce-x:hover { background: var(--puce-critique-fond); color: var(--puce-critique-encre); }
+.sr-puce-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sr-puce-x:disabled { opacity: .5; cursor: default; }
+.sr-puce-plus { border-style: dashed; border-color: var(--bord-fort); background: transparent; color: var(--accent); font-weight: 600; }
+.sr-puce-plus[hidden], .sr-dep-form[hidden], .sr-dep-nom[hidden] { display: none; }
+.sr-dep-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
+.sr-dep-choix, .sr-dep-nom {
+  min-width: 0; max-width: 100%; min-height: 30px; padding: 3px 8px; border: 1px solid var(--bord-fort); border-radius: 7px;
+  background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 12.5px;
+}
+.sr-dep-form .sr-dep-choix { flex: 0 1 360px; }
+.sr-dep-nom { flex: 1 1 170px; }
+.sr-a-liste .sr-dep-choix { flex: 0 1 250px; min-height: 26px; padding: 1px 6px; }
+.sr-dep-ok {
+  min-height: 30px; padding: 0 12px; border: 1px solid var(--bord-fort); border-radius: 7px; background: var(--fond-carte); color: var(--texte);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.sr-dep-ok:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.sr-dep-ok:disabled { opacity: .5; cursor: default; }
+.sr-dep-choix:focus-visible, .sr-dep-nom:focus-visible, .sr-dep-ok:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* (12/11) les autres réseaux d'un site (usagers, téléphonie), et le plan d'un datacenter */
+.ps-autres { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.ps-autres strong { display: block; font-size: 12.5px; }
+.ps-autres .ps-n-sous { color: var(--texte-doux); }
+/* (12/11) l'autocom du site, dans « Téléphonie du site » : son état, en signe et en toutes lettres */
+.ps-autres li[data-etat="ok"] > strong { color: var(--etat-ok); }
+.ps-autres li[data-etat="alerte"] > strong { color: var(--etat-alerte); }
+.ps-n-autre { width: 100%; font: inherit; text-align: left; background: transparent; }
+button.ps-n-autre { cursor: pointer; }
+button.ps-n-autre:hover { border-color: var(--accent); color: var(--texte); }
+button.ps-n-autre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ps-dc-note { margin: 0; font-size: 12px; color: var(--texte-doux); }
+/* les réseaux usagers (12/11) : une box à part, en pointillés, sans état ; en tête du
+   plan quand sa prise n'est pas connue (sans trait vers le maillon suivant) */
+.plan-sw.ps-box-usagers { border: 1px dashed var(--bord-fort); background: transparent; cursor: default; }
+.plan-sw.ps-box-usagers .ps-n-ic { font-size: 15px; }
+.ps-n-apart { border-color: color-mix(in srgb, var(--accent) 45%, var(--bord-fort)); }
+.ps-n-apart + .ps-n::before { content: none; }
+/* des serveurs aux noms longs (SRV-ACCES, LIC-BROK-2019) : des tuiles un peu plus larges */
+.ps-fam-dc .ps-tuiles { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.ps-reseau .plan-legende { margin: 12px 0 0; justify-content: flex-start; }
+
+/* ------------------------------------------------------ les équipements --- */
+.ps-equip { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.ps-equip > .ps-h { margin-bottom: -2px; }
+.ps-fam { border: 1px solid var(--bord); border-radius: 12px; padding: 11px 12px 12px; background: var(--fond-doux); min-width: 0; }
+.ps-fam h4 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 9px; font-size: 13.5px; }
+.ps-f-ic { flex: none; }
+.ps-f-n { color: var(--texte-doux); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ps-f-sous { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--texte-doux); }
+.ps-eteints { margin-top: 8px; }
+.ps-eteints > summary { cursor: pointer; margin-bottom: 7px; font-size: 12.5px; color: var(--texte-doux); }
+.ps-eteints > summary:hover { color: var(--texte); }
+.ps-tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+/* (lot 127) Les équipements d'un site, à l'écran : une famille par cadre pleine largeur laissait les tuiles remplir 22 %
+   des cadres (1 578 px de haut au Siège) ; côte à côte (lot 126), « on a du mal à s'y retrouver » (cadres de largeurs
+   différentes, titres sur deux lignes, ordre changeant). Choisi sur croquis : les GROUPES du menu Machines, et dans
+   chacun une LIGNE PAR FAMILLE — nom et résumé dans une colonne fixe à gauche, tuiles à droite sur des colonnes
+   identiques d'une ligne à l'autre (auto-fill : les pistes vides restent, les tuiles s'alignent en colonnes).
+   Ordre fixe, celui du menu. Étroit (< 640 px de section), le nom passe au-dessus des tuiles. */
+.ps-equip.ps-liste { container-type: inline-size; gap: 10px; }
+.ps-groupes { display: grid; gap: 12px; align-items: start; min-width: 0; }
+/* large (≥ 1200 px de section, un écran de 1920) : les groupes sur deux colonnes, qui se remplissent de haut en bas — la
+   liste seule laissait la moitié droite vide pour les familles d'un ou deux appareils (1 102 px de haut au Siège) */
+@container (min-width: 1200px) {
+  .ps-groupes { display: block; columns: 2; column-gap: 12px; }
+  .ps-groupes > .ps-groupe { break-inside: avoid; margin-bottom: 12px; }
+}
+.ps-groupe { border: 1px solid var(--bord); border-radius: 12px; background: var(--fond-doux); padding: 9px 14px 4px; min-width: 0; }
+.ps-g-titre { display: flex; align-items: baseline; gap: 8px; margin: 0 0 2px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--texte-doux); }
+.ps-g-n { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--texte-faible); }
+.ps-ligne { display: grid; grid-template-columns: 228px minmax(0, 1fr); gap: 6px 14px; align-items: start; padding: 8px 0; }
+.ps-ligne + .ps-ligne { border-top: 1px solid var(--bord); }
+.ps-l-tete { display: grid; gap: 2px; min-width: 0; padding-top: 3px; }
+.ps-l-nom { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: 13.5px; font-weight: 650; }
+.ps-l-nom .ps-f-nom { overflow-wrap: anywhere; }
+.ps-l-sous { font-size: 12px; color: var(--texte-doux); padding-left: 25px; }
+.ps-l-sous [data-e="critique"] { color: var(--etiq-critique); font-weight: 650; }
+.ps-l-sous [data-e="alerte"] { color: var(--etiq-alerte); font-weight: 650; }
+.ps-ligne .ps-tuiles { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+.ps-ligne .ps-eteints { margin-top: 6px; }
+.ps-ligne .ps-eteints > summary { margin-bottom: 0; }
+.ps-ligne .ps-eteints[open] > summary { margin-bottom: 6px; }
+@container (max-width: 640px) {
+  .ps-ligne { grid-template-columns: minmax(0, 1fr); }
+  .ps-l-tete { padding-top: 0; }
+}
+.ps-tuiles + .ps-tuiles { margin-top: 6px; }
+.ps-tuile {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 9px; border-radius: 9px;
+  border: 1px solid var(--bord); background: var(--fond-carte); color: var(--texte); font: inherit; text-align: left;
+}
+button.ps-tuile { cursor: pointer; }
+button.ps-tuile:hover { border-color: var(--accent); }
+button.ps-tuile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ps-tuile[data-etat="critique"] { border-color: color-mix(in srgb, var(--etat-critique) 60%, var(--bord)); background: color-mix(in srgb, var(--etat-critique) 8%, var(--fond-carte)); }
+.ps-tuile[data-etat="alerte"] { border-color: color-mix(in srgb, var(--etat-alerte) 60%, var(--bord)); background: color-mix(in srgb, var(--etat-alerte) 8%, var(--fond-carte)); }
+.ps-tuile[data-etat="muet"] { border-color: var(--bord-fort); border-style: dashed; }
+.ps-tuile[data-etat="eteint"] { background: transparent; border-style: dashed; color: var(--texte-doux); }
+.ps-tuile[data-etat="eteint"] .ps-ip { color: var(--texte-faible); }
+.ps-p {
+  flex: none; width: 15px; height: 15px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--etat-inconnu); color: #fff; font-size: 9px; font-weight: 800;
+}
+.ps-p[data-etat="ok"] { background: var(--etat-ok); }
+.ps-p[data-etat="alerte"] { background: var(--etat-alerte); border-radius: 3px; }
+.ps-p[data-etat="critique"] { background: var(--etat-critique); clip-path: var(--forme-critique); border-radius: 0; }
+.ps-p[data-etat="muet"] { background: var(--texte-faible); }
+/* éteint : un rond creux, rien d'alarmant */
+.ps-p[data-etat="eteint"] { width: 11px; height: 11px; margin: 2px; background: transparent; border: 2px solid var(--texte-faible); }
+.ps-t { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.2; }
+.ps-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.ps-ip { font-family: var(--police-mono); font-size: 11px; color: var(--texte-doux); white-space: nowrap; }
+.ps-etoile { flex: none; color: var(--cat-2); font-size: 11px; }
+.ps-metr { flex: none; font-size: 11px; color: var(--texte-doux); font-variant-numeric: tabular-nums; }
+
+/* --------------------------------------------- le Wi-Fi du site (05/11) --- */
+.ps-chiffre.clic { cursor: pointer; }
+.ps-chiffre.clic:hover, .ps-chiffre.clic:focus-visible { text-decoration: underline; }
+.ps-wifi { margin-top: 18px; scroll-margin-top: 12px; }
+.pw-bandes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.pw-bande { border: 1px solid var(--bord); border-radius: 12px; padding: 11px 12px 12px; background: var(--fond-doux); min-width: 0; }
+.pw-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; }
+.pw-tete span { color: var(--texte-doux); font-size: 12.5px; }
+/* le verdict de la bande, en toutes lettres ; le détail seulement quand des bornes partagent un canal */
+.pw-verdict { margin: 8px 0 0; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.pw-verdict[data-niveau="ok"] { color: var(--etat-ok); }
+.pw-verdict[data-niveau="alerte"] { color: var(--etat-alerte); }
+.pw-rangs { display: grid; gap: 4px; margin: 8px 0 2px; }
+.pw-rang { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; align-items: center; gap: 8px; font-size: 12.5px; }
+.pw-can { color: var(--texte-doux); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pw-piste { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 12%, transparent); overflow: hidden; }
+.pw-barre { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.pw-n { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pw-reste { font-size: 12px; color: var(--texte-faible); }
+.pw-puissance { margin: 6px 0 0; font-size: 12px; color: var(--texte-doux); }
+.pw-conseils { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.45; }
+.pw-conseils li + li { margin-top: 3px; }
+.pw-faibles { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--bord); border-radius: 12px; font-size: 13px; }
+.pw-faibles .pw-f-aide { color: var(--texte-doux); font-size: 12.5px; }
+.pw-faibles ul { margin: 7px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 3px 16px; font-size: 12.5px; }
+.pw-faibles li { color: var(--texte-doux); overflow-wrap: anywhere; }
+.pw-faibles li b { color: var(--texte); }
+
+/* ------------------------------------- l'équipement mis en avant (télé) --- */
+/* un anneau qui s'élargit et s'efface : transform et opacity seuls */
+.ps-focus { position: relative; }
+.ps-focus::after {
+  content: ''; position: absolute; inset: -5px; border-radius: 14px; pointer-events: none;
+  border: 3px solid var(--etat-critique); animation: ps-anneau 1.8s ease-out infinite;
+}
+.ps-focus[data-etat="alerte"]::after { border-color: var(--etat-alerte); }
+@keyframes ps-anneau { from { opacity: .95; transform: scale(1); } to { opacity: 0; transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .ps-focus::after { animation: none; opacity: .9; } }

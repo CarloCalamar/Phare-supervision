@@ -1,0 +1,1210 @@
+/* Phare — charpente et accueil (refonte du 30/10/2026).
+   Menu à gauche, bandeau d'état, rangées de l'accueil, carte des sites.
+   Chargée APRÈS app.css, dont elle reprend les variables de thème : clair,
+   sombre et palette pour daltoniens suivent d'eux-mêmes. Chaque état reste
+   écrit (glyphe + mot), jamais porté par la seule couleur. */
+
+/* ============================================================ charpente === */
+.appli { display: flex; align-items: stretch; min-height: 100vh; }
+.appli > .page { flex: 1 1 auto; min-width: 0; max-width: none; margin: 0; padding: 24px 32px 36px; }
+
+.rail {
+  position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow-y: auto;
+  flex: 0 0 240px; display: flex; flex-direction: column; gap: 4px;
+  padding: 20px 14px 14px; background: var(--rail-fond); border-right: 1px solid var(--bord);
+}
+.rail .marque { display: flex; align-items: center; gap: 12px; padding: 0 6px 14px; }
+.rail .logo { width: 40px; height: 40px; flex: 0 0 auto; }
+.logo-faisceau { fill: var(--lumiere); opacity: .25; }
+.logo-lampe { fill: var(--lumiere); stroke: var(--lumiere); stroke-width: 1.6; stroke-linejoin: round; }
+.logo-tour { fill: none; stroke: var(--texte); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rail .titres { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
+.mot-phare { font-family: "Fraunces Phare", Georgia, serif; font-size: 27px; font-weight: 600; letter-spacing: -.01em; color: var(--texte); }
+.rail .titres .sous { font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; color: var(--texte-faible); }
+/* le nom de l'organisation n'a pas la place à côté du logo : il reste lu par
+   les lecteurs d'écran, et la date de l'accueil le reprend */
+.org-nom { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.rail .etat-global { margin: 0 0 14px; justify-content: flex-start; font-size: 13px; }
+
+.rail .vues { display: flex; flex-direction: column; gap: 2px; padding: 0; background: none; border: 0; border-radius: 0; }
+.rail .onglet {
+  display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; padding: 0 10px;
+  border-radius: 9px; font: inherit; font-size: 14px; font-weight: 500; color: var(--texte);
+  text-align: left; background: transparent; box-shadow: none;
+}
+.rail .onglet:hover { background: var(--fond-doux); color: var(--texte); }
+.rail .onglet.actif { background: var(--actif-fond); color: var(--actif-texte); font-weight: 600; box-shadow: none; }
+.rail .onglet:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.o-ic { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.o-lib { flex: 1 1 auto; }
+.o-badge {
+  min-width: 22px; padding: 1px 7px; border-radius: 999px; text-align: center;
+  font-size: 12px; font-weight: 700; background: var(--puce-critique-fond); color: var(--puce-critique-encre);
+}
+.o-badge[data-niveau="alerte"] { background: var(--puce-alerte-fond); color: var(--puce-alerte-encre); }
+
+.rail-espace { flex: 1 1 auto; min-height: 16px; }
+/* Les outils ont l'allure des onglets : une ligne, un pictogramme au trait, un
+   libellé, et la valeur du réglage à droite. Ni cadre ni aplat de couleur :
+   « Clair » rempli de bleu-vert se prenait pour la page ouverte. */
+.rail .outils { margin: 0; padding-top: 10px; border-top: 1px solid var(--bord); display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.rail .bouton-txt {
+  display: flex; align-items: center; gap: 11px; width: 100%; height: auto; min-height: 40px; padding: 0 10px;
+  border: 0; border-radius: 9px; background: transparent; color: var(--texte); box-shadow: none;
+  font: inherit; font-size: 14px; font-weight: 500; text-align: left;
+}
+.rail .bouton-txt:hover { background: var(--fond-doux); color: var(--texte); filter: none; }
+.rail .bouton-txt .bt-ic { width: 18px; height: 18px; flex: 0 0 auto; display: grid; place-items: center; }
+.rail .bouton-txt .bt-ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rail .bouton-txt .bt-lib { display: inline; flex: 1 1 auto; text-align: left; }
+.rail .bouton-txt .bt-val { font-size: 12.5px; color: var(--texte-faible); }
+.rail .bouton-txt .bt-kbd {
+  margin-left: auto; padding: 1px 6px; border: 1px solid var(--bord); border-radius: 5px;
+  font-family: var(--police-mono); font-size: 11px; color: var(--texte-faible);
+}
+/* découverte arrêtée : la ligne se teinte et le dit en toutes lettres */
+.rail .bouton-txt.en-pause, .rail .bouton-txt.en-pause:hover { background: var(--puce-alerte-fond); color: var(--puce-alerte-encre); filter: none; }
+.rail .bouton-txt.en-pause .bt-val { color: inherit; font-weight: 600; }
+.rail-pied { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 6px 0; border-top: 1px solid var(--bord); }
+
+/* (lot 104, « mettre un peu plus de vie avec des couleurs ») Chaque entrée du menu a sa teinte : le pictogramme au trait posé
+   sur une pastille de sa couleur, pleine sur la page ouverte. Teintes décoratives (le libellé dit toujours où l'on va) ;
+   foncées en clair, lumineuses en sombre, ≥ 3:1 sur le fond du menu. Le rouge et le vert francs restent aux états. */
+.rail {
+  --ic-ensemble: #2563eb; --ic-alertes: #b45309; --ic-machines: #0f766e; --ic-securite: #7c3aed; --ic-services: #0284c7;
+  --ic-carte: #059669; --ic-releve: #db2777; --ic-recherche: #475569; --ic-decouverte: #4f46e5; --ic-compte: #64748b;
+  --ic-tele: #ea580c; --ic-theme: #a16207; --ic-couleurs: #e11d48;
+  --ic-part: 13%; --ic-encre: #ffffff;
+}
+:root[data-theme="dark"] .rail {
+  --ic-ensemble: #60a5fa; --ic-alertes: #fbbf24; --ic-machines: #2dd4bf; --ic-securite: #a78bfa; --ic-services: #38bdf8;
+  --ic-carte: #34d399; --ic-releve: #f472b6; --ic-recherche: #94a3b8; --ic-decouverte: #818cf8; --ic-compte: #94a3b8;
+  --ic-tele: #fb923c; --ic-theme: #facc15; --ic-couleurs: #fb7185;
+  --ic-part: 18%; --ic-encre: #0c131d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .rail {
+    --ic-ensemble: #60a5fa; --ic-alertes: #fbbf24; --ic-machines: #2dd4bf; --ic-securite: #a78bfa; --ic-services: #38bdf8;
+    --ic-carte: #34d399; --ic-releve: #f472b6; --ic-recherche: #94a3b8; --ic-decouverte: #818cf8; --ic-compte: #94a3b8;
+    --ic-tele: #fb923c; --ic-theme: #facc15; --ic-couleurs: #fb7185;
+    --ic-part: 18%; --ic-encre: #0c131d;
+  }
+}
+.rail .onglet[data-vue="ensemble"] { --ic: var(--ic-ensemble); }
+.rail .onglet[data-vue="alertes"] { --ic: var(--ic-alertes); }
+.rail .onglet[data-vue="machines"] { --ic: var(--ic-machines); }
+.rail .onglet[data-vue="securite"] { --ic: var(--ic-securite); }
+.rail .onglet[data-vue="services"] { --ic: var(--ic-services); }
+.rail .onglet[data-vue="carte"] { --ic: var(--ic-carte); }
+.rail .onglet[data-vue="releve"] { --ic: var(--ic-releve); }
+.rail #btnRecherche { --ic: var(--ic-recherche); }
+.rail #btnDecouverte { --ic: var(--ic-decouverte); }
+.rail #btnCompte { --ic: var(--ic-compte); }
+.rail #btnTele { --ic: var(--ic-tele); }
+.rail #btnTheme { --ic: var(--ic-theme); }
+.rail #btnCouleurs { --ic: var(--ic-couleurs); }
+.rail .onglet .o-ic {
+  width: 28px; height: 28px; padding: 5px; box-sizing: border-box; border-radius: 8px;
+  stroke: var(--ic, currentColor); background: var(--fond-doux);
+  background: color-mix(in srgb, var(--ic, currentColor) var(--ic-part), transparent);
+  transition: background .15s ease, stroke .15s ease;
+}
+.rail .bouton-txt .bt-ic {
+  width: 28px; height: 28px; border-radius: 8px; color: var(--ic, currentColor); background: var(--fond-doux);
+  background: color-mix(in srgb, var(--ic, currentColor) var(--ic-part), transparent);
+}
+.rail .bouton-txt .bt-ic svg { width: 16px; height: 16px; }
+.rail .onglet:hover .o-ic, .rail .bouton-txt:hover .bt-ic { background: color-mix(in srgb, var(--ic, currentColor) calc(var(--ic-part) + 9%), transparent); }
+/* la page ouverte : la pastille pleine, le trait en réserve */
+.rail .onglet.actif .o-ic { background: var(--ic, var(--accent)); stroke: var(--ic-encre); }
+/* découverte arrêtée : la ligne est déjà teintée d'alerte, la pastille s'y fond */
+.rail .bouton-txt.en-pause .bt-ic { background: transparent; color: inherit; }
+
+/* ===================================================== (lot 129) le menu === */
+/* « Restyliser le menu : nouveau logo, nouvel affichage ». Choisi sur maquettes (A — Nuit), « mais en clair, blanc » :
+   en sombre le menu est bleu nuit, en clair il reste blanc. Les pictogrammes gardent leur couleur (lot 104), au trait,
+   sans pastille ; la page ouverte se surligne d'indigo, une barre à gauche. Sous le logo, la recherche en champ ;
+   les onglets sous « Surveiller » et « Explorer » ; Mode télé, Thème et Couleurs en trois tuiles. */
+.rail { --m-champ: var(--fond-doux); --m-tuile: var(--fond-doux); --m-actif-fond: var(--etiq-info-fond); --m-actif-texte: var(--etiq-info); }
+:root[data-theme="dark"] .rail {
+  background: linear-gradient(180deg, #161b3d 0%, #0f1330 100%); border-right-color: rgba(255, 255, 255, .06);
+  --bord: rgba(255, 255, 255, .10); --fond-doux: rgba(255, 255, 255, .06); --texte-doux: #bcc2ee; --texte-faible: #8f97cb;
+  --m-champ: rgba(255, 255, 255, .06); --m-tuile: rgba(255, 255, 255, .04); --m-actif-fond: rgba(141, 151, 255, .18); --m-actif-texte: #ffffff;
+  --ic-ensemble: #7aa7ff; --ic-recherche: #aab1dd; --ic-compte: #aab1dd;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .rail {
+    background: linear-gradient(180deg, #161b3d 0%, #0f1330 100%); border-right-color: rgba(255, 255, 255, .06);
+    --bord: rgba(255, 255, 255, .10); --fond-doux: rgba(255, 255, 255, .06); --texte-doux: #bcc2ee; --texte-faible: #8f97cb;
+    --m-champ: rgba(255, 255, 255, .06); --m-tuile: rgba(255, 255, 255, .04); --m-actif-fond: rgba(141, 151, 255, .18); --m-actif-texte: #ffffff;
+    --ic-ensemble: #7aa7ff; --ic-recherche: #aab1dd; --ic-compte: #aab1dd;
+  }
+}
+/* le logo : un phare blanc sur un carré indigo-violet ; son faisceau pulse (coupé avec les autres animations) */
+.logo-carre { display: block; border-radius: 11px; }
+.logo-carre .logo-rayon { opacity: .35; animation: logoRayon 4.5s ease-in-out infinite; }
+@keyframes logoRayon { 0%, 100% { opacity: .2; } 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .logo-carre .logo-rayon { animation: none; } }
+.r-section { padding: 12px 10px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--texte-faible); }
+.r-reglages .bouton-txt .bt-lib { flex: none; }
+@media (min-width: 901px) {
+  .rail { flex-basis: 248px; padding: 18px 14px 12px; gap: 5px; }
+  .rail .marque { gap: 11px; padding: 2px 6px 10px; }
+  .rail .logo-carre { width: 38px; height: 38px; box-shadow: 0 4px 14px rgba(79, 91, 213, .3); }
+  .rail .mot-phare { font-family: var(--police-titre); font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+  .rail .titres .sous { font-size: 10px; letter-spacing: .12em; margin-top: 3px; }
+  /* la recherche, en champ sous le logo */
+  .rail > #btnRecherche { min-height: 38px; margin: 0 0 4px; border: 1px solid var(--bord); border-radius: 10px; background: var(--m-champ); color: var(--texte-faible); font-weight: 450; }
+  .rail > #btnRecherche .bt-ic, .rail > #btnRecherche:hover .bt-ic { width: 18px; background: none; color: inherit; }
+  .rail > #btnRecherche:hover { color: var(--texte); border-color: color-mix(in srgb, var(--etiq-info-bord) 45%, var(--bord)); }
+  .rail > #btnRecherche .bt-kbd { border-color: var(--bord); }
+  .rail .etat-global { margin: 0 0 4px; min-height: 34px; border-radius: 10px; }
+  /* les onglets : le pictogramme de sa couleur, au trait ; la page ouverte surlignée d'indigo, une barre à gauche */
+  .rail .onglet { position: relative; min-height: 40px; color: var(--texte-doux); }
+  .rail .onglet .o-ic, .rail .onglet:hover .o-ic, .rail .onglet.actif .o-ic { background: transparent; stroke: var(--ic, currentColor); }
+  .rail .onglet:hover { background: var(--fond-doux); color: var(--texte); }
+  .rail .onglet.actif { background: var(--m-actif-fond); color: var(--m-actif-texte); font-weight: 650; }
+  .rail .onglet.actif::before { content: ''; position: absolute; left: -14px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--etiq-info-bord); }
+  .rail .bouton-txt .bt-ic, .rail .bouton-txt:hover .bt-ic { background: transparent; }
+  /* Découverte : son état en pastille ; le compte, en rond */
+  .rail .outils { padding-top: 8px; }
+  .rail #btnDecouverte:not(.en-pause) .bt-val { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; background: var(--etiq-ok-fond); color: var(--etiq-ok); font-size: 11.5px; font-weight: 600; }
+  .rail #btnDecouverte:not(.en-pause) .bt-val::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .rail #btnCompte .bt-ic { border-radius: 50%; background: var(--etiq-info-fond); color: var(--etiq-info); }
+  .rail #btnCompte .bt-lib { font-weight: 600; }
+  /* Mode télé, Thème, Couleurs : trois tuiles, l'état du réglage écrit dessous */
+  .r-reglages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding-top: 6px; }
+  .rail .r-reglages .bouton-txt { flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 6px 2px; border: 1px solid var(--bord); border-radius: 10px; background: var(--m-tuile); text-align: center; font-size: 11.5px; }
+  .rail .r-reglages .bouton-txt:hover { border-color: color-mix(in srgb, var(--etiq-info-bord) 45%, var(--bord)); background: var(--fond-doux); }
+  .rail .r-reglages #btnTheme .bt-lib, .rail .r-reglages #btnCouleurs .bt-lib { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .rail .r-reglages .bouton-txt .bt-val { font-size: 11.5px; color: var(--texte); }
+  .rail .r-reglages .bouton-txt .bt-val::first-letter { text-transform: uppercase; }
+  .rail .r-reglages .bouton-txt .bt-ic { width: 26px; height: 26px; }
+  .rail-pied { margin-top: 6px; padding-top: 8px; }
+}
+/* téléphone et tablette : la barre du haut garde ses boutons ronds ; la recherche passe à droite */
+@media (max-width: 900px) {
+  .r-section { display: none; }
+  .rail > #btnRecherche { margin-left: auto; }
+  .rail .outils { margin-left: 0; }
+  .r-reglages { display: flex; gap: 4px; }
+  .rail .logo-carre { border-radius: 8px; }
+}
+
+/* téléphone et tablette étroite : le menu redevient une barre en haut */
+@media (max-width: 900px) {
+  .appli { flex-direction: column; }
+  .appli > .page { padding: 16px 16px 28px; }
+  /* align-self: stretch — l'alignement « au début » de la version large lui
+     donnait la largeur de son contenu (605 px pour un écran de 390) */
+  .rail {
+    position: sticky; top: 0; z-index: 20; height: auto; flex: 0 0 auto; overflow: visible;
+    align-self: stretch; min-width: 0;
+    flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--bord);
+  }
+  .rail .marque { padding: 0; gap: 8px; }
+  .rail .logo { width: 30px; height: 30px; }
+  .mot-phare { font-size: 21px; }
+  .rail .titres .sous, .rail .etat-global, .rail-espace, .rail-pied { display: none; }
+  .rail .vues { order: 3; flex: 1 1 100%; min-width: 0; flex-direction: row; overflow-x: auto; gap: 4px; scrollbar-width: thin; }
+  .rail .onglet { width: auto; flex: 0 0 auto; min-height: 40px; }
+  .rail .outils { flex-direction: row; margin-left: auto; gap: 4px; padding-top: 0; border-top: 0; }
+  .rail .bouton-txt { width: 40px; padding: 0; justify-content: center; }
+  .rail .bouton-txt .bt-lib, .rail .bouton-txt .bt-kbd, .rail .bouton-txt .bt-val { display: none; }
+}
+/* téléphone (03/11) : les onglets en barre fixe au bas de l'écran, sous le pouce.
+   Sur une ligne en haut, ils débordaient sans le dire (« Machines » coupé,
+   Sécurité, Carte et Relevé hors de vue). Un libellé court sous chaque pictogramme. */
+.o-court { display: none; }
+@media (max-width: 600px) {
+  .rail .vues {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; order: 9;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; overflow: visible;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    background: var(--rail-fond); border-top: 1px solid var(--bord); box-shadow: 0 -4px 14px rgba(0, 0, 0, .18);
+  }
+  .rail .onglet { position: relative; flex-direction: column; justify-content: center; gap: 3px; width: auto; min-width: 0; min-height: 52px; padding: 4px 2px; text-align: center; }
+  .rail .onglet .o-lib { display: none; }
+  .rail .onglet .o-court { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; }
+  .rail .onglet .o-ic { width: 26px; height: 26px; padding: 4px; }
+  .rail .onglet .o-badge { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 18px; padding: 0 5px; font-size: 10.5px; line-height: 16px; }
+  .appli > .page { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  /* (au mur, rien de tout cela) */
+  html.mode-tele .rail .vues { display: none; }
+}
+
+/* ============================================================== accueil === */
+.accueil { display: flex; flex-direction: column; gap: 18px; }
+.accueil > .carte, .ac-rangee > .carte { margin: 0; }
+
+.ac-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
+.ac-titre h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.ac-date { margin: 2px 0 0; font-size: 13px; color: var(--texte-faible); }
+
+/* ---------------------------------------------------- suivi rapproché --- */
+/* Une carte par machine épinglée : ce qui compte pour elle, chiffré, ses
+   alertes en toutes lettres ; toute la carte ouvre la fiche, la croix la
+   retire du suivi. */
+.accueil .suivi { margin: 0; padding: 16px 18px 18px; }
+.suivi-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 12px; }
+.suivi-tete h2 { margin: 0; font-size: 15px; }
+.suivi-tete .compte { font-weight: 500; color: var(--texte-faible); }
+.suivi-aide { font-size: 12.5px; color: var(--texte-faible); }
+.suivi .ep-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.ep-carte {
+  position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  padding: 12px 14px; border: 1px solid var(--bord); border-radius: 12px; background: var(--fond-carte);
+  transition: border-color .15s, background .15s;
+}
+.ep-carte:hover { border-color: var(--bord-fort); background: var(--fond-doux); }
+.ep-carte:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ep-carte[data-etat="alerte"] { border-color: color-mix(in srgb, var(--etat-alerte) 50%, var(--bord)); }
+.ep-carte[data-etat="critique"] { border-color: color-mix(in srgb, var(--etat-critique) 50%, var(--bord)); }
+.ep-carte[data-etat="silence"] { opacity: .75; }
+.ep-carte .ep-tete { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
+.ep-nom {
+  min-width: 0; padding: 0; border: 0; background: none; color: var(--texte); cursor: pointer;
+  font: inherit; font-weight: 650; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* toute la carte est la cible du clic */
+.ep-nom::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.ep-nom:focus-visible { outline: none; }
+.ep-retirer {
+  position: relative; z-index: 1; margin-left: auto; flex: 0 0 auto; width: 28px; height: 28px; border-radius: 7px;
+  border: 0; background: transparent; color: var(--texte-faible); font-size: 13px; cursor: pointer;
+}
+.ep-retirer:hover { background: var(--fond-carte); color: var(--texte); }
+.ep-retirer:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ep-carte .ep-sous { margin: -4px 0 0; font-family: var(--police); font-size: 12px; color: var(--texte-faible); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Les mesures en barres : libellé et complément à gauche, valeur à droite, puis
+   la barre. Verte en ordre, orange à surveiller, rouge en critique ; son fond
+   est un ton clair de sa propre couleur, si bien que l'état se lit sur toute
+   la longueur, et non au seul bout rempli. */
+.ep-mesures { display: flex; flex-direction: column; gap: 10px; }
+.ep-m { --c: var(--trait-ok); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ep-m[data-niveau="alerte"] { --c: var(--trait-alerte); }
+.ep-m[data-niveau="critique"] { --c: var(--trait-critique); }
+.ep-m-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
+.ep-m-nom { min-width: 0; font-size: 13px; color: var(--texte-doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-m-sous { margin-left: 6px; font-size: 12px; color: var(--texte-faible); }
+.ep-m-val { flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 4px; font-size: 15px; font-weight: 700; color: var(--texte); white-space: nowrap; }
+.ep-m-g { font-size: 12px; font-weight: 800; }
+.ep-m[data-niveau="alerte"] .ep-m-val { color: var(--puce-alerte-encre); }
+.ep-m[data-niveau="critique"] .ep-m-val { color: var(--puce-critique-encre); }
+.ep-m-piste { height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--c) 18%, var(--fond-carte)); }
+.ep-m-barre { height: 100%; border-radius: 4px; background: var(--c); transition: width .5s ease; }
+@media (prefers-reduced-motion: reduce) { .ep-m-barre { transition: none; } }
+.ep-carte .ep-vide { margin: 0; font-size: 12.5px; font-style: normal; color: var(--texte-doux); }
+.ep-alerte { margin: 0; padding: 6px 9px; border-radius: 8px; font-size: 12.5px; line-height: 1.35; background: var(--puce-alerte-fond); color: var(--puce-alerte-encre); }
+.ep-alerte[data-niveau="critique"] { background: var(--puce-critique-fond); color: var(--puce-critique-encre); }
+.ep-pied { margin: auto 0 0; font-size: 12px; color: var(--texte-faible); }
+.ep-ajout {
+  display: flex; align-items: center; gap: 12px; min-height: 96px; padding: 12px 14px; border-radius: 12px;
+  border: 1.5px dashed var(--bord-fort); background: transparent; color: var(--texte-doux);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.ep-ajout:hover { border-color: var(--accent); color: var(--texte); }
+.ep-ajout:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ep-plus { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 auto; border-radius: 50%; background: var(--fond-doux); font-size: 20px; font-weight: 500; color: var(--accent); }
+.ep-ajout strong { display: block; font-size: 13.5px; font-weight: 600; color: var(--texte); }
+.ep-ajout small { display: block; margin-top: 2px; font-size: 12px; }
+
+/* ----------------------------------------------------- bandeau d'état --- */
+.accueil .entete-etat { display: flex; flex-wrap: wrap; gap: 18px; margin: 0; align-items: stretch; }
+.accueil .bilan {
+  flex: 1 1 400px; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 16px 24px;
+  padding: 20px 22px; border-radius: 16px; border: 1px solid var(--bord); box-shadow: none;
+}
+.accueil .bilan[data-etat] { border-left: 1px solid var(--bord); }
+.bi-anneau { position: relative; width: 132px; height: 132px; flex: 0 0 auto; }
+.bi-anneau svg { display: block; width: 132px; height: 132px; }
+.bi-anneau circle { fill: none; stroke-width: 12; }
+.ba-fond { stroke: var(--anneau-fond); }
+.ba-ok { stroke: var(--trait-ok); }
+.ba-alerte { stroke: var(--trait-alerte); }
+.ba-critique { stroke: var(--trait-critique); }
+.ba-centre { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+/* (lot 112) le nombre au cœur de l'anneau dans la coupe « Display », comme les indicateurs de la nouvelle interface */
+.ba-n { font-family: var(--police-titre); font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.ba-l { font-size: 12px; color: var(--texte-doux); }
+/* (lot 130) « en ordre / total » : seulement sur la vue d'ensemble (plus bas) ; la télé garde le total seul */
+.ba-bon, .ba-sur { display: none; }
+/* 180 px : à 1366 px de large, l'anneau et le texte restent côte à côte */
+.bi-textes { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
+.accueil .bi-lib { font-size: 11.5px; font-weight: 600; letter-spacing: .12em; color: var(--texte-faible); }
+/* le titre prend la plus grande taille qui le tient sur une ligne : --titre-em
+   est la largeur du libellé en cadratins (posée par app.js), .75 celle du
+   glyphe, 8px l'écart entre eux ; « Incident en cours » sort plus grand que
+   « Tout est opérationnel », et c'est bien ainsi */
+.accueil .bi-haut { gap: 8px; --titre: clamp(16px, calc((100cqi - 8px) / (var(--titre-em, 10.2) + .75)), 26px); }
+.accueil .bi-glyphe {
+  width: auto; height: auto; flex: 0 0 auto; background: none !important; clip-path: none !important;
+  border-radius: 0 !important; font-size: calc(var(--titre) * .92); font-weight: 800; color: var(--etat-inconnu);
+}
+.accueil .bi-etat { font-size: var(--titre); letter-spacing: -.01em; text-wrap: balance; }
+.accueil .bilan[data-etat="ok"] .bi-glyphe, .accueil .bilan[data-etat="ok"] .bi-etat { color: var(--etat-ok); }
+.accueil .bilan[data-etat="alerte"] .bi-glyphe, .accueil .bilan[data-etat="alerte"] .bi-etat { color: var(--etat-alerte); }
+.accueil .bilan[data-etat="critique"] .bi-glyphe, .accueil .bilan[data-etat="critique"] .bi-etat { color: var(--etat-critique); }
+.accueil .bi-resume { font-size: 14.5px; }
+/* disponibilité des liaisons : le chiffre porte son niveau, la phrase reste à l'encre du texte */
+.bi-dispo { margin: 0; font-size: 13px; color: var(--texte-doux); }
+.bi-dispo strong { font-weight: 700; color: var(--texte); }
+.bi-dispo strong[data-niveau="alerte"] { color: var(--etat-alerte); }
+.bi-dispo strong[data-niveau="critique"] { color: var(--etat-critique); }
+.bi-dispo .bi-pire { color: var(--texte-faible); }
+.bi-dispo-court { display: none; }   /* la forme courte, pour la télé (tele.css) */
+/* deux bilans côte à côte, les chiffres clés en dessous sur toute la largeur */
+.accueil .entete-etat > .ac-indicateurs { flex: 1 1 100%; }
+/* la raison d'une alerte peut faire trois lignes : deux suffisent ici, le reste est dans la liste */
+.bi-recent { margin: 0; font-size: 13px; color: var(--texte-doux); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.accueil .bi-actions { margin-top: 2px; }
+
+.ac-indicateurs { flex: 2 1 620px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+/* 140 px : à 1366 px de large, barre de défilement comprise, les quatre tuiles restent sur une rangée */
+.accueil .chiffres { flex: 1 1 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.accueil .chiffre {
+  position: relative; gap: 5px; padding: 14px 16px; border-radius: 14px; box-shadow: none; color: var(--texte);
+  justify-content: flex-start; font-family: var(--police); container-type: inline-size;
+}
+.accueil .chiffre:hover { transform: none; background: var(--fond-carte); border-color: var(--bord-fort); }
+.accueil .chiffre .ch-lib { font-size: 11.5px; font-weight: 600; letter-spacing: .1em; color: var(--texte-faible); }
+/* « 96,26 % » fait 4,2 cadratins : 23,5 % de la tuile le tient sur une ligne */
+.accueil .chiffre .ch-val { font-family: var(--police-mono); font-size: clamp(22px, 23.5cqi, 30px); font-weight: 600; letter-spacing: 0; line-height: 1.15; white-space: nowrap; }
+/* tuiles étirées à la hauteur du bilan : le tracé descend au pied de la
+   tuile, le détail reste sous le chiffre, et il n'y a plus de trou en bas */
+.accueil .chiffre .ch-sous { order: 3; margin-bottom: 6px; }
+.accueil .chiffre .ch-jauge { order: 4; margin: auto 0 12px; }
+.accueil .chiffre[data-niveau="critique"] .ch-val { color: var(--etat-critique); }
+.accueil .chiffre[data-niveau="alerte"] .ch-val { color: var(--etat-alerte); }
+/* le choix de la période des courbes, à droite de l'en-tête « Évolution du parc » */
+.tendances h2 .tend-periodes { margin-left: auto; font-size: 12.5px; font-weight: 400; letter-spacing: 0; }
+/* une jauge là où il n'y a pas de série : disponibilité, part des surveillées */
+.ch-jauge { position: relative; display: block; height: 8px; margin: 13px 0; border-radius: 4px; background: var(--anneau-fond); overflow: hidden; }
+.ch-barre { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--trait-ok); transition: width .6s ease; }
+.ch-barre[data-niveau="alerte"] { background: var(--trait-alerte); }
+.ch-barre[data-niveau="critique"] { background: var(--trait-critique); }
+.ch-sous { font-size: 12.5px; color: var(--texte-doux); }
+
+/* ------------------------------------------------------------- rangées --- */
+/* Les cartes d'une rangée prennent la même hauteur : pas de trou sous la plus
+   courte. Le journal, lui, s'allonge et montre d'autant plus d'événements. */
+.ac-rangee { display: flex; flex-wrap: wrap; gap: 18px; align-items: stretch; }
+.ac-rangee > .carte { min-width: 0; }
+.ac-r2 > .journal { display: flex; flex-direction: column; }
+.ac-r2 > .journal .journal-liste { flex: 1 1 0; min-height: 260px; max-height: none; overflow: auto; }
+.ac-r1 > .alertes-une { flex: 2 1 560px; }
+.ac-r1 > .sante { flex: 1 1 340px; }
+.ac-r2 > .ac-carte { flex: 3 1 600px; }
+.ac-r2 > .journal { flex: 2 1 340px; }
+.ac-r3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: stretch; }
+.ac-r3 > .carte[hidden] { display: none; }
+/* une liste longue (dix systèmes en fin de support) défile dans sa carte
+   plutôt que d'étirer toute la rangée */
+.ac-r3 .cv-liste, .ac-r3 .pv-liste { max-height: 430px; overflow: auto; }
+
+/* Les listes des cartes : des lignes séparées par un filet. L'état est déjà
+   écrit avec son glyphe (✗, ⚠, ✓) ; le liseré coloré à gauche n'ajoutait que
+   du bruit. */
+.accueil .cv-liste, .accueil .pv-liste, .accueil .ce-liste { gap: 0; }
+.accueil .cv-liste li, .accueil .pv-liste li, .accueil .ce-liste li,
+.accueil .cv-liste li[data-niveau], .accueil .pv-liste li[data-niveau], .accueil .ce-liste li[data-niveau] {
+  background: none; border: 0; border-top: 1px solid var(--bord); border-radius: 0; padding: 9px 2px;
+}
+.accueil .cv-liste li:first-child, .accueil .pv-liste li:first-child, .accueil .ce-liste li:first-child { border-top: 0; }
+.carte h2 .ac-sous { font-size: 12.5px; font-weight: 400; color: var(--texte-faible); }
+
+/* « À traiter » : une carte neutre, la gravité portée par chaque ligne */
+.accueil .alertes-une, .accueil .alertes-une[data-niveau] { border-left: 1px solid var(--bord); background: var(--fond-carte); }
+.accueil .alertes-une .au-voir { margin-left: auto; }
+.accueil .alertes-une .alerte-ligne {
+  grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 14px; padding: 12px 4px; border-radius: 0;
+}
+.accueil .alertes-une .alerte-ligne + .alerte-ligne { border-top: 1px solid var(--bord); }
+.accueil .alertes-une .alerte-ligne .pastille {
+  width: auto; height: auto; min-width: 92px; padding: 4px 10px; gap: 6px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; clip-path: none; animation: none; font-size: 12px; font-weight: 700;
+  background: var(--puce-alerte-fond); color: var(--puce-alerte-encre);
+}
+.accueil .alertes-une .alerte-ligne[data-etat="critique"] .pastille { background: var(--puce-critique-fond); color: var(--puce-critique-encre); }
+.accueil .alertes-une .alerte-ligne .a-raison { font-size: 14.5px; }
+.accueil .alertes-une .alerte-ligne .a-cible { font-family: var(--police); font-size: 13px; }
+.accueil .alertes-une .a-acq-btn { min-height: 36px; padding: 0 12px; border-radius: 9px; font-weight: 600; }
+.alerte-ligne .a-grav { display: none; }
+.accueil .alertes-une .alerte-ligne .a-grav { display: inline; }
+/* (lot 112) les lignes de la nouvelle interface (al-nx, app.js) : la petite pastille de l'onglet Alertes, la machine
+   d'abord. La puce « ! Alerte » et la mise en page ci-dessus restent au mur (cadre .tl-zoom.accueil), qui garde
+   ses lignes d'avant. */
+.accueil .alertes-une .alerte-ligne.al-nx { grid-template-columns: 22px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 12px 4px; }
+.accueil .alertes-une .alerte-ligne.al-nx .pastille {
+  width: 18px; height: 18px; min-width: 0; padding: 0; margin-top: 1px; display: grid; place-items: center;
+  border-radius: 50%; clip-path: none; font-size: 12px; font-weight: 800; color: #fff; background: var(--etat-inconnu);
+}
+.accueil .alertes-une .alerte-ligne.al-nx[data-etat="alerte"] .pastille { background: var(--etat-alerte); border-radius: 3px; }
+.accueil .alertes-une .alerte-ligne.al-nx[data-etat="critique"] .pastille { background: var(--etat-critique); border-radius: 0; clip-path: var(--forme-critique); }
+.accueil .alertes-une .alerte-ligne.al-nx .a-raison { font-size: 13.5px; }
+.accueil .carte h2 { flex-wrap: wrap; }
+/* sur un écran étroit, la ligne d'alerte se replie : la puce, puis le texte en
+   pleine largeur, puis la durée et le bouton — au lieu d'un mot par ligne */
+@media (max-width: 700px) {
+  .accueil .alertes-une .alerte-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .accueil .alertes-une .alerte-ligne .milieu { order: 2; flex: 1 1 100%; min-width: 0; }
+  .accueil .alertes-une .alerte-ligne .a-depuis { order: 3; }
+  .accueil .alertes-une .alerte-ligne .a-acq-btn { order: 4; margin-left: auto; }
+  /* (lot 112) la ligne de la nouvelle interface : le geste passe sous le texte */
+  .accueil .alertes-une .alerte-ligne.al-nx { display: grid; grid-template-columns: 22px minmax(0, 1fr); }
+  .accueil .alertes-une .alerte-ligne.al-nx .al-actions { grid-column: 2; justify-content: flex-start; }
+  .accueil .alertes-une .alerte-ligne.al-nx .a-acq-btn { order: 0; margin-left: 0; }
+}
+
+/* liens de bas de carte */
+.ac-lien {
+  display: inline-flex; margin-top: 10px; padding: 6px 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-weight: 600; color: var(--accent);
+}
+.ac-lien:hover { text-decoration: underline; }
+.ac-lien:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* réseau et sécurité : un résumé, chaque ligne mène au détail */
+.ar-ligne {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%;
+  padding: 10px 2px; border: 0; border-top: 1px solid var(--bord); background: none;
+  font: inherit; color: var(--texte); text-align: left; cursor: pointer;
+}
+.ar-ligne:first-child { border-top: 0; }
+.ar-ligne:hover .ar-nom { text-decoration: underline; }
+.ar-ligne:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ar-val { font-weight: 700; white-space: nowrap; }
+.ar-val[data-niveau="ok"] { color: var(--etat-ok); }
+.ar-val[data-niveau="alerte"] { color: var(--etat-alerte); }
+.ar-val[data-niveau="critique"] { color: var(--etat-critique); }
+/* la liste dépliée des services hors schéma : chaque machine ouvre sa fiche */
+.ar-sous { list-style: none; margin: 0 0 6px; padding: 0 0 0 12px; border-left: 2px solid var(--bord); }
+.ar-sous button {
+  display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 5px 8px; border: 0; border-radius: 7px;
+  background: none; color: var(--texte); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.ar-sous button:hover { background: var(--fond-doux); }
+.ar-sous button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ar-sous button span { color: var(--texte-faible); }
+/* les réseaux hors des sites (05/11) : chacun, ses indices, trois gestes */
+.ar-ri > li { padding: 6px 8px; font-size: 12.5px; }
+.ar-ri > li + li { border-top: 1px dashed var(--bord); }
+.ri-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
+.ri-t span { color: var(--texte-doux); }
+.ri-t small { flex-basis: 100%; color: var(--texte-faible); font-size: 12px; overflow-wrap: anywhere; }
+.ri-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 5px; }
+.ar-ri .ri-act button, .ar-ri .ri-autres button, .ar-ri .ri-form button {
+  display: inline-flex; flex-direction: row; width: auto; padding: 4px 10px; font-size: 12px; border-radius: 7px;
+}
+.ar-ri .btn-secondaire { border: 1px solid var(--bord-fort); background: var(--fond); }
+.ar-ri .btn-primaire { border: 0; background: var(--accent); color: #fff; }
+.ar-ri .lien-txt { padding: 4px 2px; color: var(--accent); text-decoration: underline; }
+.ri-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ri-form select, .ri-form input { font: inherit; font-size: 12.5px; padding: 4px 8px; border-radius: 7px; border: 1px solid var(--bord-fort); background: var(--fond); color: var(--texte); min-width: 0; }
+.ri-form input:not(.ri-code) { flex: 1 1 160px; }
+.ri-form .ri-code { width: 56px; }
+/* (la colonne de l'accueil est étroite : la liste prend toute la ligne) */
+.ri-act > .ri-form { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+.ri-form select { flex: 1 1 100%; width: 100%; max-width: 100%; }
+.ri-wifi { display: inline-flex; align-items: center; gap: 4px; color: var(--texte-doux); white-space: nowrap; }
+.ri-wifi[hidden] { display: none; }
+.ri-err { color: var(--etat-critique); font-weight: 600; }
+.ri-fait { color: var(--etat-ok); font-weight: 600; }
+.ri-vide, .ri-autres { color: var(--texte-doux); }
+.ri-ajout { margin-right: 10px; }
+/* (12/11) ranger un réseau : sa nature d'abord, son site, ce que Phare en fera ;
+   et la liste des réseaux rangés, chacun avec sa nature, qui se corrige */
+.ri-quoi { flex-basis: 100%; color: var(--texte-faible); font-size: 12px; line-height: 1.4; }
+.ri-suppose { color: var(--texte-faible); font-size: 12px; }
+.ri-ranges > ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.ri-ranges > ul > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 3px 0; }
+.ri-ranges > ul > li > .ri-form { flex: 1 1 100%; margin: 4px 0 6px; }
+.ri-reconnus li > .ri-form { margin: 4px 0 6px; }
+.ri-r-nom { color: var(--texte); font-weight: 600; }
+.ri-r-site { color: var(--texte-doux); }
+.ri-nat { padding: 0 7px; border: 1px solid var(--bord-fort); border-radius: 999px; font-size: 11.5px; color: var(--texte-doux); white-space: nowrap; }
+
+/* le détail, en colonnes */
+.accueil .mur .col { gap: 18px; }
+.accueil .mur { gap: 18px; }
+
+/* ================================================== carte des sites ===== */
+.acc-tete { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; margin-bottom: 12px; }
+.acc-tete h2 { margin: 0; }
+.acc-outils { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12.5px; color: var(--texte-doux); }
+.acc-legende { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
+.acc-l { display: inline-flex; align-items: center; gap: 6px; }
+.acc-pt {
+  display: inline-flex; align-items: center; justify-content: center; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--trait-ok); font-size: 10px; font-weight: 800; color: #1f1600;
+}
+.acc-l[data-etat="alerte"] .acc-pt { width: 15px; height: 15px; background: var(--trait-alerte); }
+.acc-l[data-etat="critique"] .acc-pt { width: 16px; height: 16px; background: var(--trait-critique); color: #fff; }
+
+.segment { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--bord); border-radius: 9px; background: var(--fond-carte); }
+.segment button {
+  min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer;
+  font: inherit; font-size: 12.5px; color: var(--texte-doux);
+}
+.segment button[aria-pressed="true"] { background: var(--actif-fond); color: var(--actif-texte); font-weight: 600; }
+.segment button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.acc-carte { position: relative; width: 100%; aspect-ratio: 1000 / 809; border-radius: 12px; overflow: hidden; background: var(--carte-mer); }
+.acc-carte[hidden] { display: none; }
+.acc-carte > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cs-halo { fill: none; stroke: var(--carte-halo); stroke-width: 7; stroke-linejoin: round; opacity: .8; }
+.cs-dep { fill: var(--carte-terre-autre); stroke: var(--carte-cote-autre); stroke-width: 1; stroke-linejoin: round; }
+.cs-dep.cs-29 { fill: var(--carte-terre); stroke: var(--carte-cote); stroke-width: 1.3; }
+.cs-attente { position: absolute; inset: 0; display: grid; place-items: center; color: var(--texte-faible); font-size: 13px; }
+
+/* repères : les mers en italique, les départements en capitales espacées */
+.cs-repere { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none; color: var(--texte-faible); font-size: 13px; letter-spacing: .04em; font-style: italic; opacity: .9; }
+.cs-repere.cs-dpt { font-style: normal; font-size: 11.5px; letter-spacing: .2em; text-transform: uppercase; }
+
+/* balises : une par commune, l'état du pire de ses sites */
+.cs-balise {
+  position: absolute; transform: translate(-50%, -50%); width: 11px; height: 11px; padding: 0;
+  border: 0; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  background: var(--trait-ok); color: #0a1726; font: inherit; font-size: 10px; font-weight: 800; line-height: 1;
+  box-shadow: 0 0 0 2px var(--carte-mer);
+}
+.cs-balise[data-n]:not([data-n="1"]) { width: 13px; height: 13px; }
+.cs-balise[data-etat="alerte"] { width: 18px; height: 18px; background: var(--trait-alerte); color: #1f1600; z-index: 2; }
+.cs-balise[data-etat="critique"] { width: 20px; height: 20px; background: var(--trait-critique); color: #fff; z-index: 3; }
+.cs-balise:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.cs-balise:hover { filter: brightness(1.15); }
+/* une balise de 11 px se rate : la zone de clic déborde autour d'elle */
+.cs-balise::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; }
+/* une onde qui part des balises critiques : le regard y va tout seul */
+.cs-balise[data-etat="critique"]::before {
+  content: ''; position: absolute; inset: -6px; border-radius: 50%;
+  background: var(--trait-critique); opacity: .3; animation: cs-onde 2.2s ease-out infinite; z-index: -1;
+}
+@keyframes cs-onde { 0% { transform: scale(.6); opacity: .45; } 100% { transform: scale(2.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cs-balise[data-etat="critique"]::before { animation: none; } }
+/* (lot 107) sans place pour une ligne, l'étiquette passe sur deux au lieu de finir en « … » (accueil.js choisit
+   aussi le côté qui a le plus de place) */
+.cs-etiquette {
+  position: absolute; transform: translateY(-50%); white-space: normal; text-wrap: balance; z-index: 4; cursor: pointer;
+  padding: 2px 8px; border-radius: 6px; font: inherit; font-size: 12.5px; line-height: 1.3; color: var(--texte); text-align: left;
+  background: var(--fond-carte); border: 1px solid var(--trait-alerte); box-shadow: var(--ombre);
+  width: max-content;
+}
+.cs-etiquette:hover { background: var(--fond-doux); }
+.cs-etiquette[data-etat="critique"] { border-color: var(--trait-critique); }
+.cs-source { position: absolute; right: 10px; bottom: 6px; font-size: 10.5px; color: var(--texte-faible); pointer-events: none; }
+/* (lot 133) le trait qui relie une étiquette écartée à sa balise (accueil.js, placement en piles) */
+.cs-liens { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; overflow: visible; }
+.cs-liens line { stroke: var(--trait-alerte); stroke-width: 1.2; stroke-linecap: round; opacity: .85; }
+.cs-liens line[data-etat="critique"] { stroke: var(--trait-critique); }
+
+/* bulle d'une commune : ses sites, chacun mène à son plan */
+.cs-bulle {
+  position: absolute; z-index: 6; min-width: 240px; max-width: 340px; max-height: calc(100% - 12px); overflow: auto; padding: 10px 12px;
+  border-radius: 12px; border: 1px solid var(--bord-fort); background: var(--fond-carte); box-shadow: var(--ombre);
+}
+.cs-bulle[hidden] { display: none; }
+.cs-bulle h3 { margin: 0 0 6px; font-size: 14px; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.cs-bulle ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+/* un site : son nom (vers son plan), puis où il est et le geste pour l'adresse */
+.cs-site { padding: 4px 0; border-top: 1px solid var(--bord); }
+.cs-site:first-child { border-top: 0; }
+.cs-site-nom {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 6px; border: 0; border-radius: 7px;
+  background: none; color: var(--texte); font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.cs-site-nom:hover { background: var(--fond-doux); }
+.cs-site-nom .cs-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cs-bulle .cs-quoi { margin-left: auto; flex: 0 0 auto; font-size: 12px; font-weight: 400; color: var(--texte-faible); }
+.cs-ou { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; padding: 0 6px 2px 26px; font-size: 12px; color: var(--texte-doux); }
+.cs-ou-approx { color: var(--texte-faible); font-style: italic; }
+/* un bâtiment à plusieurs réseaux : l'adresse une fois, et le plan du bâtiment */
+.cs-ou.cs-ou-bat { padding: 0 2px 6px; }
+.cs-plan-bat {
+  display: block; width: 100%; min-height: 32px; margin: 0 0 6px; border: 1px solid var(--bord); border-radius: 8px;
+  background: var(--fond-doux); color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.cs-plan-bat:hover { border-color: var(--bord-fort); }
+.cs-plan-bat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bouton-lien, .cs-adr {
+  padding: 2px 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600;
+  color: var(--accent); text-decoration: underline; text-underline-offset: 2px;
+}
+.bouton-lien:hover, .cs-adr:hover { text-decoration-thickness: 2px; }
+.bouton-lien:focus-visible, .cs-adr:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+/* « Oublier cette machine » : discret au repos, rouge une fois armé (second clic) */
+.bouton-oublier {
+  margin-top: 6px; min-height: 30px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--etat-critique) 45%, var(--bord)); background: transparent;
+  color: var(--etat-critique); font: inherit; font-size: 12.5px; font-weight: 600;
+}
+/* (05/11) au survol, le fond rouge plein prend son encre blanche : le texte rouge y disparaissait */
+.bouton-oublier:hover { background: var(--puce-critique-fond); border-color: var(--puce-critique-fond); color: var(--puce-critique-encre); }
+.bouton-oublier.arme { background: var(--etat-critique); border-color: var(--etat-critique); color: #fff; }
+.bouton-oublier:disabled { opacity: .6; cursor: default; }
+.bouton-oublier:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sd-oublier { margin: 10px 0 4px; }
+/* colonne « Adresse » de la liste des sites */
+.site-adr { font-size: 12.5px; }
+.site-adr > span { margin-right: 8px; }
+.site-adr-vide { color: var(--texte-faible); }
+/* (lot 114, « que ça tienne dans le carré sans avoir à jouer avec l'ascenseur horizontal ») la liste des sites de
+   l'accueil : quatre colonnes de largeur fixe qui se partagent la carte — le site (code et sous-réseau dessous), son
+   type, ses équipements (les injoignables dessous), son adresse, qui passe à la ligne. Plus rien ne dépasse. */
+#acListe .tableau { table-layout: fixed; }
+#acListe .tableau th:nth-child(1) { width: 32%; }
+#acListe .tableau th:nth-child(2) { width: 19%; }
+#acListe .tableau th:nth-child(3) { width: 19%; }
+#acListe .site-type-mini { display: none; }
+/* carte étroite (écran de 1 366 à 1 500 px) : la colonne « Type » s'efface (« Serveurs » y était coupé) — le type,
+   sauf un simple site, suit le nom en petite étiquette ; « injoignables » garde ~70 px dans sa colonne */
+@media (max-width: 1500px) {
+  #acListe .tableau th:nth-child(2), #acListe .tableau td:nth-child(2) { display: none; }
+  #acListe .tableau th:nth-child(1) { width: 38%; }
+  #acListe .tableau th:nth-child(3) { width: 26%; }
+  #acListe .tableau td, #acListe .tableau thead th { padding-left: 8px; padding-right: 8px; }
+  #acListe .site-type-mini { display: inline-flex; margin-left: 4px; padding: 0 6px; font-size: 10.5px; vertical-align: 1px; }
+}
+#acListe .tableau td { padding: 8px 10px; vertical-align: middle; overflow-wrap: anywhere; }
+#acListe .tableau thead th { padding: 8px 10px; }
+#acListe .site-nom { display: block; font-weight: 600; }
+#acListe .site-sous { display: block; margin-top: 1px; font-family: var(--police-mono); font-size: 11.5px; color: var(--texte-faible); overflow-wrap: normal; }
+#acListe .site-ko { display: block; font-size: 11.5px; overflow-wrap: normal; }
+#acListe .etiquette { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#acListe .site-adr .bouton-lien { white-space: normal; text-align: left; }
+
+/* sites sans commune connue : on dit lesquels, et on propose de les situer */
+.acc-sans { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--bord); font-size: 13px; color: var(--texte-doux); }
+.acc-sans[hidden] { display: none; }
+.acc-sans summary { cursor: pointer; padding: 4px 0; color: var(--texte); }
+.acc-sans summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.acc-sans summary .acc-aide { color: var(--texte-faible); }
+.acc-sans ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.acc-sans li button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 999px;
+  border: 1px dashed var(--bord-fort); background: var(--fond-doux); color: var(--texte); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.acc-sans li button:hover { border-style: solid; border-color: var(--accent); }
+.acc-sans .acc-aide, .acc-aide { color: var(--texte-faible); }
+/* sites oubliés : une ligne chacun, le bouton « Rétablir » au bout */
+.acc-sans + .acc-oublies { margin-top: 8px; }
+.acc-oublies ul { display: grid; gap: 4px; margin-top: 8px; }
+.acc-oublies li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--bord); }
+.acc-oublies .so-nom { font-weight: 600; color: var(--texte); }
+.acc-oublies .so-detail { font-size: 12.5px; color: var(--texte-faible); }
+.acc-oublies li button.so-retablir { margin-left: auto; border-style: solid; }
+.acc-oublies li button.so-retablir:disabled { opacity: .7; cursor: default; border-color: var(--bord); }
+.cs-adresse { margin: 0 0 6px; font-size: 12.5px; color: var(--texte-doux); }
+
+/* dialogue « Placer ce site » : les adresses proposées par l'IGN, au fil de la frappe */
+.dl-suggestions { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 230px; overflow: auto; }
+.dl-suggestions:empty { display: none; }
+.dl-suggestions button {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 38px;
+  padding: 6px 10px; border: 1px solid var(--bord); border-radius: 8px; background: var(--fond-doux);
+  color: var(--texte); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.dl-suggestions button:hover, .dl-suggestions button:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+.dl-prec { flex: 0 0 auto; font-size: 12px; color: var(--texte-faible); }
+.dl-choix { margin: 8px 0 0; font-weight: 600; color: var(--etat-ok); }
+.dl-choix[hidden] { display: none; }
+.dl-repli { margin-top: 14px; }
+.dl-repli summary { cursor: pointer; color: var(--texte-doux); font-size: 13px; }
+.dl-repli summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.acc-liste[hidden] { display: none; }
+
+/* ================================== vue d'ensemble, refonte du 12/11/2026 ===
+   Du plus pressé au moins pressé : la phrase d'état et cinq tuiles ; la carte
+   des sites et « À traiter », côte à côte ; le suivi rapproché en bandeau ; les
+   échéances et la tendance ; la santé et le journal ; le parc en onglets.
+   Presque tout est sous #vueEnsemble : la télé emprunte les bilans et « À
+   traiter » HORS de la page (dans .tl-zoom.accueil) et garde leur allure.
+   Un élément en grille ou en flex reste visible avec « hidden » : chaque classe
+   qui pose un display a sa règle [hidden]. */
+
+/* ------------------------------------------------ la phrase d'état -------- */
+#vueEnsemble .ac-tete { align-items: flex-end; }
+.ve-phrase {
+  display: flex; align-items: baseline; gap: 9px; min-width: 0; max-width: min(100%, 1040px); margin: 0;
+  padding: 8px 14px; border: 1px solid var(--bord); border-radius: 12px; background: var(--fond-carte);
+  font-size: 14.5px; font-weight: 600; line-height: 1.35; color: var(--texte);
+}
+.ve-ph-g { flex: none; font-weight: 800; color: var(--etat-inconnu); }
+.ve-ph-t { min-width: 0; text-wrap: balance; }
+.ve-phrase[data-etat="ok"] .ve-ph-g { color: var(--etat-ok); }
+.ve-phrase[data-etat="alerte"] .ve-ph-g { color: var(--etat-alerte); }
+.ve-phrase[data-etat="critique"] .ve-ph-g { color: var(--etat-critique); }
+.ve-phrase[data-etat="alerte"] { border-color: color-mix(in srgb, var(--etat-alerte) 45%, var(--bord)); }
+.ve-phrase[data-etat="critique"] { border-color: color-mix(in srgb, var(--etat-critique) 55%, var(--bord)); }
+
+/* ------------------------------------------------ les cinq tuiles --------- */
+#vueEnsemble .ve-tuiles { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
+#vueEnsemble .ve-tuiles > [hidden] { display: none; }
+#vueEnsemble .ve-tuiles > * { flex: 1 1 165px; min-width: 0; }
+/* les bilans des sites et des serveurs, en petit : l'anneau, le titre, deux
+   lignes de résumé ; le bouton couvre la tuile, qui se clique et se prend au clavier */
+#vueEnsemble .ve-tuiles .bilan {
+  position: relative; container-type: inline-size; flex-wrap: nowrap; align-items: center; gap: 12px;
+  padding: 12px 14px; border-radius: 14px; cursor: pointer;
+}
+#vueEnsemble .ve-tuiles .bilan:hover { border-color: var(--bord-fort); }
+#vueEnsemble .ve-tuiles .bilan:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+#vueEnsemble .ve-tuiles .bi-anneau, #vueEnsemble .ve-tuiles .bi-anneau svg { width: 68px; height: 68px; }
+#vueEnsemble .ve-tuiles .ba-n { font-size: 20px; }
+/* (16/11, sa demande) plus de petite écriture « sites », « serveurs »… sous le nombre : le titre de la tuile le dit déjà */
+#vueEnsemble .ve-tuiles .ba-l { display: none; }
+#vueEnsemble .ve-tuiles .bi-textes { flex: 1 1 0; gap: 3px; container-type: normal; }
+/* (lot 114, « mieux la présentation : le petit logo au-dessus des ronds et le titre à côté ») la tuile en grille :
+   l'en-tête — pictogramme et titre — sur sa ligne, en haut, le pictogramme au-dessus de l'anneau ; dessous, l'anneau,
+   et à sa droite l'état et le détail. Trois rangées « auto » : l'état se cale en bas de la sienne, le détail en haut
+   de la sienne — quand l'anneau est plus haut qu'eux, sa hauteur se partage entre les deux rangées et le texte reste
+   centré sur lui. (Des rangées 1fr faisaient mesurer à Chrome des tuiles de 200 px au lieu de 150 : mesuré au banc.)
+   Une tuile moins remplie que la plus haute garde son contenu en haut, sous l'en-tête.
+   .bi-textes s'efface (display: contents) : ses enfants se rangent dans la grille de la tuile, sans toucher au HTML
+   que la télé emprunte (elle garde sa mise en page, hors de #vueEnsemble). */
+#vueEnsemble .ve-tuiles .bilan {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto; align-content: start;
+  grid-template-areas: "lib lib" "anneau haut" "anneau resume"; column-gap: 12px; row-gap: 0;
+}
+#vueEnsemble .ve-tuiles .bi-textes { display: contents; }
+#vueEnsemble .ve-tuiles .bi-lib { grid-area: lib; margin-bottom: 10px; }
+#vueEnsemble .ve-tuiles .bi-anneau { grid-area: anneau; align-self: center; }
+#vueEnsemble .ve-tuiles .bi-haut { grid-area: haut; align-self: end; margin-bottom: 2px; }
+#vueEnsemble .ve-tuiles .bi-resume { grid-area: resume; align-self: start; }
+#vueEnsemble .ve-tuiles .bi-actions { grid-area: lib; }
+/* (lot 112, « j'aime bien les petits logos sur l'accueil [de la nouvelle interface] ») un pictogramme devant le titre
+   de chaque tuile, sur une pastille à la couleur de son ÉTAT — vert en ordre, orange à surveiller, rouge critique, gris
+   inconnu —, comme les indicateurs de la nouvelle interface. Dans les tuiles seulement : la télé, qui emprunte les
+   mêmes cartes, garde son cadrage.
+   (lot 113, « les titres … en plus gros ainsi que le petit logo à côté ») titre de 13 px (10,5 avant), lettres un peu
+   moins espacées, pictogramme de 28 px (22 avant). */
+.bi-ic { display: none; }
+#vueEnsemble .ve-tuiles .bi-lib { display: flex; align-items: center; gap: 9px; font-size: 13px; letter-spacing: .08em; }
+#vueEnsemble .ve-tuiles .bi-ic {
+  --bi-ic: var(--etat-inconnu);
+  display: block; flex: none; width: 28px; height: 28px; padding: 5.5px; box-sizing: border-box; border-radius: 8px;
+  fill: none; stroke: var(--bi-ic); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  background: var(--fond-doux); background: color-mix(in srgb, var(--bi-ic) 15%, transparent);
+  transition: background .15s ease;
+}
+#vueEnsemble .ve-tuiles .bilan[data-etat="ok"] .bi-ic { --bi-ic: var(--etat-ok); }
+#vueEnsemble .ve-tuiles .bilan[data-etat="alerte"] .bi-ic { --bi-ic: var(--etat-alerte); }
+#vueEnsemble .ve-tuiles .bilan[data-etat="critique"] .bi-ic { --bi-ic: var(--etat-critique); }
+#vueEnsemble .ve-tuiles .bilan:hover .bi-ic { background: color-mix(in srgb, var(--bi-ic) 24%, transparent); }
+/* le titre tient sur UNE ligne (mesuré au banc ; largeurs INTÉRIEURES de la tuile, celles des requêtes de conteneur ;
+   « SITES ET LIAISONS », le plus long, demande 165 px à 13 px, 140 à 11,5, 123 à 10,5). (lot 114) L'en-tête a toute
+   la largeur de la tuile : 13 px et pictogramme de 28 px au-dessus de 176 px (écran de ~1 400 px et plus) ; en deçà,
+   11,5 px et 22 px ; à 150 px et moins, 10,5 px et 18 px — seuils pris avec 10 px de marge (Segoe UI de Windows 10) */
+@container (max-width: 176px) {
+  #vueEnsemble .ve-tuiles .bi-lib { gap: 7px; font-size: 11.5px; letter-spacing: .07em; }
+  #vueEnsemble .ve-tuiles .bi-ic { width: 22px; height: 22px; padding: 4px; border-radius: 7px; }
+}
+@container (max-width: 150px) {
+  #vueEnsemble .ve-tuiles .bi-lib { gap: 5px; font-size: 10.5px; letter-spacing: .06em; }
+  #vueEnsemble .ve-tuiles .bi-ic { width: 18px; height: 18px; padding: 3px; border-radius: 6px; }
+}
+#vueEnsemble .ve-tuiles .bi-haut { --titre: 15.5px; align-items: baseline; gap: 6px; }
+#vueEnsemble .ve-tuiles .bi-etat { font-size: 15.5px; line-height: 1.2; }
+/* (lot 107) le détail se lit en entier : quatre lignes au plus (deux coupaient « 2 systèmes… », « USW Flex Min… ») */
+#vueEnsemble .ve-tuiles .bi-resume {
+  margin: 0; font-size: 12.5px; line-height: 1.35; color: var(--texte-doux); text-wrap: pretty;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* (lot 107) le titre court dans les tuiles (« 5 à surveiller », « 1 erreur d'adoption ») ; le long ailleurs (télé) */
+.bi-etat .be-court { display: none; }
+#vueEnsemble .ve-tuiles .bi-etat .be-long { display: none; }
+#vueEnsemble .ve-tuiles .bi-etat .be-court { display: inline; }
+#vueEnsemble .ve-tuiles .bi-dispo, #vueEnsemble .ve-tuiles .bi-recent, #vueEnsemble .ve-tuiles .bi-acq { display: none; }
+#vueEnsemble .ve-tuiles .bi-actions { margin: 0; }
+#vueEnsemble .ve-tuiles .bi-bouton { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+/* dans une tuile étroite (écran de 1366 px), l'anneau reste, en plus petit */
+@container (max-width: 250px) {
+  #vueEnsemble .ve-tuiles .bi-anneau, #vueEnsemble .ve-tuiles .bi-anneau svg { width: 46px; height: 46px; }
+  #vueEnsemble .ve-tuiles .ba-n { font-size: 15px; }
+}
+
+/* ===================================================== (lot 130) « Tableau de bord » ===
+   « Tu peux me proposer un restylage de la vue d'ensemble, en gardant les 5 ronds en haut ? » — six styles sur maquettes
+   (Téléchargements\phare-vue-ensemble-maquettes) ; il a pris « 5 — Tableau de bord », « en reprenant les logos en haut
+   du Wi-Fi, serveurs, switchs… » et « dans le rond, 290 en gros / 300 total, et pour tous ». Les cinq ronds en grand,
+   réunis dans UN panneau (un liseré multicolore en haut, un filet entre eux) : en haut le pictogramme et le titre, puis
+   l'anneau (en ordre / total), l'état en pastille, deux lignes de détail. Chaque alerte de « À traiter » dans sa carte,
+   un liseré de son état à gauche ; la santé de l'infrastructure en pastilles. Bureau seulement : sur un téléphone, les
+   petites tuiles d'avant. La télé, qui emprunte ces cartes hors de #vueEnsemble, n'en voit rien. */
+@media (min-width: 901px) {
+  #vueEnsemble .ve-tuiles {
+    position: relative; overflow: hidden; gap: 0; padding: 22px 8px 16px;
+    border: 1px solid var(--bord); border-radius: 22px; background: var(--fond-carte); box-shadow: var(--ombre);
+  }
+  /* (lot 133, « peut-être un petit liseret violet autour du tableau de bord ») l'indigo de la fiche et du menu */
+  #vueEnsemble .ve-tuiles { border: 1.5px solid var(--etiq-info-bord); }
+  /* (lot 132, « le trait multicolore en haut, je ne suis pas fan ») plus de liseré dégradé au-dessus du panneau */
+  /* (lot 136, « que la sélection se fasse jusqu'en haut et en bas du trait violet ») la marge est DANS chaque colonne, plus
+     dans le panneau : le survol d'un rond va d'un bord à l'autre ; les coins arrondis du panneau rognent ceux du bout */
+  #vueEnsemble .ve-tuiles { padding: 0; }
+  #vueEnsemble .ve-tuiles .bilan[data-etat] {
+    padding: 22px 16px 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+    grid-template-columns: minmax(0, 1fr); grid-template-areas: "lib" "anneau" "haut" "resume"; justify-items: center; text-align: center;
+  }
+  /* (lot 137, « j'aimais bien les petits traits de séparation qui n'allaient pas jusqu'en haut ») le filet entre deux ronds
+     garde ses retraits d'avant (22 px en haut, 16 en bas) ; le survol, lui, va d'un bord à l'autre (lot 136) */
+  #vueEnsemble .ve-tuiles .bilan[data-etat] + .bilan::before { content: ''; position: absolute; left: 0; top: 22px; bottom: 16px; width: 1px; background: var(--bord); pointer-events: none; }
+  #vueEnsemble .ve-tuiles .bilan:hover { background: var(--fond-doux); }
+  #vueEnsemble .ve-tuiles .bilan[data-etat="ok"] { --e: var(--etat-ok); }
+  #vueEnsemble .ve-tuiles .bilan[data-etat="alerte"] { --e: var(--etat-alerte); }
+  #vueEnsemble .ve-tuiles .bilan[data-etat="critique"] { --e: var(--etat-critique); }
+  #vueEnsemble .ve-tuiles .bilan[data-etat="inconnu"] { --e: var(--etat-inconnu); }
+  /* en haut : le pictogramme (sur sa pastille de la couleur de l'état) et le titre */
+  #vueEnsemble .ve-tuiles .bi-lib { justify-content: center; margin-bottom: 12px; }
+  /* l'anneau en grand ; au centre, ce qui est en ordre, puis « / total » */
+  #vueEnsemble .ve-tuiles .bi-anneau, #vueEnsemble .ve-tuiles .bi-anneau svg { width: 112px; height: 112px; }
+  #vueEnsemble .ve-tuiles .bi-anneau { margin-bottom: 10px; align-self: auto; }
+  #vueEnsemble .ve-tuiles .ba-n { display: none; }
+  #vueEnsemble .ve-tuiles .ba-bon { display: block; font-family: var(--police-titre); font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  #vueEnsemble .ve-tuiles .ba-sur { display: block; margin-top: 3px; font-size: 12.5px; font-weight: 600; color: var(--texte-faible); font-variant-numeric: tabular-nums; }
+  /* l'état en pastille, le détail sur deux lignes */
+  #vueEnsemble .ve-tuiles .bi-haut { justify-content: center; align-self: auto; margin: 0 0 5px; }
+  #vueEnsemble .ve-tuiles .bi-glyphe { display: none; }
+  /* (encre et aplat des étiquettes du lot 121 : ≥ 5:1 dans les deux thèmes ; la couleur d'état brute n'y donnait que 4,1 à 4,4) */
+  #vueEnsemble .ve-tuiles .bi-etat { display: inline-block; padding: 2px 11px; border-radius: 999px; color: var(--etiq-neutre); background: var(--etiq-neutre-fond); }
+  #vueEnsemble .ve-tuiles .bilan[data-etat="ok"] .bi-etat { color: var(--etiq-ok); background: var(--etiq-ok-fond); }
+  #vueEnsemble .ve-tuiles .bilan[data-etat="alerte"] .bi-etat { color: var(--etiq-alerte); background: var(--etiq-alerte-fond); }
+  #vueEnsemble .ve-tuiles .bilan[data-etat="critique"] .bi-etat { color: var(--etiq-critique); background: var(--etiq-critique-fond); }
+  #vueEnsemble .ve-tuiles .bi-resume { align-self: auto; max-width: 32ch; -webkit-line-clamp: 2; }
+  /* une colonne étroite (écran de 1366 px) : l'anneau un peu plus petit */
+  @container (max-width: 205px) {
+    #vueEnsemble .ve-tuiles .bi-anneau, #vueEnsemble .ve-tuiles .bi-anneau svg { width: 92px; height: 92px; }
+    #vueEnsemble .ve-tuiles .ba-bon { font-size: 24px; }
+    #vueEnsemble .ve-tuiles .ba-sur { font-size: 11.5px; }
+  }
+
+  /* les cartes de la page, plus arrondies */
+  #vueEnsemble .carte { border-radius: 20px; }
+  /* « À traiter » : chaque alerte dans sa carte, un liseré de son état à gauche */
+  #vueEnsemble .alertes-une .alerte-ligne.al-nx { margin: 0 0 8px; padding: 12px 14px; border-radius: 14px; background: var(--fond-doux); box-shadow: inset 4px 0 0 var(--etat-alerte); }
+  #vueEnsemble .alertes-une .alerte-ligne.al-nx[data-etat="critique"] { box-shadow: inset 4px 0 0 var(--etat-critique); }
+  #vueEnsemble .alertes-une .alerte-ligne + .alerte-ligne { border-top: 0; }
+  #vueEnsemble .alertes-une .a-acq-btn { border-radius: 999px; }
+  /* la santé de l'infrastructure en pastilles : la pastille de l'état en grand, le nom et le bilan dessous ; une pastille
+     ouverte prend toute la largeur pour son détail */
+  #vueEnsemble #sante { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  #vueEnsemble #sante .cat-groupe { margin: 0; min-width: 0; border: 1px solid var(--bord); border-radius: 14px; background: var(--fond-doux); }
+  #vueEnsemble #sante .cat-groupe[data-etat="alerte"] { border-color: color-mix(in srgb, var(--etat-alerte) 50%, var(--bord)); }
+  #vueEnsemble #sante .cat-groupe[data-etat="critique"] { border-color: color-mix(in srgb, var(--etat-critique) 55%, var(--bord)); }
+  #vueEnsemble #sante .cat-groupe:has(> .cat-tete[aria-expanded="true"]) { grid-column: 1 / -1; }
+  /* (lot 131, « ça c'est moche ») une catégorie EN DÉFAUT montre ses contrôles tout de suite (des .ligne, sous une tête qui
+     n'est pas un bouton) : dans une pastille de 150 px, « Conteneur intranet-api » et sa raison s'empilaient mot par mot.
+     Elle prend toute la largeur, sa tête en ligne — pastille à gauche, nom et bilan à côté —, comme la liste d'avant */
+  /* (lot 154) elle se replie aussi : ses lignes cachées, elle redevient une pastille comme les saines — d'où le
+     « :not([hidden]) » ; sa tête, devenue un bouton, garde une colonne pour le chevron */
+  #vueEnsemble #sante .cat-groupe:has(> .ligne:not([hidden])) { grid-column: 1 / -1; padding-bottom: 6px; }
+  #vueEnsemble #sante .cat-groupe:has(> .ligne:not([hidden])) > .cat-tete { grid-template-columns: 22px minmax(0, 1fr) auto; justify-items: stretch; padding: 10px 12px 6px; text-align: left; border-radius: 13px 13px 9px 9px; }
+  #vueEnsemble #sante .cat-groupe:has(> .ligne:not([hidden])) > .cat-tete .pastille { width: 22px; height: 22px; font-size: 13px; }
+  #vueEnsemble #sante .cat-groupe:has(> .ligne:not([hidden])) > .ligne { margin-right: 12px; }
+  #vueEnsemble .sante .sante-tout { border-radius: 999px; }
+  /* tout déplié, la santé passait 3 000 px et poussait « Le parc » loin dessous : un ascenseur à la hauteur de l'écran
+     (le journal voisin se règle sur elle) */
+  #vueEnsemble .ve-sante > .sante #sante { max-height: max(520px, calc(100vh - 150px)); overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 2px 2px; }
+  /* (.cat-tete est une grille « pastille | texte | chevron » : fermée, une seule colonne centrée ; ouverte, ses trois colonnes) */
+  #vueEnsemble #sante .cat-tete { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 7px; padding: 14px 8px 12px; text-align: center; }
+  #vueEnsemble #sante .cat-tete[aria-expanded="true"] { grid-template-columns: 22px minmax(0, 1fr) auto; justify-items: stretch; padding: 10px 12px; text-align: left; }
+  #vueEnsemble #sante .cat-tete .pastille { width: 30px; height: 30px; font-size: 16px; }
+  #vueEnsemble #sante .cat-tete[aria-expanded="true"] .pastille { width: 22px; height: 22px; font-size: 13px; }
+  #vueEnsemble #sante .ct-texte { min-width: 0; line-height: 1.3; }
+  #vueEnsemble #sante .ct-chevron { display: none; }
+  #vueEnsemble #sante .cat-tete[aria-expanded="true"] .ct-chevron { display: inline; margin-left: auto; }
+}
+
+/* ------------------------------ la carte des sites et « À traiter » ------- */
+#vueEnsemble .ve-pilote { display: grid; grid-template-columns: minmax(360px, 40%) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+#vueEnsemble .ve-pilote > .carte { margin: 0; min-width: 0; }
+/* (13/11) la carte prend TOUTE la largeur de son cadre (« il y a pas mal de vide autour ») ; sa
+   hauteur se règle sur celle de l'écran, pour tenir sans défiler. Le fond se cadre sur le Finistère
+   et les sites aux proportions du cadre (accueil.js, cadrer) : plus de bandes vides sur les côtés. */
+#vueEnsemble .ve-pilote .acc-carte { width: 100%; aspect-ratio: auto; height: clamp(300px, calc(100vh - 475px), 720px); }
+#vueEnsemble .ve-pilote .alertes-une { display: flex; flex-direction: column; }
+#vueEnsemble .ve-pilote #alertesUneListe { flex: 1 1 0; min-height: 200px; overflow: auto; }
+.au-suite { display: grid; gap: 2px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--bord); }
+.au-suite:empty { display: none; }
+.au-fond > summary { padding: 6px 2px; font-size: 13px; color: var(--texte-doux); cursor: pointer; }
+.au-fond > summary strong, .au-pris strong { color: var(--texte); }
+.au-fond > summary:hover { color: var(--texte); }
+.au-fond[open] { max-height: 320px; overflow: auto; }
+.au-pris { padding: 6px 2px; border: 0; background: none; font: inherit; font-size: 13px; color: var(--texte-doux); text-align: left; cursor: pointer; }
+.au-pris:hover { color: var(--texte); text-decoration: underline; }
+.au-pris:focus-visible, .au-fond > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+/* (la télé garde sa liste seule) */
+.tele .au-suite { display: none; }
+
+/* ------------------------------------------- suivi rapproché, en bandeau -- */
+#vueEnsemble .suivi { padding: 10px 14px; }
+#vueEnsemble .suivi-tete { flex-wrap: nowrap; align-items: center; gap: 8px 14px; margin: 0; }
+#vueEnsemble .suivi-tete h2 { flex: none; white-space: nowrap; }
+.ep-bande { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ep-puce {
+  display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-height: 32px; padding: 3px 12px 3px 8px;
+  border: 1px solid var(--bord); border-radius: 999px; background: var(--fond-doux); color: var(--texte);
+  font: inherit; font-size: 13px; cursor: pointer;
+}
+.ep-puce:hover { border-color: var(--bord-fort); }
+.ep-puce:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ep-puce strong { font-weight: 600; white-space: nowrap; }
+.ep-p-r { min-width: 0; font-size: 12.5px; color: var(--texte-doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-puce[data-etat="alerte"] { border-color: color-mix(in srgb, var(--etat-alerte) 55%, var(--bord)); }
+.ep-puce[data-etat="critique"] { border-color: color-mix(in srgb, var(--etat-critique) 60%, var(--bord)); }
+.ep-puce[data-etat="silence"] { opacity: .75; }
+.ep-puce .pastille {
+  width: 16px; height: 16px; flex: 0 0 16px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 10px; font-weight: 800; color: #fff; background: var(--etat-inconnu);
+}
+/* (12/11, sa question : « pourquoi les petites coches des équipements surveillés
+   de près ne sont pas en couleurs ? ») — les cartes du suivi n'avaient que le
+   gris de « l'état inconnu » : la pastille prend la couleur et la forme de son
+   état, comme partout ailleurs (rond vert, carré orange, triangle rouge). */
+.ep-carte .ep-tete .pastille[data-etat="ok"] { background: var(--etat-ok); }
+.ep-carte .ep-tete .pastille[data-etat="alerte"] { background: var(--etat-alerte); border-radius: 3px; }
+.ep-carte .ep-tete .pastille[data-etat="critique"] { background: var(--etat-critique); clip-path: var(--forme-critique); border-radius: 0; }
+.ep-carte .ep-tete .pastille[data-etat="eteint"] { background: transparent; border: 2px solid var(--texte-faible); }
+.ep-puce .pastille[data-etat="ok"] { background: var(--etat-ok); }
+.ep-puce .pastille[data-etat="alerte"] { background: var(--etat-alerte); border-radius: 3px; }
+.ep-puce .pastille[data-etat="critique"] { background: var(--etat-critique); clip-path: var(--forme-critique); border-radius: 0; }
+.ep-puce .pastille[data-etat="eteint"] { background: transparent; border: 2px solid var(--texte-faible); }
+.ep-puce-plus { justify-content: center; min-width: 32px; padding: 3px 8px; border-style: dashed; background: transparent; color: var(--accent); font-size: 17px; font-weight: 500; }
+.ep-detailler {
+  flex: none; min-height: 30px; padding: 0 11px; border: 1px solid var(--bord); border-radius: 8px; background: var(--fond-carte);
+  color: var(--texte-doux); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.ep-detailler:hover { border-color: var(--bord-fort); color: var(--texte); }
+.ep-detailler:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#vueEnsemble .suivi .ep-grille { margin-top: 12px; }
+#vueEnsemble .suivi .ep-grille[hidden] { display: none; }
+
+/* ------------------------------------------- échéances et tendance -------- */
+#vueEnsemble .ve-avenir > .ve-echeances { flex: 3 1 520px; }
+#vueEnsemble .ve-avenir > .ve-tendance { flex: 2 1 380px; }
+.ech-retard { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 12px; font-size: 13px; color: var(--texte-doux); }
+.ech-r-b {
+  padding: 3px 10px; border: 1px solid color-mix(in srgb, var(--etat-critique) 45%, var(--bord)); border-radius: 999px;
+  background: var(--puce-critique-fond); color: var(--puce-critique-encre); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.ech-r-b:hover { filter: brightness(1.08); }
+.ech-r-b:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* la frise : douze mois, un repère numéroté par échéance */
+.ech-frise { position: relative; margin: 4px 0 14px; padding: 0 12px 20px 12px; }
+.ech-auj { position: absolute; left: 0; bottom: 0; font-size: 11px; color: var(--texte-faible); }
+.ech-piste { position: relative; height: 26px; border-bottom: 2px solid var(--bord-fort); }
+.ech-piste::before { content: ''; position: absolute; left: 0; bottom: -6px; width: 2px; height: 10px; background: var(--texte-faible); }
+.ech-mois { position: absolute; bottom: -20px; padding-left: 4px; border-left: 1px solid var(--bord); font-size: 11px; line-height: 14px; color: var(--texte-faible); white-space: nowrap; }
+.ech-repere, .ech-n {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.ech-repere { position: absolute; bottom: 3px; transform: translateX(-50%); box-shadow: 0 0 0 2px var(--fond-carte); }
+.ech-repere[data-niveau="alerte"], li[data-niveau="alerte"] > .ech-ligne .ech-n { background: var(--etat-alerte); }
+.ech-repere[data-niveau="critique"], li[data-niveau="critique"] > .ech-ligne .ech-n { background: var(--etat-critique); }
+.ech-liste { list-style: none; margin: 0; padding: 0; }
+.ech-liste > li + li { border-top: 1px solid var(--bord); }
+.ech-ligne {
+  display: grid; grid-template-columns: 20px 92px 84px minmax(0, 1fr); align-items: baseline; gap: 2px 10px; width: 100%;
+  padding: 8px 2px; border: 0; background: none; color: var(--texte); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.ech-ligne:hover .ech-quoi { text-decoration: underline; }
+.ech-ligne:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 6px; }
+.ech-n { align-self: center; }
+.ech-quand { font-weight: 700; white-space: nowrap; }
+.ech-date { font-size: 12.5px; color: var(--texte-doux); white-space: nowrap; }
+.ech-quoi { min-width: 0; font-weight: 600; }
+.ech-detail { grid-column: 4; font-size: 12.5px; color: var(--texte-doux); }
+.ech-loin { margin: 10px 0 0; font-size: 12.5px; color: var(--texte-faible); }
+
+/* la tendance : une barre par jour (une seule série, une seule teinte), puis
+   les deux disponibilités sous leur vrai nom */
+.tb-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.tb-lib { flex: 1 1 100%; font-size: 12.5px; color: var(--texte-doux); }
+.tb-val { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.tb-sous, .tb-delta { font-size: 12.5px; color: var(--texte-doux); }
+.tb-delta { flex: 1 1 100%; }
+.tb-delta[data-sens="baisse"] { color: var(--etat-ok); }
+.tb-delta[data-sens="hausse"] { color: var(--etat-alerte); }
+.tb-barres { display: flex; align-items: flex-end; gap: 2px; height: 96px; margin-top: 12px; border-bottom: 1px solid var(--bord-fort); }
+.tb-barre { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; }
+.tb-barre > i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--accent); opacity: .78; }
+.tb-barre[data-auj] > i { opacity: 1; }
+.tb-barre:hover > i { opacity: 1; }
+.tb-barre:hover::before { content: ''; position: absolute; inset: 0; background: color-mix(in srgb, var(--texte) 7%, transparent); border-radius: 4px 4px 0 0; }
+.tb-barre:hover::after {
+  content: attr(data-bulle); position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 3; padding: 5px 9px;
+  border: 1px solid var(--bord-fort); border-radius: 8px; background: var(--fond-carte); color: var(--texte);
+  font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, .28); pointer-events: none;
+}
+.tb-barre[data-cote="droite"]:hover::after { left: auto; right: 0; }
+.tb-axe { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--texte-faible); }
+.tb-dispos { display: grid; gap: 0; margin-top: 14px; border-top: 1px solid var(--bord); }
+.tb-dispo {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; align-items: baseline; width: 100%; padding: 9px 2px;
+  border: 0; border-bottom: 1px solid var(--bord); background: none; color: var(--texte); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.tb-dispo:last-child { border-bottom: 0; }
+.tb-dispo:hover .tb-d-nom { text-decoration: underline; }
+.tb-dispo:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 6px; }
+.tb-d-nom { font-weight: 600; }
+.tb-d-val { font-family: var(--police-mono); font-size: 15px; font-weight: 600; white-space: nowrap; }
+.tb-d-val[data-niveau="ok"] { color: var(--etat-ok); }
+.tb-d-val[data-niveau="alerte"] { color: var(--etat-alerte); }
+.tb-d-val[data-niveau="critique"] { color: var(--etat-critique); }
+.tb-d-sous { grid-column: 1 / -1; font-size: 12.5px; color: var(--texte-doux); }
+
+/* ------------------------------------------- santé et journal ------------- */
+#vueEnsemble .ve-sante > .sante { flex: 3 1 480px; }
+#vueEnsemble .ve-sante > .journal { flex: 2 1 340px; display: flex; flex-direction: column; }
+#vueEnsemble .ve-sante > .journal .journal-liste { flex: 1 1 0; min-height: 260px; max-height: none; overflow: auto; }
+
+/* ------------------------------------------- le parc, en onglets ---------- */
+#veParc[hidden] { display: none; }
+.ve-parc-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 14px; }
+.ve-parc-tete h2 { margin: 0; }
+.ve-onglets { display: flex; gap: 4px; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; padding: 2px; }
+.ve-onglet {
+  display: inline-flex; align-items: center; gap: 7px; flex: none; min-height: 34px; padding: 0 12px;
+  border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--texte-doux);
+  font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.ve-onglet[hidden] { display: none; }
+.ve-onglet:hover { background: var(--fond-doux); color: var(--texte); }
+.ve-onglet[aria-selected="true"] { background: var(--actif-fond); color: var(--actif-texte); font-weight: 600; }
+.ve-onglet:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ve-o-n { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--fond-doux); color: var(--texte-doux); font-size: 11.5px; font-weight: 700; line-height: 18px; text-align: center; }
+.ve-o-n[hidden] { display: none; }
+.ve-o-n[data-niveau="alerte"] { background: var(--puce-alerte-fond); color: var(--puce-alerte-encre); }
+.ve-panneau { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 12px 28px; align-items: start; }
+.ve-panneau[hidden] { display: none; }
+/* les cartes d'avant, à plat dans leur panneau : ni cadre ni fond en double */
+.ve-panneau > .carte { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; min-width: 0; }
+.ve-panneau > .carte[hidden] { display: none; }
+.ve-panneau > .carte > h2 { font-size: 13.5px; }
+.ve-panneau .cv-liste, .ve-panneau .pv-liste, .ve-panneau .ce-liste { max-height: 460px; overflow: auto; }
+/* (12/11) Les ordinateurs de GLPI jamais vus sur le réseau : sous les deux cartes des
+   postes, sur toute la largeur ; des puces (le nombre par âge, et un filtre), la liste dépliée */
+.ve-panneau > .carte.glpi-absents { grid-column: 1 / -1; padding-top: 14px; border-top: 1px solid var(--bord); }
+.ga-phrase { margin: 0 0 10px; font-size: 13px; color: var(--texte-doux); max-width: 120ch; }
+.ga-lecture { margin: 10px 0 0; font-size: 12px; color: var(--texte-faible); max-width: 120ch; line-height: 1.45; }
+.ga-puces { display: flex; flex-wrap: wrap; gap: 8px; }
+.ga-puce {
+  display: inline-flex; flex-direction: column; align-items: flex-start; min-width: 124px; padding: 7px 12px;
+  border: 1px solid var(--bord); border-radius: 10px; background: var(--fond-doux); color: var(--texte);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.ga-puce strong { font-size: 18px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.ga-puce span { font-size: 12px; color: var(--texte-doux); }
+.ga-puce:hover:not(:disabled) { border-color: var(--accent); }
+.ga-puce[aria-pressed="true"] { background: var(--actif-fond); border-color: var(--accent); }
+.ga-puce[aria-pressed="true"] strong, .ga-puce[aria-pressed="true"] span { color: var(--actif-texte); }
+.ga-puce:disabled { opacity: .55; cursor: default; }
+.ga-puce:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ga-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 0 8px; font-size: 12.5px; }
+.ga-actions .btn-secondaire { padding: 5px 12px; font-size: 12.5px; }
+.ga-filtre { color: var(--texte-doux); }
+.ga-cadre { max-height: 420px; overflow: auto; border: 1px solid var(--bord); border-radius: 10px; }
+.ga-cadre:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ga-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ga-table th { position: sticky; top: 0; z-index: 1; padding: 7px 10px; background: var(--fond-doux); color: var(--texte-doux); font-weight: 600; text-align: left; white-space: nowrap; }
+.ga-table td { padding: 6px 10px; border-top: 1px solid var(--bord); vertical-align: baseline; overflow-wrap: anywhere; }
+.ga-nom { font-weight: 600; white-space: nowrap; }
+.ga-inv { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ga-doublon { margin-left: 8px; padding: 0 6px; border: 1px solid var(--bord-fort); border-radius: 999px; font-size: 11px; font-weight: 400; color: var(--texte-doux); }
+
+/* ------------------------------------------- écrans étroits --------------- */
+@media (max-width: 1280px) {
+  /* « À traiter » passe devant la carte, sur toute la largeur */
+  #vueEnsemble .ve-pilote { grid-template-columns: minmax(0, 1fr); }
+  #vueEnsemble .ve-pilote .alertes-une { order: -1; }
+  #vueEnsemble .ve-pilote #alertesUneListe { flex: none; min-height: 0; max-height: 420px; }
+  #vueEnsemble .ve-pilote .acc-carte { width: 100%; height: auto; aspect-ratio: 1000 / 720; max-height: 620px; }
+}
+@media (max-width: 700px) {
+  #vueEnsemble .suivi-tete { flex-wrap: wrap; }
+  .ep-bande { flex: 1 1 100%; order: 3; }
+  .ech-ligne { grid-template-columns: 20px minmax(0, 1fr); }
+  .ech-quand, .ech-date, .ech-quoi, .ech-detail { grid-column: 2; }
+  .ech-mois:nth-child(even) { display: none; }
+  .ve-phrase { font-size: 13.5px; }
+  /* sur un téléphone, la liste se déroule en entier : pas de défilement dans le défilement */
+  #vueEnsemble .ve-pilote #alertesUneListe { max-height: none; overflow: visible; }
+}
+
+/* (lot 143, « qu'on puisse mettre ce qu'on veut à la place des bornes, ou switch ou autre ») les ronds au choix ;
+   (lot 144, « j'aurais plus vu la sélection directement sur les ronds eux-mêmes », maquette B) « Personnaliser les
+   ronds » passe la rangée en édition : menu sur le titre, ✕, poignée ⠿, tuile « + » (accueil.js, majEdition) */
+#vueEnsemble { position: relative; }
+#vueEnsemble .ac-titre { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; row-gap: 4px; }
+#vueEnsemble .ac-titre .ac-date { flex: 1 1 100%; order: 3; }
+.ve-perso-bt {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border: 1px solid var(--bord); border-radius: 999px;
+  background: var(--fond-carte); color: var(--texte-doux); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.ve-perso-bt svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ve-perso-bt:hover, .ve-perso-bt[aria-pressed="true"] { border-color: var(--etiq-info-bord); color: var(--etiq-info); background: var(--etiq-info-fond); }
+.ve-perso-bt[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--etiq-info-bord); }
+.ve-perso-bt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ve-perso-aide { font-size: 12.5px; color: var(--texte-doux); }
+.ve-perso-raz { font-size: 12.5px; }
+.ve-perso-aide[hidden], .ve-perso-raz[hidden] { display: none; }
+.mode-tele .ve-perso-bt, .mode-tele .ve-perso-aide, .mode-tele .ve-perso-raz { display: none; }
+
+/* les commandes n'existent qu'en édition, dans la rangée de la vue d'ensemble (une carte empruntée par la télé n'en montre rien) */
+.re-cmd { display: none; }
+/* (lot 145) une carte déplacée dans la page rejouait son apparition (« monte » : fondu et montée de 10 px, qui l'emporte sur
+   le glissement) : dès qu'on touche à la rangée, plus d'apparition — les cartes glissent (accueil.js, animerRonds) */
+#vueEnsemble .ve-tuiles.ronds-poses > .bilan { animation: none; }
+#vueEnsemble .ve-tuiles.en-edition .bilan[data-etat]:not([hidden]) { background: color-mix(in srgb, var(--etiq-info-fond) 45%, transparent); }
+#vueEnsemble .ve-tuiles.en-edition .bilan[data-etat]:not([hidden])::after {
+  content: ''; position: absolute; inset: 8px; border: 1.5px dashed color-mix(in srgb, var(--etiq-info-bord) 55%, transparent); border-radius: 14px; pointer-events: none;
+}
+#vueEnsemble .ve-tuiles.en-edition .bi-bouton, #vueEnsemble .ve-tuiles.en-edition .bi-lib { display: none; }
+#vueEnsemble .ve-tuiles.en-edition .re-menu {
+  display: inline-flex; grid-area: lib; justify-self: center; align-items: center; gap: 8px; margin-bottom: 10px; padding: 4px 10px 4px 5px;
+  border: 1.5px solid var(--etiq-info-bord); border-radius: 12px; background: var(--fond-carte); color: var(--texte-doux);
+  font: inherit; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; position: relative; z-index: 2;
+}
+#vueEnsemble .ve-tuiles.en-edition .re-menu::after { content: '▾'; margin-left: 2px; color: var(--etiq-info); letter-spacing: 0; }
+#vueEnsemble .ve-tuiles.en-edition .re-menu:hover, #vueEnsemble .ve-tuiles.en-edition .re-menu[aria-expanded="true"] { background: var(--etiq-info-fond); color: var(--etiq-info); }
+#vueEnsemble .ve-tuiles.en-edition .re-x, #vueEnsemble .ve-tuiles.en-edition .re-poignee {
+  display: grid; place-items: center; position: absolute; top: 14px; z-index: 3; width: 28px; height: 28px; padding: 0; font: inherit; cursor: pointer;
+}
+#vueEnsemble .ve-tuiles.en-edition .re-x {
+  right: 14px; border: 1px solid var(--bord-fort); border-radius: 50%; background: var(--fond-carte); color: var(--texte-doux); font-size: 13px; box-shadow: 0 2px 6px rgba(10, 16, 28, .12);
+}
+#vueEnsemble .ve-tuiles.en-edition .re-x:hover:not(:disabled) { border-color: var(--etat-critique); color: var(--etiq-critique); }
+#vueEnsemble .ve-tuiles.en-edition .re-x:disabled { opacity: .35; cursor: default; }
+#vueEnsemble .ve-tuiles.en-edition .re-poignee { left: 14px; border: 0; border-radius: 8px; background: transparent; color: var(--texte-faible); font-size: 18px; cursor: grab; touch-action: none; }
+#vueEnsemble .ve-tuiles.en-edition .re-poignee:hover { background: var(--etiq-info-fond); color: var(--etiq-info); }
+#vueEnsemble .ve-tuiles.en-edition .re-glisse { z-index: 5; cursor: grabbing; background: var(--fond-carte) !important; box-shadow: 0 18px 34px rgba(10, 16, 28, .25); }
+#vueEnsemble .ve-tuiles.en-edition .re-marque { display: block; position: absolute; top: 14px; bottom: 14px; z-index: 6; width: 3px; border-radius: 3px; background: var(--etiq-info-bord); pointer-events: none; }
+#vueEnsemble .ve-tuiles.en-edition .re-marque[hidden] { display: none; }
+#vueEnsemble .ve-tuiles.en-edition .re-plus {
+  display: grid; flex: 0 0 190px; place-items: center; align-content: center; gap: 8px; margin: 14px; padding: 16px;
+  border: 2px dashed var(--etiq-info-bord); border-radius: 18px; background: color-mix(in srgb, var(--etiq-info-fond) 40%, transparent);
+  color: var(--etiq-info); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+#vueEnsemble .ve-tuiles.en-edition .re-plus:hover, #vueEnsemble .ve-tuiles.en-edition .re-plus[aria-expanded="true"] { background: var(--etiq-info-fond); }
+.re-plus-rond { display: grid; place-items: center; width: 54px; height: 54px; border: 1.5px solid var(--etiq-info-bord); border-radius: 50%; background: var(--etiq-info-fond); font-size: 30px; font-weight: 400; line-height: 1; }
+.re-plus small { font-size: 12px; font-weight: 500; color: var(--texte-doux); }
+#vueEnsemble .ve-tuiles.en-edition .re-cmd:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* le menu d'un rond (ou de « + ») : une recherche, les ronds par groupe */
+.re-pop {
+  position: absolute; z-index: 40; width: 340px; max-width: calc(100% - 8px); max-height: 460px; overflow: auto; padding: 10px;
+  border: 1.5px solid var(--etiq-info-bord); border-radius: 16px; background: var(--fond-carte); box-shadow: 0 16px 40px rgba(10, 16, 28, .25); font-size: 13.5px;
+}
+.re-cherche { width: 100%; box-sizing: border-box; height: 34px; margin-bottom: 6px; padding: 0 10px; border: 1px solid var(--bord-fort); border-radius: 9px; background: var(--fond-doux); color: var(--texte); font: inherit; }
+.re-cherche:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.re-g { margin: 10px 6px 4px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-faible); }
+.re-o { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.re-o:hover, .re-o:focus-visible { background: var(--etiq-info-fond); color: var(--etiq-info); outline: none; }
+.re-o i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--etiq-info-bord); }
+.re-o small { margin-left: auto; font-size: 12px; color: var(--texte-faible); white-space: nowrap; }
+.re-o.re-actuel { font-weight: 700; }
+.re-o.re-actuel::after { content: '✓'; color: var(--etiq-info); }
+.re-rien { margin: 8px; color: var(--texte-doux); }

@@ -1,0 +1,749 @@
+# Securite.ps1 — les failles connues du parc (03/11/2026).
+#
+#   - Logiciels des postes, lus dans GLPI (Glpi.ps1), comparés à une table de
+#     versions sûres : Office hors support, WinRAR et 7-Zip à failles exploitées,
+#     TeamViewer, VLC, Java, navigateurs en retard sur le reste du parc.
+#   - Veille du CERT-FR (avis et alertes, chacun publié aussi en JSON) rapprochée
+#     de ce que Phare connaît du parc, et catalogue KEV de la CISA (failles
+#     exploitées, et par des rançongiciels). Lecture seule de sites publics : rien
+#     du parc ne part.
+#   - Versions de l'infrastructure lues SANS COMPTE : console iLO (/xmldata),
+#     ESXi et vCenter (contenu de service de l'API vSphere), FortiGate en SNMP.
+#   - SMBv1 encore accepté (une négociation seule : Sondes.ps1).
+#
+# Les ouvriers (veille, versions) sont autonomes : ils tournent dans la piscine
+# de Phare, sans les fonctions de ce fichier.
+#Requires -Version 7.2
+
+# ---------------------------------------------------------------- logiciels ---
+# id : clé du filtre « Machines » (sec-l-<id>) ; recherche : texte cherché dans les
+# noms de logiciels de GLPI ; motif : le nom exact retenu (les mises à jour KB et
+# les modules de langue d'Office sont des « logiciels » distincts dans GLPI).
+# Un logiciel est touché si : fin (hors support), min (version antérieure),
+# retard (majeure en retard de plus de N sur la plus récente DU PARC), presence.
+$script:REGLES_LOGICIELS = @(
+    @{ id = 'office2016'; recherche = 'Office'; motif = '^Microsoft Office (Standard|Professionnel|Professional|Famille|Home|Entreprise|Enterprise)\b[^(]*\b2016( - [a-z]{2}-[a-z]{2})?$'
+       libelle = 'Office 2016'; gravite = 'alerte'; fin = '2025-10-14'; raison = 'hors support depuis le 14/10/2025 : plus aucun correctif de sécurité' }
+    @{ id = 'office2019'; recherche = 'Office'; motif = '^Microsoft Office (Standard|Professionnel|Professional|Famille|Home|Entreprise|Enterprise)\b[^(]*\b2019( - [a-z]{2}-[a-z]{2})?$'
+       libelle = 'Office 2019'; gravite = 'alerte'; fin = '2025-10-14'; raison = 'hors support depuis le 14/10/2025 : plus aucun correctif de sécurité' }
+    @{ id = 'office2021'; recherche = 'Office'; motif = '^Microsoft Office (LTSC )?(Standard|Professionnel|Professional|Famille|Home|Entreprise|Enterprise)\b[^(]*\b2021( - [a-z]{2}-[a-z]{2})?$'
+       libelle = 'Office 2021'; gravite = 'alerte'; fin = '2026-10-13'; raison = 'hors support depuis le 13/10/2026 : plus aucun correctif de sécurité' }
+    @{ id = 'winrar'; recherche = 'WinRAR'; motif = '^WinRAR\b'; libelle = 'WinRAR'; gravite = 'critique'; min = '7.13'; exploitee = $true
+       cves = 'CVE-2023-38831, CVE-2025-8088'; raison = 'failles exploitées par des attaquants, corrigées en 7.13' }
+    @{ id = '7zip'; recherche = '7-Zip'; motif = '^7-Zip\b'; libelle = '7-Zip'; gravite = 'alerte'; min = '25.00'
+       cves = 'CVE-2025-0411, CVE-2025-11001'; raison = 'failles corrigées en 24.09 et 25.00' }
+    @{ id = 'teamviewer'; recherche = 'TeamViewer'; motif = '^TeamViewer\b'; libelle = 'TeamViewer'; gravite = 'alerte'; min = '15.58.4'
+       cves = 'CVE-2024-7479, CVE-2024-7481'; raison = 'élévation de privilèges sur le poste, corrigée en 15.58.4' }
+    @{ id = 'vlc'; recherche = 'VLC'; motif = '^VLC media player'; libelle = 'VLC'; gravite = 'alerte'; min = '3.0.21'
+       cves = 'CVE-2024-46461'; raison = 'faille corrigée en 3.0.21' }
+    @{ id = 'java8'; recherche = 'Java'; motif = '^Java 8 Update'; libelle = 'Java 8'; gravite = 'alerte'; min = '8.0.4010'
+       raison = "Java 8 d'avant 2024 : des dizaines de failles corrigées depuis" }
+    @{ id = 'firefox'; recherche = 'Firefox'; motif = '^Mozilla Firefox(?! ESR)'; libelle = 'Firefox'; gravite = 'alerte'; retard = 2
+       raison = 'en retard sur le reste du parc : la mise à jour automatique ne passe pas' }
+    @{ id = 'chrome'; recherche = 'Chrome'; motif = '^Google Chrome$'; libelle = 'Chrome'; gravite = 'alerte'; retard = 2
+       raison = 'en retard sur le reste du parc : la mise à jour automatique ne passe pas' }
+    @{ id = 'acrobat'; recherche = 'Acrobat'; motif = '^Adobe Acrobat'; libelle = 'Acrobat'; gravite = 'alerte'; retard = 0
+       raison = "une version plus récente a été publiée" }
+    @{ id = 'edge'; recherche = 'Edge'; motif = '^Microsoft Edge$'; libelle = 'Edge'; gravite = 'alerte'; retard = 2
+       raison = 'en retard sur le reste du parc : la mise à jour automatique ne passe pas' }
+    @{ id = 'anydesk'; recherche = 'AnyDesk'; motif = '^AnyDesk\b'; libelle = 'AnyDesk'; gravite = 'info'; presence = $true
+       raison = 'outil de prise en main à distance, à côté de TeamViewer : voulu ?' }
+    # versions SUIVIES sans jugement propre : la veille du CERT-FR les compare à ses avis
+    @{ id = 'firefoxesr'; motif = '^Mozilla Firefox ESR'; suivi = $true }
+    @{ id = 'thunderbird'; motif = '^Mozilla Thunderbird'; suivi = $true }
+    @{ id = 'kaspersky'; motif = '^Kaspersky Endpoint Security'; suivi = $true }
+    @{ id = 'forticlient'; motif = '^FortiClient'; suivi = $true }
+    @{ id = 'keepass'; motif = '^KeePass'; suivi = $true }
+    @{ id = 'notepadpp'; motif = '^Notepad\+\+'; suivi = $true }
+)
+
+# a < b : -1 ; a = b : 0 ; a > b : 1 — sur les nombres de la chaîne (« 6.10.0 », « 8.0.1910.12 »)
+function Compare-VersionPhare {
+    param([string]$A, [string]$B)
+    $pa = @([regex]::Matches([string]$A, '\d+') | ForEach-Object { [long]$_.Value })
+    $pb = @([regex]::Matches([string]$B, '\d+') | ForEach-Object { [long]$_.Value })
+    $n = [math]::Max($pa.Count, $pb.Count)
+    for ($i = 0; $i -lt $n; $i++) {
+        $x = if ($i -lt $pa.Count) { $pa[$i] } else { 0 }
+        $y = if ($i -lt $pb.Count) { $pb[$i] } else { 0 }
+        if ($x -lt $y) { return -1 }
+        if ($x -gt $y) { return 1 }
+    }
+    return 0
+}
+
+# Les logiciels de chaque poste (id GLPI -> @{ n = nom ; v = version }) jugés par
+# les règles. Rend parPoste (id -> touchés) et le résumé par règle.
+function Get-AnalyseLogiciels {
+    param([hashtable]$Installations)
+    Set-StrictMode -Off
+    $majeure = { param($v) $m = [regex]::Match([string]$v, '\d+'); if ($m.Success) { [int]$m.Value } else { -1 } }
+    # la plus récente de chaque logiciel jugé « en retard » : la référence est le parc lui-même
+    $maxi = @{}
+    foreach ($ins in $Installations.Values) {
+        foreach ($l in @($ins)) {
+            foreach ($rg in $script:REGLES_LOGICIELS) {
+                if (-not $rg.ContainsKey('retard') -or [string]$l.n -notmatch $rg.motif) { continue }
+                $mj = & $majeure $l.v
+                if (-not $maxi.ContainsKey($rg.id) -or $mj -gt $maxi[$rg.id]) { $maxi[$rg.id] = $mj }
+            }
+        }
+    }
+    $parPoste = @{}; $parRegle = @{}
+    foreach ($idC in @($Installations.Keys)) {
+        foreach ($l in @($Installations[$idC])) {
+            foreach ($rg in $script:REGLES_LOGICIELS) {
+                if ($rg.suivi -or [string]$l.n -notmatch $rg.motif) { continue }
+                $touche = $false; $raison = [string]$rg.raison
+                if ($rg.fin -or $rg.presence) { $touche = $true }
+                elseif ($rg.min) { $touche = (Compare-VersionPhare $l.v $rg.min) -lt 0 }
+                elseif ($rg.ContainsKey('retard') -and $maxi.ContainsKey($rg.id)) {
+                    $mj = & $majeure $l.v
+                    $touche = $mj -ge 0 -and $mj -lt $maxi[$rg.id] - [int]$rg.retard
+                    $raison = "version $mj, alors que le parc a déjà la $($maxi[$rg.id]) : " + [string]$rg.raison
+                }
+                if (-not $touche) { continue }
+                if (-not $parPoste.ContainsKey($idC)) { $parPoste[$idC] = [System.Collections.Generic.List[object]]::new() }
+                # un poste, une ligne par règle (TeamViewer 11 Host et son « MSI Wrapper »)
+                if (@($parPoste[$idC] | Where-Object { $_.r -eq $rg.id }).Count) { continue }
+                $parPoste[$idC].Add([ordered]@{ r = $rg.id; l = $rg.libelle; v = [string]$l.v; g = $rg.gravite })
+                if (-not $parRegle.ContainsKey($rg.id)) { $parRegle[$rg.id] = @{ postes = @{}; raison = $raison } }
+                $parRegle[$rg.id].postes[$idC] = [string]$l.v
+            }
+        }
+    }
+    $rang = @{ critique = 0; alerte = 1; info = 2 }
+    $resume = @(foreach ($rg in $script:REGLES_LOGICIELS) {
+            if (-not $parRegle.ContainsKey($rg.id)) { continue }
+            $pr = $parRegle[$rg.id]
+            $vers = @($pr.postes.Values | Group-Object | Sort-Object Count -Descending | Select-Object -First 4 | ForEach-Object { [ordered]@{ v = $_.Name; n = $_.Count } })
+            [ordered]@{
+                id = $rg.id; libelle = $rg.libelle; gravite = $rg.gravite; postes = $pr.postes.Count; versions = $vers
+                raison = $(if ($rg.ContainsKey('retard')) { [string]$rg.raison + " (la plus récente : $($maxi[$rg.id]))" } else { [string]$rg.raison })
+                cves = [string]$rg.cves; exploitee = [bool]$rg.exploitee
+            }
+        }) | Sort-Object { $rang[[string]$_.gravite] }, { -$_.postes }
+    $postesT = @($parPoste.Keys | Where-Object { @($parPoste[$_] | Where-Object { $_.g -ne 'info' }).Count }).Count
+    return @{ parPoste = $parPoste; resume = @($resume); postes = $postesT }
+}
+
+# ------------------------------------------------------------ infrastructure ---
+# Ce qu'on sait sans la veille : une version sous un seuil connu, ou une gamme
+# sortie du support de l'éditeur.
+# VMware : le numéro de BUILD dit le correctif (7.0.2 ne dit pas « U3s »). Seuils
+# des failles exploitées que la CISA a mises à son catalogue KEV (03/11, après la
+# première lecture du parc : vCenter 7.0.0 de 2020, ESXi 7.0.1 et 7.0.2).
+$script:REGLES_INFRA = @(
+    @{ motif = 'iLO 4'; min = '2.53'; gravite = 'critique'; cves = 'CVE-2017-12542'; raison = 'prise de contrôle de la console sans mot de passe, corrigée en 2.53' }
+    @{ motif = 'vCenter|VirtualCenter'; branche = '^7\.0'; buildMin = 24322018; gravite = 'critique'; cves = 'CVE-2021-21972, CVE-2021-21985, CVE-2021-22005, CVE-2024-38812'
+       raison = "failles exploitées par des attaquants et des rançongiciels (prise de contrôle sans mot de passe), corrigées au plus tard en 7.0 U3t — et la version 7 n'est plus maintenue depuis le 02/10/2025" }
+    @{ motif = 'ESXi'; branche = '^7\.0'; buildMin = 24585291; gravite = 'critique'; cves = 'CVE-2025-22224, CVE-2025-22225, CVE-2025-22226'
+       raison = "failles exploitées par des attaquants (sortie d'une machine virtuelle vers l'hôte), corrigées en 7.0 U3s — et la version 7 n'est plus maintenue depuis le 02/10/2025" }
+    @{ motif = 'ESXi'; branche = '^8\.0'; buildMin = 24585383; gravite = 'critique'; cves = 'CVE-2025-22224, CVE-2025-22225, CVE-2025-22226'
+       raison = "failles exploitées par des attaquants (sortie d'une machine virtuelle vers l'hôte), corrigées en 8.0 U3d" }
+    @{ motif = 'ESXi|vCenter|VirtualCenter'; branche = '^6\.'; gravite = 'alerte'; raison = 'version 6 : plus maintenue par VMware depuis le 15/10/2022' }
+    @{ motif = 'ESXi|vCenter|VirtualCenter'; branche = '^7\.'; gravite = 'alerte'; raison = 'version 7 : plus maintenue par VMware depuis le 02/10/2025' }
+)
+function Get-StatutInfra {
+    param([string]$Produit, [string]$Version, [string]$Build = '')
+    $nb = if ($Build -match '(\d{6,})') { [long]$Matches[1] } else { 0 }
+    foreach ($r in $script:REGLES_INFRA) {
+        if ($Produit -notmatch $r.motif -or -not $Version) { continue }
+        if ($r.buildMin) {
+            if ($nb -and $Version -match $r.branche -and $nb -lt [long]$r.buildMin) { return [ordered]@{ gravite = $r.gravite; raison = $r.raison; cves = [string]$r.cves } }
+            continue
+        }
+        if ($r.min -and (Compare-VersionPhare $Version $r.min) -lt 0) { return [ordered]@{ gravite = $r.gravite; raison = $r.raison; cves = [string]$r.cves } }
+        if ($r.branche -and $Version -match $r.branche) { return [ordered]@{ gravite = $r.gravite; raison = $r.raison; cves = [string]$r.cves } }
+    }
+    return $null
+}
+
+# Versions lues sans compte. Cibles : @{ ip ; genre = ilo | vmware | fortigate }.
+# Aucune donnée d'identification ne part : les certificats (auto-signés) ne sont
+# donc pas vérifiés. Le SNMP du FortiGate demande que l'exploitant l'y ouvre.
+$script:TravailVersionsInfra = {
+    param($Cibles, $Communaute)
+    Set-StrictMode -Off
+    $res = @{}
+    $gest = [System.Net.Http.HttpClientHandler]::new()
+    $gest.ServerCertificateCustomValidationCallback = [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
+    $gest.AllowAutoRedirect = $true
+    $h = [System.Net.Http.HttpClient]::new($gest); $h.Timeout = [TimeSpan]::FromSeconds(8)
+    # SNMP v2c GET, réduit à ce qu'il faut ici (Snmp.ps1 a le même, en plus complet)
+    function _tlv([byte]$t, [byte[]]$c) { $l = $c.Length; $lb = if ($l -lt 0x80) { @([byte]$l) } else { $x = [System.Collections.Generic.List[byte]]::new(); $v = $l; while ($v -gt 0) { $x.Insert(0, [byte]($v -band 0xFF)); $v = $v -shr 8 }; @([byte](0x80 -bor $x.Count)) + $x.ToArray() }; return @($t) + $lb + $c }
+    function _oid([string]$o) {
+        $q = $o.Split('.') | ForEach-Object { [uint32]$_ }
+        $b = [System.Collections.Generic.List[byte]]::new(); $b.Add([byte](40 * $q[0] + $q[1]))
+        for ($i = 2; $i -lt $q.Count; $i++) { $v = $q[$i]; $pile = [System.Collections.Generic.List[byte]]::new(); $pile.Add([byte]($v -band 0x7F)); $v = $v -shr 7; while ($v -gt 0) { $pile.Insert(0, [byte](($v -band 0x7F) -bor 0x80)); $v = $v -shr 7 }; $b.AddRange($pile) }
+        return _tlv 0x06 $b.ToArray()
+    }
+    function _snmpTexte([string]$ip, [string]$comm, [string]$o) {
+        $u = [System.Net.Sockets.UdpClient]::new()
+        try {
+            $u.Client.ReceiveTimeout = 2500; $u.Connect($ip, 161)
+            $vb = _tlv 0x30 ((_oid $o) + (_tlv 0x05 @()))
+            $pdu = _tlv 0xA0 ((_tlv 0x02 @([byte]1)) + (_tlv 0x02 @([byte]0)) + (_tlv 0x02 @([byte]0)) + (_tlv 0x30 $vb))
+            $pkt = [byte[]](_tlv 0x30 ((_tlv 0x02 @([byte]1)) + (_tlv 0x04 ([Text.Encoding]::ASCII.GetBytes($comm))) + $pdu))
+            $null = $u.Send($pkt, $pkt.Length)
+            $ep = [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Any, 0)
+            $r = $u.Receive([ref]$ep)
+            # la dernière chaîne d'octets de la réponse est la valeur
+            for ($i = $r.Length - 2; $i -ge 0; $i--) { if ($r[$i] -eq 0x04 -and $i + 2 + $r[$i + 1] -eq $r.Length) { return [Text.Encoding]::UTF8.GetString($r, $i + 2, $r[$i + 1]) } }
+            return $null
+        } catch { return $null } finally { $u.Close() }
+    }
+    foreach ($c in @($Cibles)) {
+        try {
+            switch ([string]$c.genre) {
+                'ilo' {
+                    # /xmldata?item=all : publique sur les iLO 2 à 5 (génération, microcode, serveur)
+                    $x = $null
+                    foreach ($sch in 'https', 'http') { try { $x = [xml]($h.GetStringAsync("$($sch)://$($c.ip)/xmldata?item=all").GetAwaiter().GetResult()); if ($x.RIMP) { break } } catch { $x = $null } }
+                    if ($x -and $x.RIMP -and $x.RIMP.MP) {
+                        $res[[string]$c.ip] = [ordered]@{ produit = [string]$x.RIMP.MP.PN; version = [string]$x.RIMP.MP.FWRI; serveur = [string]$x.RIMP.HSI.SPN; serie = ([string]$x.RIMP.HSI.SBSN).Trim() }
+                    }
+                }
+                'vmware' {
+                    # le contenu de service de l'API vSphere se lit avant toute connexion :
+                    # c'est ainsi qu'un client découvre à quoi il parle (nom, version, build)
+                    $corps = '<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:vim25="urn:vim25"><soapenv:Body><vim25:RetrieveServiceContent><vim25:_this type="ServiceInstance">ServiceInstance</vim25:_this></vim25:RetrieveServiceContent></soapenv:Body></soapenv:Envelope>'
+                    foreach ($sch in 'https', 'http') {
+                        try {
+                            $rq = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, "$($sch)://$($c.ip)/sdk")
+                            $rq.Content = [System.Net.Http.StringContent]::new($corps, [Text.Encoding]::UTF8, 'text/xml')
+                            [void]$rq.Headers.TryAddWithoutValidation('SOAPAction', 'urn:vim25/6.0')
+                            $rp = $h.SendAsync($rq).GetAwaiter().GetResult()
+                            $t = $rp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                            if ($t -match '<fullName>([^<]+)</fullName>') {
+                                $fn = $Matches[1]
+                                $res[[string]$c.ip] = [ordered]@{
+                                    produit = $(if ($t -match '<name>([^<]+)</name>') { $Matches[1] } else { '' })
+                                    version = $(if ($t -match '<version>([^<]+)</version>') { $Matches[1] } else { '' })
+                                    build = $(if ($t -match '<build>([^<]+)</build>') { $Matches[1] } else { '' })
+                                    complet = $fn
+                                }
+                                break
+                            }
+                        } catch {}
+                    }
+                }
+                'fortigate' {
+                    # fgSysVersion (FORTINET-FORTIGATE-MIB) : « v7.2.8,build1639,240313 (GA.M) »
+                    # (lot 155) la communauté que CE pare-feu a retenue, sinon la commune
+                    $cmF = if ($c.comm) { [string]$c.comm } else { [string]$Communaute }
+                    $v = _snmpTexte ([string]$c.ip) $cmF '1.3.6.1.4.1.12356.101.4.1.1.0'
+                    if ($v) {
+                        $m = [regex]::Match($v, 'v?(\d+\.\d+\.\d+)')
+                        $res[[string]$c.ip] = [ordered]@{ produit = 'FortiOS'; version = $(if ($m.Success) { $m.Groups[1].Value } else { $v }); complet = $v }
+                    }
+                    else { $res[[string]$c.ip] = [ordered]@{ produit = 'FortiOS'; version = ''; erreur = 'SNMP fermé : la version ne se lit pas' } }
+                }
+            }
+        } catch {}
+    }
+    $h.Dispose()
+    return $res
+}
+
+# --------------------------------------------------------------- la veille ---
+# Ouvrier : lit les avis et alertes du CERT-FR parus depuis la dernière fois
+# (flux RSS, puis la version JSON de chacun), le catalogue KEV de la CISA une fois
+# par jour, et RAPPROCHE le tout du catalogue du parc (Get-CataloguePourVeille).
+# $P : @{ connus = refs déjà en cache ; avis = cache ; catalogue ; kev = @{ ids ;
+#        rancon ; lu } ; relireKev ; horsLigne (essais) ; jours (fenêtre) }
+$script:TravailVeille = {
+    param($P)
+    Set-StrictMode -Off
+    $res = @{ nouveaux = [System.Collections.Generic.List[object]]::new(); kev = $null; concernes = @(); erreur = $null; lus = 0 }
+    $h = $null
+    if (-not $P.horsLigne) {
+        $h = [System.Net.Http.HttpClient]::new(); $h.Timeout = [TimeSpan]::FromSeconds(30)
+        $h.DefaultRequestHeaders.UserAgent.ParseAdd('Phare-supervision/1.0')
+        $connus = @{}; foreach ($c in @($P.connus)) { $connus[[string]$c] = $true }
+        # (le flux des alertes garde aussi les anciennes, de 2015 : la date de
+        # publication trie AVANT de lire le JSON de chacune)
+        $limiteFlux = (Get-Date).AddDays(-[int]$(if ($P.jours) { $P.jours } else { 60 }))
+        try {
+            foreach ($flux in @('https://www.cert.ssi.gouv.fr/alerte/feed/', 'https://www.cert.ssi.gouv.fr/avis/feed/')) {
+                $xml = [xml]($h.GetStringAsync($flux).GetAwaiter().GetResult())
+                foreach ($it in @($xml.rss.channel.item)) {
+                    $lien = [string]$it.link
+                    if ($lien -notmatch '/(CERTFR-\d{4}-(AVI|ALE)-\d+)/?$') { continue }
+                    $ref = $Matches[1]
+                    if ($connus.ContainsKey($ref) -or $res.lus -ge 150) { continue }
+                    $dPub = $null
+                    try { $dPub = [datetimeoffset]::Parse([string]$it.pubDate, [cultureinfo]::InvariantCulture) } catch {}
+                    if ($dPub -and $dPub.LocalDateTime -lt $limiteFlux) { continue }
+                    try {
+                        $j = $h.GetStringAsync($lien.TrimEnd('/') + '/json/').GetAwaiter().GetResult() | ConvertFrom-Json -Depth 20
+                        $res.lus++
+                        $date = $null
+                        if ($dPub) { $date = $dPub.ToString('o') }
+                        if (-not $date) { try { $date = ([datetimeoffset]([string]@($j.revisions)[0].revision_date)).ToString('o') } catch { $date = (Get-Date).ToString('o') } }
+                        $res.nouveaux.Add([ordered]@{
+                                ref = $ref; type = $(if ($ref -match '-ALE-') { 'alerte' } else { 'avis' }); titre = [string]$j.title; date = $date; lien = $lien
+                                produits = @(foreach ($s in @($j.affected_systems)) { if ($s) { [ordered]@{ editeur = [string]$s.product.vendor.name; produit = [string]$s.product.name; description = [string]$s.description } } })
+                                cves = @(foreach ($c in @($j.cves)) { if ($c -is [string]) { $c } elseif ($c.name) { [string]$c.name } })
+                                risques = @(foreach ($r in @($j.risks)) { if ($r.description) { [string]$r.description } })
+                            })
+                    } catch {}
+                }
+            }
+            if ($P.relireKev) {
+                $k = $h.GetStringAsync('https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json').GetAwaiter().GetResult() | ConvertFrom-Json -Depth 6
+                $res.kev = @{ lu = (Get-Date).ToString('o'); ids = @($k.vulnerabilities | ForEach-Object { [string]$_.cveID })
+                    rancon = @($k.vulnerabilities | Where-Object { $_.knownRansomwareCampaignUse -eq 'Known' } | ForEach-Object { [string]$_.cveID }) }
+            }
+        }
+        catch { $res.erreur = $_.Exception.GetBaseException().Message }
+        finally { $h.Dispose() }
+    }
+
+    # --- rapprochement : chaque produit d'un avis contre le catalogue du parc ---
+    $vides = @('inc', 'corporation', 'corp', 'gmbh', 'llc', 'ltd', 'sa', 'sas', 'co', 'the', 'de', 'du', 'des', 'for', 'pour', 'et', 'and', 'x64', 'x86', '64', '32', 'bit', 'bits', 'fr', 'en', 'us', 'edition', 'edtion')
+    $mots = {
+        param([string]$t)
+        $t = ([string]$t).ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', ''
+        $t = $t -replace '&', ' ' -replace '[^a-z0-9.+]+', ' ' -replace '(^|\s)\.|\.(\s|$)', ' '
+        @($t.Split(' ', [StringSplitOptions]::RemoveEmptyEntries) | Where-Object { $_ -notin $vides })
+    }
+    $alias = @{ 'hpe' = @('hewlett packard enterprise', 'hpe', 'hewlett packard', 'aruba'); 'hp' = @('hp', 'hewlett packard')
+        'rarlab' = @('win rar', 'win.rar', 'rarlab'); '7 zip' = @('igor pavlov', '7 zip'); 'vmware' = @('vmware', 'broadcom'); 'broadcom' = @('vmware', 'broadcom')
+        'alcatel lucent enterprise' = @('alcatel'); 'glpi project' = @('glpi', 'teclib'); 'teclib' = @('glpi', 'teclib') }
+    # le catalogue, normalisé UNE fois et rangé par éditeur (un millier de logiciels
+    # contre quelques milliers de produits d'avis : tout recalculer coûterait des minutes)
+    $parEditeur = @{}
+    foreach ($e in @($P.catalogue)) {
+        $ed = (& $mots ([string]$e.editeur)) -join ' '
+        if (-not $ed) { continue }
+        if (-not $parEditeur.ContainsKey($ed)) { $parEditeur[$ed] = [System.Collections.Generic.List[object]]::new() }
+        $jeu = [System.Collections.Generic.HashSet[string]]::new([string[]]@(& $mots ([string]$e.produit)))
+        $parEditeur[$ed].Add(@{ e = $e; mots = $jeu })
+    }
+    $editeurs = @($parEditeur.Keys)
+    $cacheEd = @{}
+    $entreesDe = {
+        param([string]$editeur)
+        $na = (& $mots $editeur) -join ' '
+        if (-not $na) { return @() }
+        if ($cacheEd.ContainsKey($na)) { return $cacheEd[$na] }
+        $l = [System.Collections.Generic.List[object]]::new()
+        foreach ($nc in $editeurs) {
+            $ok = $nc.Contains($na) -or $na.Contains($nc)
+            if (-not $ok) { foreach ($al in @($alias[$na])) { if ($al -and $nc.Contains($al)) { $ok = $true; break } } }
+            if ($ok) { $l.AddRange($parEditeur[$nc]) }
+        }
+        $cacheEd[$na] = $l
+        return $l
+    }
+    # « Firefox versions antérieures à 145 », « FortiOS versions 7.4.x antérieures à 7.4.8 »
+    $comparer = {
+        param($nv, $nf)
+        for ($i = 0; $i -lt [math]::Max($nv.Count, $nf.Count); $i++) { $x = if ($i -lt $nv.Count) { $nv[$i] } else { 0 }; $y = if ($i -lt $nf.Count) { $nf[$i] } else { 0 }; if ($x -ne $y) { return $(if ($x -lt $y) { -1 } else { 1 }) } }
+        return 0
+    }
+    # (lot 148) LES CLAUSES d'un avis : { branche = nombres de la gamme ou $null ; fix = nombres ; fixTxt }. Une gamme se lit
+    # « 7.4.x antérieures à 7.4.8 », mais aussi « PowerShell 7.6 versions antérieures à 7.6.10 » — sans « .x », à condition
+    # que la correction commence par elle (« Configuration Manager 2603 versions antérieures à 5.0.9146 » : 2603 est un nom,
+    # pas une gamme). Faute de quoi « PowerShell 7.7 versions antérieures à 7.7.0 » touchait toute 7.6, même corrigée
+    # (CERTFR-2026-AVI-1515 : la 7.6.10 serait restée « à risque »). Toutes les clauses d'une description (« … ; … »).
+    $clausesDe = {
+        param([string[]]$descriptions)
+        $l = [System.Collections.Generic.List[object]]::new()
+        foreach ($d in $descriptions) {
+            foreach ($m in [regex]::Matches([string]$d, '(?:(\d+(?:\.\d+)*)(\.x)?\s+(?:versions?\s+)?)?ant[ée]rieures?\s+(?:à|a)\s+(?:la\s+version\s+)?v?(\d+(?:\.\d+)*)')) {
+                $fixTxt = $m.Groups[3].Value
+                $nf = @([regex]::Matches($fixTxt, '\d+') | ForEach-Object { [long]$_.Value })
+                $nb = $null
+                if ($m.Groups[1].Value) {
+                    $b = @([regex]::Matches($m.Groups[1].Value, '\d+') | ForEach-Object { [long]$_.Value })
+                    if ($m.Groups[2].Value) { $nb = $b }
+                    else {
+                        $pre = $b.Count -lt $nf.Count
+                        for ($i = 0; $pre -and $i -lt $b.Count; $i++) { if ($b[$i] -ne $nf[$i]) { $pre = $false } }
+                        if ($pre) { $nb = $b }
+                    }
+                }
+                $l.Add(@{ branche = $nb; fix = $nf; fixTxt = $fixTxt })
+            }
+        }
+        return , $l
+    }
+    $dansGamme = {
+        param($nv, $nb)
+        $dans = $nv.Count -ge $nb.Count
+        for ($i = 0; $dans -and $i -lt $nb.Count; $i++) { if ($nv[$i] -ne $nb[$i]) { $dans = $false } }
+        return $dans
+    }
+    $touchee = {
+        param([string]$version, [string[]]$descriptions)
+        $generale = $false; $branches = [System.Collections.Generic.List[object]]::new()
+        $nv = @([regex]::Matches($version, '\d+') | ForEach-Object { [long]$_.Value })
+        $cl = & $clausesDe $descriptions
+        foreach ($c in $cl) {
+            if ($null -ne $c.branche) {
+                $branches.Add($c.branche)
+                if (-not (& $dansGamme $nv $c.branche)) { continue }
+            }
+            else { $generale = $true }
+            if ((& $comparer $nv $c.fix) -lt 0) { return 'oui' }
+        }
+        # plus ancienne que toutes les gammes que l'avis cite (PHP 5.2 quand l'avis
+        # parle des 8.x) : une gamme qui n'est plus maintenue, donc concernée —
+        # SAUF si l'avis donne aussi une clause sans gamme, qui a déjà tranché
+        # (lot 147, « j'ai encore une version à risque » : « Node.js versions
+        # antérieures à 22.23.5 ; Node.js versions 26.x antérieures à 26.13.1 » —
+        # la 22.23.5, corrigée selon la première, passait « plus ancienne que la
+        # gamme 26 », donc touchée)
+        if ($branches.Count -and -not $generale) {
+            $plusAncienne = $true
+            foreach ($nb in $branches) { if ((& $comparer $nv $nb) -ge 0) { $plusAncienne = $false; break } }
+            if ($plusAncienne) { return 'oui' }
+        }
+        return $(if ($cl.Count) { 'non' } else { '?' })
+    }
+    # (lot 148) LA VERSION QUI CORRIGE, d'après les clauses de l'avis qui touchent cette version (« PowerShell 7.6 versions
+    # antérieures à 7.6.10 » → 7.6.10) : la plus proche au-dessus d'elle, dans sa gamme ou sans gamme. '' : aucune (une gamme
+    # que l'avis ne cite plus — en changer). Sa question : « savoir comment faire pour corriger la faille ».
+    $corrigee = {
+        param([string]$version, [string[]]$descriptions)
+        $nv = @([regex]::Matches($version, '\d+') | ForEach-Object { [long]$_.Value })
+        $mieux = $null; $mieuxTxt = ''
+        foreach ($c in (& $clausesDe $descriptions)) {
+            if ($null -ne $c.branche -and -not (& $dansGamme $nv $c.branche)) { continue }
+            if ((& $comparer $nv $c.fix) -ge 0) { continue }
+            if ($null -eq $mieux -or (& $comparer $c.fix $mieux) -lt 0) { $mieux = $c.fix; $mieuxTxt = $c.fixTxt }
+        }
+        return $mieuxTxt
+    }
+    $kevIds = @{}; $kevRancon = @{}
+    $kevSrc = if ($res.kev) { $res.kev } else { $P.kev }
+    foreach ($i in @($kevSrc.ids)) { if ($i) { $kevIds[[string]$i] = $true } }
+    foreach ($i in @($kevSrc.rancon)) { if ($i) { $kevRancon[[string]$i] = $true } }
+    # (lot 151) UN AVIS RESTE TANT QU'UN ÉQUIPEMENT EST TOUCHÉ. Avant, seuls les avis des 60 derniers jours étaient
+    # comparés au parc : une faille non corrigée disparaissait d'elle-même deux mois après l'avis (ALE-014, exploitée,
+    # visait nextcloud et bookstack : elle se serait éteinte le 20/12 sans que rien ne soit corrigé). Désormais tous les
+    # avis gardés (un an, Phare.ps1) sont comparés ; passé 60 jours, un avis ne garde que ses équipements TOUCHÉS (les
+    # « à vérifier » d'un vieil avis ne sont que du bruit) et s'efface quand il n'en a plus.
+    $limite = (Get-Date).AddDays(-[int]$(if ($P.jours) { $P.jours } else { 60 }))
+    $chrono = [Diagnostics.Stopwatch]::StartNew()
+    $tous = @(@($P.avis) + @($res.nouveaux))
+    $nCompares = $tous.Count   # ($tous est réemployé plus bas comme booléen : compté ici)
+    $concernes = [System.Collections.Generic.List[object]]::new()
+    foreach ($av in $tous) {
+        $dt = $null; try { $dt = [datetime]([datetimeoffset]([string]$av.date)).LocalDateTime } catch {}
+        $ancien = [bool]($dt -and $dt -lt $limite)
+        # les produits de l'avis, regroupés (un produit, plusieurs gammes décrites)
+        $parProduit = [ordered]@{}
+        foreach ($pr in @($av.produits)) {
+            $nomP = [string]$pr.produit
+            # produit « N/A » (« Vulnérabilité dans les produits Kaspersky ») : son nom
+            # est en tête de la description, avant « versions »
+            if (-not $nomP -or $nomP -match '^\s*N/?A\s*$') {
+                $nomP = ([string]$pr.description -split '\s+(?:versions?|ant[ée]rieures?|pour|sans|toutes)\b|\s+\d')[0].Trim()
+            }
+            $cle = ([string]$pr.editeur) + '|' + $nomP
+            if (-not $parProduit.Contains($cle)) { $parProduit[$cle] = @{ editeur = [string]$pr.editeur; produit = $nomP; desc = [System.Collections.Generic.List[string]]::new() } }
+            $parProduit[$cle].desc.Add([string]$pr.description)
+        }
+        $lignes = [System.Collections.Generic.List[object]]::new()
+        foreach ($pp in $parProduit.Values) {
+            $mp = @(& $mots $pp.produit)
+            if (-not $mp.Count) { continue }
+            # même éditeur, et tous les mots du produit de l'avis dans le nom du logiciel
+            $vus = [System.Collections.Generic.List[object]]::new()
+            foreach ($x in (& $entreesDe $pp.editeur)) {
+                # un Firefox ESR n'est pas « Firefox » : sa gamme a ses propres correctifs
+                if ($x.mots.Contains('esr') -and $mp -notcontains 'esr') { continue }
+                $tous = $true
+                foreach ($w in $mp) { if (-not $x.mots.Contains($w)) { $tous = $false; break } }
+                # (un matériel qui partage son nom avec un logiciel : l'avis doit citer sa famille)
+                if ($tous -and $x.e.famille) {
+                    $cite = $false
+                    foreach ($dd in $pp.desc) { if ([string]$dd -match [string]$x.e.famille) { $cite = $true; break } }
+                    $tous = $cite
+                }
+                if ($tous) { $vus.Add($x.e) }
+            }
+            if (-not $vus.Count) { continue }
+            # versions connues : on compte les machines touchées ; sinon « à vérifier »
+            $nTouches = 0; $nConnus = 0; $verTouchees = @{}; $presents = 0
+            $cibles = [System.Collections.Generic.List[object]]::new()   # les équipements touchés (« g » + id GLPI, « i » + adresse)
+            foreach ($e in $vus) {
+                $presents += [int]$(if ($e.n) { $e.n } else { 0 })
+                foreach ($vv in @($e.versions)) {
+                    if (-not $vv -or -not $vv.v) { continue }
+                    $nConnus += [int]$vv.n
+                    $t = & $touchee ([string]$vv.v) @($pp.desc)
+                    if ($t -eq 'oui') {
+                        $nTouches += [int]$vv.n; $verTouchees[[string]$vv.v] = [int]$verTouchees[[string]$vv.v] + [int]$vv.n
+                        $corr = & $corrigee ([string]$vv.v) @($pp.desc)   # (lot 148)
+                        foreach ($id in @($vv.ids)) { if ($id) { $cibles.Add(@{ id = [string]$id; v = [string]$vv.v; corr = $corr }) } }
+                    }
+                    elseif ($t -eq '?') { $nConnus -= [int]$vv.n }
+                }
+            }
+            # les équipements dont Phare ne connaît pas la version : l'avis reste « à
+            # vérifier », mais il dit lesquels (« a » : à vérifier, pas touché)
+            $dejaCible = @{}; foreach ($c in $cibles) { $dejaCible[[string]$c.id] = $true }
+            foreach ($e in $vus) {
+                foreach ($id in @($e.ids)) { if ($id -and -not $dejaCible.ContainsKey([string]$id)) { $dejaCible[[string]$id] = $true; $cibles.Add(@{ id = [string]$id; v = ''; a = $true }) } }
+            }
+            $statut = if ($nTouches) { 'concerne' } elseif ($nConnus) { 'a-jour' } else { 'a-verifier' }
+            if ($statut -eq 'a-jour') { continue }
+            # (lot 151) un avis de plus de 60 jours : seulement ses équipements vraiment touchés
+            if ($ancien) {
+                if ($statut -ne 'concerne') { continue }
+                $cibles = [System.Collections.Generic.List[object]]@($cibles | Where-Object { -not $_.a })
+            }
+            $lignes.Add([ordered]@{
+                    produit = $pp.produit; editeur = $pp.editeur; statut = $statut; touches = $nTouches; presents = $presents
+                    exemple = [string]$vus[0].libelle; autres = [math]::Max(0, $vus.Count - 1)
+                    versions = @($verTouchees.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 4 | ForEach-Object { [ordered]@{ v = $_.Key; n = $_.Value } })
+                    description = (@($pp.desc) | Select-Object -First 2) -join ' ; '
+                    cibles = @($cibles)
+                })
+        }
+        if (-not $lignes.Count) { continue }
+        $exploitees = @(@($av.cves) | Where-Object { $kevIds.ContainsKey([string]$_) })
+        $concernes.Add([ordered]@{
+                ref = $av.ref; type = $av.type; titre = $av.titre; date = $av.date; lien = $av.lien
+                statut = $(if (@($lignes | Where-Object { $_.statut -eq 'concerne' }).Count) { 'concerne' } else { 'a-verifier' })
+                produits = @($lignes); cves = @($av.cves).Count; exploitees = @($exploitees)
+                rancon = [bool](@($exploitees | Where-Object { $kevRancon.ContainsKey([string]$_) }).Count)
+                risques = @($av.risques | Select-Object -First 3)
+            })
+    }
+    $res.concernes = @($concernes | Sort-Object @{ e = { if ($_.exploitees.Count) { 0 } elseif ($_.type -eq 'alerte') { 1 } elseif ($_.statut -eq 'concerne') { 2 } else { 3 } } }, @{ e = { $_.date }; Descending = $true })
+    $res.ms = [int]$chrono.ElapsedMilliseconds; $res.compares = $nCompares   # (lot 151) le coût du rapprochement, suivi en production
+    return $res
+}
+
+# Ce que Phare sait du parc, mis en « produits » comparables aux avis : éditeur,
+# produit, nombre et versions quand on les connaît.
+function Get-CataloguePourVeille {
+    param($Hotes, $LogicielsGlpi, [hashtable]$Installations, $VersionsGlpi, [string]$VersionUnifi, $Conteneurs = @())
+    Set-StrictMode -Off
+    $cat = [System.Collections.Generic.List[object]]::new()
+    # -ids : les équipements eux-mêmes (« i » + adresse) quand on ne connaît pas leur
+    # version — un avis « à vérifier » dit alors LESQUELS (06/11) ; -famille : ce que
+    # la description de l'avis doit citer pour les viser (le même nom couvre parfois
+    # un logiciel et du matériel : « Desigo CC » n'est pas l'écran PXM30.E)
+    $ajouter = {
+        param($editeur, $produit, $libelle, $n, $versions, $ids = @(), [string]$famille = '')
+        $cat.Add([ordered]@{ editeur = $editeur; produit = $produit; libelle = $libelle; n = $n; versions = @($versions); ids = @($ids); famille = $famille })
+    }
+    $idsDe = { param($liste) @($liste | ForEach-Object { 'i' + [string]$_.ip }) }
+    # 1. les logiciels de GLPI (pas les mises à jour KB ni les modules de langue) ;
+    #    chaque version garde ses postes (« g » + id GLPI, « i » + adresse pour le
+    #    matériel) : un avis du CERT-FR sait ainsi QUELS équipements il touche
+    $parNom = @{}
+    if ($Installations) {
+        foreach ($idC in @($Installations.Keys)) { foreach ($l in @($Installations[$idC])) {
+                $k = [string]$l.n; if (-not $parNom.ContainsKey($k)) { $parNom[$k] = @{} }
+                $vv = [string]$l.v; if (-not $parNom[$k].ContainsKey($vv)) { $parNom[$k][$vv] = [System.Collections.Generic.List[string]]::new() }
+                $parNom[$k][$vv].Add('g' + [string]$idC)
+            } }
+    }
+    foreach ($s in @($LogicielsGlpi)) {
+        $nom = [string]$s.nom
+        if (-not $nom -or $nom -match '\(KB\d+\)|^(Security )?Update for|^Mise à jour|Language Pack|Language Interface|Taalprogramma|Herramientas|Outils de v[ée]rification|Proofing|\bMUI\b') { continue }
+        $vers = @(); $n = $null
+        if ($parNom.ContainsKey($nom)) {
+            $vers = @($parNom[$nom].GetEnumerator() | ForEach-Object { [ordered]@{ v = $_.Key; n = $_.Value.Count; ids = @($_.Value) } })
+            $n = 0; foreach ($x in $vers) { $n += $x.n }
+        }
+        & $ajouter ([string]$s.editeur) $nom $nom $n $vers
+    }
+    # 2. les systèmes : Windows des postes (GLPI), Windows Server (SMB)
+    $recs = @($Hotes.Values)
+    $postes = @($recs | Where-Object { $_.glpi -and $_.glpi.os })
+    if ($postes.Count) {
+        foreach ($g in @($postes | Group-Object { [string]$_.glpi.os })) { & $ajouter 'Microsoft' 'Windows' ([string]$g.Name -replace '^Microsoft ', '') $g.Count @() }
+    }
+    $srv = @($recs | Where-Object { [string]$_.type -in @('Serveur Windows', 'Controleur de domaine') })
+    if ($srv.Count) { & $ajouter 'Microsoft' 'Windows Server' 'Windows Server' $srv.Count @() }
+    # 3. le matériel et les services reconnus
+    $infra = @($recs | Where-Object { $_.Contains('versionInfra') -and $_.versionInfra.produit })
+    foreach ($g in @($infra | Group-Object { [string]$_.versionInfra.produit })) {
+        $p0 = [string]$g.Name
+        $vers = @($g.Group | Where-Object { $_.versionInfra.version } | Group-Object { [string]$_.versionInfra.version } | ForEach-Object { [ordered]@{ v = $_.Name; n = $_.Count; ids = @($_.Group | ForEach-Object { 'i' + [string]$_.ip }) } })
+        $ed = if ($p0 -match 'iLO|Lights') { 'HPE' } elseif ($p0 -match 'Forti') { 'Fortinet' } else { 'VMware' }
+        $prod = if ($p0 -match 'iLO|Lights') { 'Integrated Lights-Out iLO' } elseif ($p0 -match 'ESXi') { 'ESXi' } elseif ($p0 -match 'VirtualCenter|vCenter') { 'vCenter Server' } else { $p0 }
+        & $ajouter $ed $prod $p0 $g.Count $vers
+    }
+    $certs = @($recs | Where-Object { $_.web -and $_.web.certEmetteur } | ForEach-Object { [string]$_.web.certEmetteur })
+    if (@($recs | Where-Object { [string]$_.type -eq 'Pare-feu' }).Count -or @($certs | Where-Object { $_ -match 'Fortinet' }).Count) {
+        # (pas les machines dont le certificat est signé par le FortiGate : il les inspecte, ce ne sont pas des FortiGate)
+        if (-not @($infra | Where-Object { [string]$_.versionInfra.produit -eq 'FortiOS' -and $_.versionInfra.version }).Count) { & $ajouter 'Fortinet' 'FortiOS FortiGate' 'FortiGate' 1 @() (& $idsDe @($recs | Where-Object { [string]$_.type -eq 'Pare-feu' })) }
+    }
+    $uni = @($recs | Where-Object { $_.Contains('unifi') })
+    if ($uni.Count -or $VersionUnifi) { & $ajouter 'Ubiquiti' 'UniFi Network Application' 'UniFi Network' 1 $(if ($VersionUnifi) { @([ordered]@{ v = $VersionUnifi; n = 1 }) } else { @() }) }
+    $syno = @($recs | Where-Object { $_.web -and [string]$_.web.certEmetteur -match 'Synology' })
+    if ($syno.Count) { & $ajouter 'Synology' 'DiskStation Manager DSM' 'Synology DSM' $syno.Count @() (& $idsDe $syno) }
+    $omni = @($recs | Where-Object { $_.web -and [string]$_.web.certEmetteur -match 'OmniPCX' })
+    if ($omni.Count) { & $ajouter 'Alcatel-Lucent Enterprise' 'OmniPCX Office' 'OmniPCX Office' $omni.Count @() (& $idsDe $omni) }
+    $cisco = @($recs | Where-Object { [string]$_.fabricant -match '^Cisco' })
+    if ($cisco.Count) { & $ajouter 'Cisco' 'Small Business' 'Cisco Small Business' $cisco.Count @() (& $idsDe $cisco) }
+    $sw = @($recs | Where-Object { $_.materiel -and $_.materiel.modele })
+    $aruba = @($sw | Where-Object { [string]$_.materiel.modele -match '2530|2920|2930' })
+    if ($aruba.Count) { & $ajouter 'HPE' 'Aruba ArubaOS-Switch' 'Switchs HPE Aruba 2530' $aruba.Count @() (& $idsDe $aruba) }
+    $instant = @($sw | Where-Object { [string]$_.materiel.modele -match 'Instant On' })
+    if ($instant.Count) { & $ajouter 'HPE' 'Aruba Instant On' 'Switchs Aruba Instant On' $instant.Count @() (& $idsDe $instant) }
+    $webR = @($recs | Where-Object { $_.web -and $_.web.serveur })
+    foreach ($w in @(
+            @{ m = '^Apache/(\d+\.\d+\.\d+)'; e = 'Apache'; p = 'Apache HTTP Server' }
+            @{ m = 'PHP/(\d+\.\d+\.\d+)'; e = 'PHP'; p = 'PHP' }
+            @{ m = 'OpenSSL/(\d+\.\d+\.\d+\w*)'; e = 'OpenSSL'; p = 'OpenSSL' }
+            @{ m = '^nginx/?(\d+\.\d+\.\d+)?'; e = 'nginx'; p = 'nginx' }
+            @{ m = '^Microsoft-IIS/(\d+\.\d+)'; e = 'Microsoft'; p = 'IIS' })) {
+        $vus = @($webR | Where-Object { [string]$_.web.serveur -match $w.m })
+        if (-not $vus.Count) { continue }
+        $vers = @($vus | Group-Object { if ([string]$_.web.serveur -match $w.m -and $Matches[1]) { $Matches[1] } else { '' } } | Where-Object { $_.Name } |
+                ForEach-Object { [ordered]@{ v = $_.Name; n = $_.Count; ids = @($_.Group | ForEach-Object { 'i' + [string]$_.ip }) } })
+        & $ajouter $w.e $w.p $w.p $vus.Count $vers
+    }
+    $veeam = @($recs | Where-Object { @($_.roles) -match 'Veeam' })
+    if ($veeam.Count) { & $ajouter 'Veeam' 'Backup Replication' 'Veeam Backup & Replication' $veeam.Count @() (& $idsDe $veeam) }
+    # La GTC Siemens Desigo d'Avelgenwerzh : écran PXM30.E (certificat « O=Siemens,
+    # PID:PXM30.E ») et modules TX-OPEN (sous Windows CE). Un avis ne la vise que s'il
+    # cite ces familles d'appareils (PXC, PXM, PXG, TX-OPEN…) : le 06/11, l'avis
+    # CERTFR-2026-AVI-1464 (« Desigo CC », le logiciel de supervision sur PC Windows,
+    # faille exploitée) s'affichait comme concernant le parc, sans un équipement.
+    $desigo = @($recs | Where-Object { [string]$_.type -eq 'Automate GTC' -and ("$($_.fabricant) $($_.web.certSujet)" -match 'Siemens' -or [string]$_.web.serveur -match 'WinCE') })
+    if ($desigo.Count) {
+        $modeles = @($desigo | ForEach-Object { if ([string]$_.web.certSujet -match 'PID:([\w.-]+)') { $Matches[1] } elseif ([string]$_.web.serveur -match 'WinCE') { 'TX-OPEN' } } | Where-Object { $_ } | Sort-Object -Unique)
+        & $ajouter 'Siemens' 'Desigo' ('Siemens Desigo' + $(if ($modeles.Count) { ' (' + ($modeles -join ', ') + ')' } else { '' })) $desigo.Count @() (& $idsDe $desigo) '(?i)\bPX[A-Z]?\d|\bPX\b|TX.?OPEN|\bTouch'
+    }
+    if ($VersionsGlpi) { & $ajouter 'GLPI-Project' 'GLPI' 'GLPI' 1 @([ordered]@{ v = [string]$VersionsGlpi; n = 1 }) }
+    # (lot 118) les logiciels DANS les conteneurs, quand leur version exacte est connue (Get-LogicielsConteneursVeille,
+    # Versions.ps1) : leur identité est « c<conteneur>|<logiciel> » ; les avis qui les visent remontent au conteneur
+    foreach ($cV in @($Conteneurs)) {
+        if (-not $cV -or -not $cV.v) { continue }
+        & $ajouter ([string]$cV.ed) ([string]$cV.pr) ([string]$cV.lib + ' (conteneur ' + [string]$cV.conteneur + ')') 1 @([ordered]@{ v = [string]$cV.v; n = 1; ids = @('c' + [string]$cV.cle) })
+    }
+    return @($cat)
+}
+
+# L'exposition du parc : ce qui se voit du réseau sans rien installer, et un
+# classement des sites (les plus exposés d'abord).
+# (lot 165) Les versions publiées de NSClient++ (GitHub, mickem/nscp), relues une fois par jour : ce qui dit qu'un agent est
+# DÉPASSÉ (Get-AgentNsclientAncien, Collecte.ps1). Sans compte : l'API publique suffit (60 requêtes par heure, une par jour
+# ici). Ni brouillon ni préversion. Rend @{ ok; versions = @(@{ v; le }); erreur }.
+$script:TravailVersionsNscp = {
+    Set-StrictMode -Off
+    $h = [System.Net.Http.HttpClient]::new(); $h.Timeout = [TimeSpan]::FromSeconds(20)
+    try {
+        $h.DefaultRequestHeaders.UserAgent.ParseAdd('Phare-supervision')
+        $h.DefaultRequestHeaders.Accept.ParseAdd('application/vnd.github+json')
+        $j = $h.GetStringAsync('https://api.github.com/repos/mickem/nscp/releases?per_page=100').GetAwaiter().GetResult() | ConvertFrom-Json -DateKind String
+        $vs = @(foreach ($r in @($j)) {
+                if ($r.draft -or $r.prerelease) { continue }
+                $m = [regex]::Match([string]$r.tag_name, '\d+\.\d+\.\d+(\.\d+)?'); if (-not $m.Success) { continue }
+                # (lot 166) une version DE SÉCURITÉ : ses notes citent un CVE ou une faille corrigée — c'est elle, et elle
+                # seule, qui rend les versions plus anciennes « à risque » (une simple nouvelle version n'est qu'une info)
+                $notes = [string]$r.body
+                $cves = @([regex]::Matches($notes, 'CVE-\d{4}-\d{4,}') | ForEach-Object { $_.Value } | Select-Object -Unique -First 4)
+                # seul un CVE cité fait une version « de sécurité » : les mots seuls trompent (la 0.26.0 renvoie à « la page des
+                # correctifs de sécurité » sans en avoir ; la 0.27.0 corrige le serveur web et Checkmk, que le kit n'installe pas).
+                # Une ligne « Security fixes » sans CVE est notée à part (notesSecu) : l'information le dit, sans alerte.
+                $secu = [bool]$cves.Count
+                $notesSecu = [bool]($notes -match '(?im)^\s*[-*#]+\s*(\S+\s*)?\**\s*security fix')
+                @{ v = $m.Value; le = [string]$r.published_at; secu = $secu; cves = $cves; notesSecu = $notesSecu }
+            })
+        return @{ ok = [bool]$vs.Count; versions = $vs; erreur = $(if ($vs.Count) { '' } else { 'aucune version lue' }) }
+    }
+    catch { return @{ ok = $false; versions = @(); erreur = $_.Exception.GetBaseException().Message } }
+    finally { $h.Dispose() }
+}
+
+# (lot 164) Les communautés SNMP « par défaut » encore acceptées (public, private) : une seule requête GET de sysDescr, en
+# v2c puis en v1 — JAMAIS d'écriture. Toute réponse dit la communauté acceptée (une mauvaise ne reçoit rien). Une fois par
+# jour, une machine après l'autre, en douceur. Rend @{ ip = [ordered]@{ public = bool; private = bool } } (les communautés
+# testées seulement : celles que Phare emploie lui-même ne le sont pas).
+$script:TravailSnmpDefaut = {
+    param($Ips, $Communautes, $DelaiMs = 900)
+    Set-StrictMode -Off
+    function _tlv([byte]$t, [byte[]]$c) { $l = $c.Length; $lb = if ($l -lt 0x80) { @([byte]$l) } else { $x = [System.Collections.Generic.List[byte]]::new(); $v = $l; while ($v -gt 0) { $x.Insert(0, [byte]($v -band 0xFF)); $v = $v -shr 8 }; @([byte](0x80 -bor $x.Count)) + $x.ToArray() }; return @($t) + $lb + $c }
+    # sysDescr.0 = 1.3.6.1.2.1.1.1.0, déjà encodé
+    $oid = [byte[]](0x06, 0x08, 0x2B, 0x06, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00)
+    function _repond([string]$ip, [string]$comm, [int]$ver) {
+        $u = [System.Net.Sockets.UdpClient]::new()
+        try {
+            $u.Client.ReceiveTimeout = [int]$DelaiMs; $u.Connect($ip, 161)
+            $vb = _tlv 0x30 ($oid + (_tlv 0x05 @()))
+            $pdu = _tlv 0xA0 ((_tlv 0x02 @([byte](Get-Random -Minimum 1 -Maximum 120))) + (_tlv 0x02 @([byte]0)) + (_tlv 0x02 @([byte]0)) + (_tlv 0x30 $vb))
+            $pkt = [byte[]](_tlv 0x30 ((_tlv 0x02 @([byte]$ver)) + (_tlv 0x04 ([Text.Encoding]::ASCII.GetBytes($comm))) + $pdu))
+            $null = $u.Send($pkt, $pkt.Length)
+            $ep = [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Any, 0)
+            $r = $u.Receive([ref]$ep)
+            return [bool]($r -and $r.Length -gt 0)
+        } catch { return $false } finally { $u.Close() }
+    }
+    $res = @{}
+    foreach ($ip in @($Ips)) {
+        $r = [ordered]@{}
+        foreach ($c in @($Communautes)) { $r[[string]$c] = [bool]((_repond ([string]$ip) ([string]$c) 1) -or (_repond ([string]$ip) ([string]$c) 0)) }
+        $r['le'] = (Get-Date).ToString('o')
+        $res[[string]$ip] = $r
+        Start-Sleep -Milliseconds 40
+    }
+    return $res
+}
+
+function Get-ExpositionSecu {
+    param($Hotes)
+    Set-StrictMode -Off
+    $recs = @($Hotes.Values | Where-Object { -not $_.local })
+    $port = { param($r, [int]$n) @($r.services | Where-Object { $_ -and $_.port -and [int]$_.port -eq $n }).Count -gt 0 }
+    $smb1 = @($recs | Where-Object { [string]$_.smb1 -eq 'oui' })
+    # (lot 164) SNMP par défaut accepté, agents NSClient++ 0.5, et les équipements lus en SNMP v1/v2c (communauté en clair)
+    $snmpDef = { param($r) [bool](($r.snmpDefaut -and ($r.snmpDefaut.public -or $r.snmpDefaut.private)) -or ($r.imprimante -and $r.imprimante.lu -and $r.imprimante.communauteParDefaut)) }
+    $snmpDefautTous = @($recs | Where-Object { & $snmpDef $_ })
+    # (lot 165) les imprimantes en « public » seul à part : réglage d'usine, comptées, pas d'alerte chacune
+    $imprPub = { param($r) [string]$r.type -eq 'Imprimante' -and -not ($r.snmpDefaut -and $r.snmpDefaut.private) }
+    $snmpDefaut = @($snmpDefautTous | Where-Object { -not (& $imprPub $_) })
+    $snmpDefautImpr = @($snmpDefautTous | Where-Object { & $imprPub $_ })
+    $agents05 = @($recs | Where-Object { Get-AgentNsclientAncien $_ })
+    $snmpClair = @($recs | Where-Object { $_.snmpCommOk -or ($_.snmp -and $_.snmp.atteignable) -or ($_.imprimante -and $_.imprimante.lu) })
+    $telnet = @($recs | Where-Object { & $port $_ 23 })
+    $ftp = @($recs | Where-Object { & $port $_ 21 })
+    $vnc = @($recs | Where-Object { & $port $_ 5900 })
+    $sites = @{}
+    $noter = {
+        param($r, [int]$poids, [string]$quoi)
+        $s = [string]$r.site; if (-not $s) { return }
+        if (-not $sites.ContainsKey($s)) { $sites[$s] = @{ site = $s; score = 0; quoi = @{} } }
+        $sites[$s].score += $poids; $sites[$s].quoi[$quoi] = 1 + [int]$sites[$s].quoi[$quoi]
+    }
+    $aujourdhui = (Get-Date).ToString('yyyy-MM-dd')
+    foreach ($r in $recs) {
+        if ([string]$r.smb1 -eq 'oui') { & $noter $r 5 'SMBv1' }
+        if ($r.finSupport -and [string]$r.finSupport -lt $aujourdhui) { & $noter $r 3 'système hors support' }
+        if ($r.glpi -and $r.glpi.logiciels) {
+            foreach ($l in @($r.glpi.logiciels)) { if ([string]$l.g -eq 'critique') { & $noter $r 4 ([string]$l.l) } elseif ([string]$l.g -eq 'alerte') { & $noter $r 1 ([string]$l.l) } }
+        }
+        if ($r.versionInfra -and $r.versionInfra.gravite -eq 'critique') {
+            $pi = [string]$r.versionInfra.produit
+            $court = if ($pi -match 'Lights-Out|iLO') { 'console iLO' } elseif ($pi -match 'vCenter|VirtualCenter') { 'vCenter' } elseif ($pi -match 'ESXi') { 'ESXi' } else { $pi }
+            & $noter $r 5 ($court + ' à faille exploitable')
+        }
+        if ((& $port $r 23) -or (& $port $r 5900)) { & $noter $r 2 'administration en clair' }
+        if ((& $snmpDef $r) -and -not (& $imprPub $r)) { & $noter $r 3 'SNMP par défaut' }          # (lot 164 ; 165 : sans les imprimantes en « public »)
+        if (Get-AgentNsclientAncien $r) { & $noter $r 3 'agent NSClient++ 0.5' }
+    }
+    $classement = @($sites.Values | Sort-Object { -$_.score } | Select-Object -First 12 | ForEach-Object {
+            [ordered]@{ site = $_.site; score = $_.score
+                detail = @($_.quoi.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 4 | ForEach-Object { [ordered]@{ quoi = $_.Key; n = $_.Value } }) }
+        })
+    return [ordered]@{ smb1 = $smb1.Count; smb1Testes = @($recs | Where-Object { $_.smb1 }).Count; telnet = $telnet.Count; ftp = $ftp.Count; vnc = $vnc.Count; sites = $classement
+        # (lot 164)
+        agentDerniere = [string](@(@($script:NscpVersions) | Where-Object { $_ -and $_.v } | Sort-Object { try { [version]([regex]::Match([string]$_.v, '\d+\.\d+\.\d+(\.\d+)?').Value) } catch { [version]'0.0' } } -Descending | Select-Object -First 1).v)   # (lot 165)
+        agentsMaj = (Get-MajNsclient -Hotes $Hotes)   # (lot 166) l'information « nouvelle version disponible », sans risque connu
+        snmpDefaut = $snmpDefaut.Count; snmpDefautImprimantes = $snmpDefautImpr.Count; snmpDefautTestes = @($recs | Where-Object { $_.snmpDefaut }).Count; agentsAnciens = $agents05.Count; snmpClair = $snmpClair.Count
+        # (lot 167, « aucune alerte, tout dans Sécurité ») la liste des appareils, pour la marche à suivre de la page
+        snmpDefautListe = @($snmpDefaut | Sort-Object { [string]$_.type }, { [string]$_.site }, { [string]$_.nom } | Select-Object -First 300 | ForEach-Object {
+                [ordered]@{ ip = [string]$_.ip; nom = [string]$_.nom; site = [string]$_.site; type = [string]$_.type
+                    public = [bool](($_.snmpDefaut -and $_.snmpDefaut.public) -or ($_.imprimante -and $_.imprimante.lu -and $_.imprimante.communauteParDefaut)); private = [bool]($_.snmpDefaut -and $_.snmpDefaut.private) } }) }
+}

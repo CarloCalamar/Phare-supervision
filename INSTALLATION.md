@@ -1,0 +1,191 @@
+# Installer Phare sur un parc
+
+Phare est un tableau de bord de supervision réseau, serveurs et infrastructure, écrit en **PowerShell 7**, sans
+base de données ni dépendance à installer. Il se lance dans un conteneur Docker (recommandé) ou directement avec
+`pwsh` sous Windows. Tout ce qui est propre à votre parc se règle dans **trois fichiers, jamais dans le code** :
+
+| Fichier | Contenu | Dans le dépôt ? |
+|---|---|---|
+| `config.json` | organisation, sites, annuaire, courriel, Teams, GLPI, UniFi, seuils… et les **secrets** | non — modèle : `config.exemple.json` |
+| `donnees/profil-reseau.json` | les **conventions d'adressage** du parc (routeur en .x, switchs, téléphonie, VLAN…) | non — modèle : `profil-reseau.exemple.json` |
+| `donnees/` (le reste) | ce que Phare apprend et enregistre : inventaire, historique, journal, accès réglés dans la page | non |
+
+> **Avant tout** : Phare interroge les équipements depuis **l'adresse IP du serveur qui l'héberge**. Les agents
+> NSClient++ (« allowed hosts » + pare-feu Windows) et les équipements SNMP (listes de contrôle d'accès) doivent
+> autoriser **cette adresse**. C'est la cause n° 1 des jauges vides.
+
+---
+
+## 1. Prérequis
+
+- Un serveur **Linux avec Docker** (Compose v2), ou un poste/serveur **Windows avec PowerShell 7**.
+- Depuis ce serveur : accès réseau à tout le parc — ICMP (ping), TCP vers les ports à vérifier, **UDP 161** (SNMP),
+  **TCP 12489** (agents NSClient++), **TCP 636** (annuaire en LDAPS) ; et vers lui : **TCP 8777** (l'interface),
+  **UDP 162** (traps SNMP, facultatif).
+- Facultatif : un Active Directory (connexion des exploitants, sous-réseaux des sites), un serveur SMTP, un canal
+  Teams, GLPI, un contrôleur UniFi, un serveur DHCP Windows.
+
+## 2. Récupérer Phare
+
+```sh
+git clone https://github.com/<votre-compte>/phare.git
+cd phare
+cp config.exemple.json config.json                         # À FAIRE AVANT « docker compose up » (sinon Docker crée un dossier)
+mkdir -p donnees && cp profil-reseau.exemple.json donnees/profil-reseau.json
+```
+
+## 3. `config.json` — l'essentiel
+
+Le modèle `config.exemple.json` est commenté par son champ `_aide`. À régler au minimum :
+
+- **`organisation`** : `nom` et `sigle` (affichés partout).
+- **`ecoute`** : `http://+:8777/` (toutes les adresses ; sous Windows hors Docker, une adresse en `+` exige une
+  réservation : `netsh http add urlacl url=http://+:8777/ user=DOMAINE\compte`, ou lancez `pwsh -File Phare.ps1 -Port 8777`
+  qui écoute sur `localhost`).
+- **`sites`** : un site par sous-réseau — `code` (le numéro du site), `nom`, `cidr`, `type` (`site`, `serveurs`,
+  `datacenter`, `vpn`, `dmz`). Sans annuaire, c'est la liste que Phare relève.
+- **`decouverte.planification`** : relevé automatique toutes les `toutesLesMinutes` ; `sousReseaux` : `"annuaire"`
+  (les sous-réseaux des sites AD) et/ou des CIDR. **`decouverte.rattachements`** : un réseau rattaché à un site
+  (son Wi-Fi par exemple).
+- **`annuaire`** (LDAPS) : `serveurs` (vos contrôleurs de domaine), `port` 636, `domaine`, `compte` et `motDePasse`
+  d'un compte de service en **lecture seule** ; `certificat` : `empreinte` (le certificat est retenu à la première
+  connexion — pratique avec une autorité interne), ou `verifier`.
+- **`auth`** : `actif` (connexion des exploitants par l'annuaire), `groupe` (le groupe AD autorisé), `lectureProtegee`
+  (sans connexion, rien n'est visible), `lectureLibre` (voir [Mode télé](#10-mode-télé)), `mandataires` (le proxy
+  HTTPS devant Phare, voir §9).
+- **`agent`** : `port` 12489, `motDePasse` (celui des agents NSClient++ — ou réglé ensuite dans la page).
+- **`alertes`** : seuils ; `snmpCommunaute` (la communauté SNMP en lecture — ou plusieurs, réglées dans la page).
+- **`courriel`**, **`teams`** : se règlent aussi depuis la page (Réglages › Canal), secrets en écriture seule.
+- **`glpi`**, **`unifi`** (`actif`, `url`, `utilisateur`, `motDePasse`, `site`), **`dhcp`** (`jeton`), **`traps`**,
+  **`certificats`** (`cibles` : les URL dont l'expiration est surveillée), **`services`** : voir §11.
+
+Les **secrets** (mots de passe, communautés, webhooks, jetons) restent dans votre `config.json` ou dans `donnees/` :
+le `.gitignore` les tient hors du dépôt. Phare ne les sert jamais tels quels à la page.
+
+## 4. `donnees/profil-reseau.json` — les conventions de votre parc
+
+Phare devine beaucoup d'une adresse… **si votre parc suit des conventions**. Elles se décrivent ici ; une section
+absente = aucune convention (Phare ne devine rien). Modèle commenté : `profil-reseau.exemple.json`.
+
+| Section | Exemple | Ce que Phare en fait |
+|---|---|---|
+| `routeurs.dernierOctet` | `254` | `.254` de chaque site = son routeur (en amont du switch principal) |
+| `routeurs.physiques` | `[252, 253]` | adresses réelles derrière une adresse partagée (VRRP), sans port ouvert → routeur |
+| `routeurs.exclus` | `["192.168.1.0/24"]` | réseaux où cette fin d'adresse n'est pas un routeur |
+| `routeurs.interfaces` | voir le modèle | un routeur qui répond sur plusieurs réseaux → une seule ligne |
+| `switchs` | `{ "debut": 240, "fin": 249 }` | `.240` switch principal, `.241`–`.249` switchs (un indice, confirmé ou non par SNMP/UniFi) |
+| `telephonie` | `site` `192.168.{n}.0/24`, `reseau` `172.20.{n}.0/24`, `autocom` `172.20.{n}.1`, `vlan` 100 | la téléphonie et l'autocom de chaque site |
+| `vlans` | `{ "site": 1, "wifi": 20, "usagers": null }` | les VLAN affichés sur le plan des sites |
+| `zonesServeurs` | `["192.168.1.0/24"]` | hors de ces réseaux, un port web ne fait pas un « serveur » ; vide = partout |
+| `dmz`, `vpn` | | affichage des zones ; les postes en VPN ne sont pas « inconnus » |
+| `datacenters`, `arbitre` | | vos datacenters et le témoin d'un cluster étiré (facultatif) |
+| `baux` | | des baux DHCP connus d'avance, pour des appareils sans identité |
+| `noms` | `serveurPhare`, `outilConteneurs`, `kitAgent`, `lieuTele` | les noms cités dans les consignes et sur la télé |
+
+`{n}` est le numéro du site. Le fichier est relu au **démarrage** de Phare. Les anciens réglages de `config.json`
+(`decouverte.routeurs`, `decouverte.plageSwitchs`, `decouverte.sousReseauxServeurs`, `datacenters`) restent lus et
+priment ; une section `reseau` dans `config.json` est aussi acceptée.
+
+Facultatif : `donnees/adressage.json` — votre document d'adressage (`[{ "ip", "nom", "note", "type" }]`) : les
+noms et types qu'il donne sont repris une fois, comme un classement manuel.
+
+## 5. Démarrer avec Docker
+
+`docker-compose.yml` est prêt :
+
+- **`network_mode: host`** : Phare parle au parc avec l'adresse du serveur (celle à autoriser partout) et écoute sur
+  son port 8777 ;
+- **`cap_add: NET_RAW`** : le ping ;
+- volumes : `config.json` (lecture seule), `donnees/` (l'état de Phare : **à sauvegarder**), et le code (`web/`,
+  `moteur/`, `Phare.ps1`) monté depuis l'hôte — une mise à jour = remplacer les fichiers puis
+  `docker compose restart phare` (pour `web/` seul, un rechargement de la page suffit).
+
+```sh
+docker compose up -d --build
+docker compose logs -f phare
+curl -s http://127.0.0.1:8777/api/sante        # « collecte » : « Running »
+```
+
+Sans Docker (Windows) : `pwsh -File Phare.ps1` (`-Port 8777`, `-Ouvrir` pour ouvrir le navigateur, `-Demo` pour
+un parc fictif sans toucher au réseau). `Lancer Phare.cmd` et `Lancer Phare (démo).cmd` le font d'un double-clic.
+
+## 6. SNMP (switchs, routeurs, onduleurs, imprimantes, bornes)
+
+- **Communautés** : Réglages › Accès aux équipements — plusieurs communautés possibles, essayées dans l'ordre ;
+  chaque équipement retient celle qui lui a répondu. Lecture seule : Phare ne fait **jamais** de SET.
+- **Listes de contrôle** : autorisez l'adresse du serveur de Phare sur chaque équipement.
+- **SNMP v1/v2c** : la communauté passe en clair — réservez-le au réseau d'administration (Phare ne parle pas encore
+  SNMPv3).
+- **Traps** (facultatif, `traps.actif`, UDP 162) : déclarez le serveur de Phare comme destinataire des traps sur
+  les onduleurs et les switchs ; un incident est alors vu en secondes au lieu d'attendre la lecture suivante.
+- **Test des communautés par défaut** : une fois par semaine, Phare essaie « public » et « private » (lecture seule)
+  sur les équipements qu'il lit en SNMP — **sauf les onduleurs** (une carte APC signale chaque essai refusé par un
+  courriel « tentative d'accès non autorisé »). Le résultat est une information de Sécurité, jamais une alerte.
+
+## 7. Agents NSClient++ (serveurs Windows)
+
+Phare lit mémoire, processeur, disques, services et compteurs par le protocole **check_nt** (port 12489) de
+[NSClient++](https://github.com/mickem/nscp/releases), en liaison **chiffrée (TLS)** : le certificat de chaque agent
+est retenu à la première lecture ; après une réinstallation, acceptez le nouveau depuis la fiche de la machine
+(« Accepter le nouveau certificat »).
+
+Le kit `outils/nsclient/Installer-NSClient.ps1` installe l'agent proprement (sans console web ni NRPE, n'autorise
+que Phare, ouvre le port 12489 à lui seul, reprend le mot de passe d'un agent en place) :
+
+1. **Réglez en tête du script** `$phare = 'A.B.C.D'` (l'adresse du serveur de Phare) et `$version`.
+2. Posez le script et le MSI (`NSCP-<version>-x64.msi`) dans un partage lisible par les ordinateurs, par exemple
+   `\\votre.domaine\NETLOGON\nscp`.
+3. Le mot de passe : sur un premier serveur, installez avec `-Demander` (saisie au clavier), puis lancez
+   `-Publier` : il écrit `mdp-hache.txt` (l'empreinte, pas le mot de passe) à côté du script ; les serveurs suivants
+   la reprennent. Réglez le même mot de passe dans Phare (Réglages › Accès aux équipements).
+4. **GPO** (Configuration ordinateur › Scripts › Démarrage, onglet **Scripts**, pas « Scripts PowerShell ») :
+   programme `powershell.exe`, paramètres
+   `-NoProfile -ExecutionPolicy Bypass -File \\votre.domaine\NETLOGON\nscp\Installer-NSClient.ps1`.
+   Le script n'est pas signé : sans `-ExecutionPolicy Bypass`, Windows le refuse.
+5. À la main, en administrateur : la même ligne. Journal : `C:\Windows\Temp\nscp-phare.log`.
+
+Un message de la fiche dit où une lecture échoue : port fermé, pas de réponse, connexion coupée (adresse non
+autorisée), mot de passe refusé (les agents récents répondent alors « Bad request »).
+
+## 8. Annuaire et connexion des exploitants
+
+`annuaire` en **LDAPS** (indispensable dans le conteneur : pas d'ADSI sous Linux). Avec `auth.actif`, on se connecte
+avec son compte du domaine ; `auth.groupe` restreint l'accès à un groupe ; chaque action est signée du nom de
+l'exploitant dans le journal. Les choix de chacun (graphes, ronds de la vue d'ensemble) sont gardés par compte.
+
+## 9. HTTPS
+
+Phare parle HTTP ; mettez un mandataire inverse HTTPS devant (nginx, Traefik…) et déclarez son adresse dans
+`auth.mandataires` (Phare lit alors l'adresse réelle du client dans `X-Forwarded-For`) ; avec `auth.httpsSeulement`,
+ce qui n'arrive ni par ce mandataire ni par la boucle locale est renvoyé vers `auth.adresseHttps` (un ancien favori
+en `http://…:8777` ne fait plus passer les mots de passe en clair).
+
+## 10. Mode télé
+
+Le bouton **Mode télé** (ou `?tele=1` dans l'adresse) affiche Phare en plein écran pour un mur ou une télé : scènes
+qui tournent, alertes en grand, fenêtre « hors service » ; la nuit, l'écran s'éteint.
+
+- La télé n'a pas de compte : ajoutez **son adresse IP** à `auth.lectureLibre` dans `config.json` (lecture seule
+  sans connexion, pour elle seule). **Si la télé change d'adresse, c'est la seule chose à modifier**, puis redémarrer
+  Phare.
+- `noms.lieuTele` du profil réseau (« la DG », « l'accueil »…) : si Phare ne répond plus à la télé, elle affiche
+  « <lieu> est peut-être coupé du réseau » et ce qu'il faut vérifier ; `noms.serveurPhare` et
+  `noms.outilConteneurs` y sont cités aussi.
+
+## 11. Facultatif
+
+- **Courriel, Teams, résumé du matin** : Réglages › Canal (relais SMTP, webhooks, destinataires, essais).
+- **GLPI** (`glpi` : `url`, `appToken`, `userToken`) : postes, logiciels à mettre à jour, BitLocker.
+- **UniFi** (`unifi`) : bornes, switchs, clients, branchements.
+- **Baux DHCP** (serveur DHCP Windows) : `outils/dhcp/Installer-Phare-Baux-DHCP.ps1` sur le serveur DHCP pousse ses
+  baux vers Phare (`dhcp.jeton` dans `config.json`, le même jeton dans le script ; `-Phare https://votre-phare`).
+- **Versions dans les conteneurs Docker** : `outils/conteneurs/` (lecture des images, sur l'hôte Docker).
+- **Référentiel documenté** : `outils/Importer-Referentiel.ps1` lit un schéma réseau HTML d'un format précis
+  (celui du parc d'origine) — à adapter pour un autre document.
+
+## 12. Sauvegarder, mettre à jour
+
+- **Sauvegarder** `config.json` et `donnees/` : c'est tout l'état de Phare.
+- **Mettre à jour** : `git pull`, puis `docker compose restart phare` (ou relancer `pwsh`). `donnees/` et
+  `config.json` ne sont jamais touchés par une mise à jour du code.
+- Santé et réglages : `/api/sante` (collecte, durée des tours, mémoire), bas de page (version), Réglages.
