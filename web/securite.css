@@ -244,6 +244,54 @@
 .sec-ct-etapes code { font-family: var(--police-mono); font-size: 11.5px; padding: 0 4px; border-radius: 4px; background: var(--fond-doux); border: 1px solid var(--bord); overflow-wrap: anywhere; }
 .sec-ct-avis:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
+/* (lot 175) les bibliothèques d'un conteneur : une ligne repliée (le compte), dépliée : celles qui ont une faille, puis toutes */
+.sec-ct-bib { border-top: 1px solid var(--bord); padding-top: 6px; font-size: 13px; min-width: 0; }
+.sec-ct-bib > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; cursor: pointer; list-style: none; padding: 2px 0; border-radius: 6px; }
+.sec-ct-bib > summary::-webkit-details-marker { display: none; }
+.sec-ct-bib > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sec-ct-bib > summary strong { min-width: 96px; font-weight: 600; }
+.sec-ct-bib-n { min-width: 70px; color: var(--texte-doux); font-variant-numeric: tabular-nums; }
+.sec-ct-bib-f { flex: 1 1 180px; min-width: 0; color: var(--texte-doux); overflow-wrap: anywhere; }
+.sec-ct-bib[data-niveau="critique"] .sec-ct-bib-f { color: var(--etat-critique); font-weight: 700; }
+.sec-ct-bib[data-niveau="alerte"] .sec-ct-bib-f { color: var(--etat-alerte); font-weight: 600; }
+.sec-ct-bib-plus { color: var(--texte-faible); transition: transform .15s; }
+.sec-ct-bib[open] > summary .sec-ct-bib-plus { transform: rotate(180deg); }
+.sec-bib-failles { list-style: none; margin: 6px 0 0; padding: 0 4px 0 0; display: grid; gap: 6px; max-height: 420px; overflow: auto; }
+.sec-bib-failles li { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--bord); border-left: 3px solid var(--etiq-info-bord); background: var(--fond-carte); min-width: 0; }
+.sec-bib-failles li[data-niveau="alerte"] { border-left-color: var(--etat-alerte); }
+.sec-bib-failles li[data-niveau="critique"] { border-left-color: var(--etat-critique); }
+.sec-bib-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.sec-bib-t strong { font-weight: 600; overflow-wrap: anywhere; }
+.sec-bib-g { padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; border: 1px solid var(--bord); color: var(--texte-doux); }
+.sec-bib-g[data-g="critique"] { border-color: var(--etat-critique); color: var(--etat-critique); }
+.sec-bib-g[data-g="elevee"] { border-color: var(--etat-alerte); color: var(--etat-alerte); }
+.sec-bib-kev { padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: #fff; background: var(--etat-critique); }
+.sec-bib-corr { margin-left: auto; font-size: 12px; color: var(--texte-doux); }
+.sec-bib-r { margin: 3px 0 0; font-size: 12.5px; color: var(--texte); overflow-wrap: anywhere; }
+.sec-bib-ou { margin: 2px 0 0; font-size: 11.5px; color: var(--texte-faible); overflow-wrap: anywhere; }
+.sec-bib-avis { margin: 3px 0 0; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11.5px; }
+.sec-bib-avis a { color: var(--accent); }
+.sec-bib-avis a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.sec-bib-avis span { color: var(--texte-faible); }
+.sec-bib-conseil { margin: 6px 0 0; font-size: 12px; color: var(--texte-doux); line-height: 1.4; }
+.sec-bib-tout { margin-top: 6px; }
+.sec-bib-tout > summary { cursor: pointer; font-size: 12.5px; color: var(--accent); }
+.sec-bib-tout > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.sec-bib-liste { margin-top: 4px; max-height: 300px; overflow: auto; border: 1px solid var(--bord); border-radius: 8px; background: var(--fond-carte); }
+.sec-bib-liste table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
+.sec-bib-liste td { padding: 3px 8px; border-bottom: 1px solid var(--bord); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-bib-nom { width: 34%; font-weight: 600; }
+.sec-bib-v { width: 14%; font-variant-numeric: tabular-nums; color: var(--texte-doux); }
+.sec-bib-eco { width: 7%; color: var(--texte-faible); }
+.sec-bib-src { width: 15%; color: var(--texte-faible); }
+.sec-bib-ch { color: var(--texte-faible); }
+/* une carte étroite (téléphone) : le nom, la version, la source ; le chemin reste au survol de la ligne */
+.sec-ct { container-type: inline-size; }
+@container (max-width: 440px) {
+  .sec-bib-eco, .sec-bib-ch { display: none; }
+  .sec-bib-nom { width: 50%; } .sec-bib-v { width: 24%; } .sec-bib-src { width: 26%; }
+}
+
 /* (lot 166) NSClient++ : une nouvelle version disponible SANS risque connu — une information, avec la marche à suivre dépliable */
 .sec-maj { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--bord); border-left: 3px solid var(--accent); border-radius: 9px; background: var(--fond-doux); font-size: 13px; }
 .sec-maj > summary { cursor: pointer; list-style: none; line-height: 1.45; }

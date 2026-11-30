@@ -318,8 +318,101 @@
     bloc.append(ol);
     return bloc;
   }
+  /* (lot 175, 30/11) LES BIBLIOTHÈQUES de chaque conteneur — « lesquelles, et pour le reste aussi ». L'état n'en porte que le
+     compte (etat.conteneurs.bibliotheques) ; le détail (/api/bibliotheques, quelques centaines de Ko) n'est demandé que
+     lorsque l'onglet est ouvert et que son empreinte change. Une information : aucune alerte. */
+  let bibDetail = null, bibSig = '', bibEnCours = false, bibEtat = null;
+  const BIB_G_LIB = { critique: 'critique', elevee: 'élevée', moyenne: 'moyenne', faible: 'faible', inconnue: 'non notée' };
+  const BIB_G_NIV = { critique: 'critique', elevee: 'alerte', moyenne: 'info', faible: 'info', inconnue: 'info' };
+  const BIB_SRC = { installe: 'installée (node_modules)', verrou: 'fichier de verrouillage npm', composer: 'paquet PHP (composer)', licence: 'licence d’un fichier groupé', code: 'lue dans le code', empreinte: 'reconnue à son empreinte' };
+  const BIB_SRC_COURT = { installe: 'installée', verrou: 'verrou', composer: 'composer', licence: 'licence', code: 'code', empreinte: 'empreinte' };
+  function chargerBib(sig) {
+    if (bibEnCours || !sig || sig === bibSig) return;
+    bibEnCours = true;
+    fetch('/api/bibliotheques', { cache: 'no-store', credentials: 'same-origin' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        bibEnCours = false;
+        if (!d || !Array.isArray(d.conteneurs)) return;
+        bibDetail = {}; for (const c of d.conteneurs) if (c && c.nom) bibDetail[c.nom] = c;
+        bibSig = sig;
+        if (bibEtat && !vue.hidden) rendreConteneurs(bibEtat);
+      })
+      .catch(() => { bibEnCours = false; });
+  }
+  const pluriel = (n, s, p) => nb(n) + ' ' + (n > 1 ? p : s);
+  function texteCompteBib(r) {
+    if (!r) return '';
+    if (!r.nf) return 'aucune faille connue';
+    const parts = [];
+    for (const [k, s, p] of [['critique', 'critique', 'critiques'], ['elevee', 'élevée', 'élevées'], ['moyenne', 'moyenne', 'moyennes'], ['faible', 'faible', 'faibles'], ['inconnue', 'non notée', 'non notées']]) if (r.compte && r.compte[k]) parts.push(nb(r.compte[k]) + ' ' + (r.compte[k] > 1 ? p : s));
+    return nb(r.nf) + ' avec une faille connue : ' + parts.join(', ') + (r.kev ? ' — dont ' + pluriel(r.kev, 'exploitée', 'exploitées') + ' par des attaquants' : '');
+  }
+  function blocBibliotheques(nomC, r, det, ouverts) {
+    const d = el('details', 'sec-ct-bib'); d.dataset.cle = 'bib:' + nomC;
+    d.dataset.niveau = r.kev ? 'critique' : (r.g ? BIB_G_NIV[r.g] || 'info' : 'ok');
+    if (ouverts.has(d.dataset.cle)) d.open = true;
+    const sm = el('summary');
+    const nJs = det ? det.nNpm : null, nPhp = det ? det.nPhp : null;
+    sm.append(el('strong', null, 'Bibliothèques'),
+      el('span', 'sec-ct-bib-n', nb(r.n) + (det && nJs && nPhp ? ' (' + nb(nJs) + ' JavaScript, ' + nb(nPhp) + ' PHP)' : (det && nPhp && !nJs ? ' PHP' : ''))),
+      el('span', 'sec-ct-bib-f', texteCompteBib(r) + (r.partiel ? ' · lecture partielle' : '')), el('span', 'sec-ct-bib-plus', '▾'));
+    d.append(sm);
+    if (!det) { d.append(el('p', 'sec-ct-rien', 'Lecture du détail…')); return d; }
+    if ((det.failles || []).length) {
+      const ul = el('ul', 'sec-bib-failles');
+      for (const f of det.failles) {
+        const li = el('li'); li.dataset.niveau = f.kev ? 'critique' : (BIB_G_NIV[f.g] || 'info');
+        const t = el('div', 'sec-bib-t');
+        const vs = (f.vs && f.vs.length > 1) ? f.vs : [f.v];
+        t.append(el('strong', null, f.n), el('span', 'sec-ct-v', vs.length > 3 ? vs.slice(0, 3).join(', ') + ' … (' + vs.length + ' versions)' : vs.join(', ')));
+        const g = el('span', 'sec-bib-g', BIB_G_LIB[f.g] || f.g); g.dataset.g = f.g; t.append(g);
+        if (f.kev) t.append(el('span', 'sec-bib-kev', 'exploitée'));
+        t.append(el('span', 'sec-bib-corr', f.corr ? 'corrigée en ' + f.corr + (f.sansCorr ? ' (une faille sans correctif)' : '') : 'pas de version corrigée connue'));
+        li.append(t);
+        const fs = f.f || [];
+        if (fs[0] && fs[0].r) li.append(el('p', 'sec-bib-r', fs[0].r + (fs.length > 1 ? ' — et ' + pluriel(fs.length - 1, 'autre faille', 'autres failles') : '')));
+        const ou = el('p', 'sec-bib-ou', (BIB_SRC[f.src] || f.src) + ' · ' + (f.ch || '') + (f.nb > 1 ? ' (et ' + (f.nb - 1) + ' autre' + (f.nb > 2 ? 's' : '') + ')' : ''));
+        li.append(ou);
+        const av = el('p', 'sec-bib-avis');
+        for (const x of fs.slice(0, 6)) {
+          if (!/^[A-Za-z0-9][\w.:-]{2,60}$/.test(String(x.id || ''))) continue;
+          const a = el('a', null, x.id); a.href = 'https://osv.dev/vulnerability/' + encodeURIComponent(x.id); a.target = '_blank'; a.rel = 'noopener noreferrer';
+          a.title = (BIB_G_LIB[x.g] || '') + (x.cve && x.cve.length ? ' · ' + x.cve.join(', ') : '') + (x.r ? ' — ' + x.r : '') + (x.corr ? ' (corrigée en ' + x.corr + ')' : '');
+          av.append(a);
+        }
+        if (fs.length > 6) av.append(el('span', null, '+ ' + (fs.length - 6)));
+        li.append(av);
+        ul.append(li);
+      }
+      d.append(ul);
+      d.append(el('p', 'sec-bib-conseil', 'Elles viennent avec l’application : la version publiée de l’image (Castor, ou « docker compose pull » puis « up -d ») apporte leurs correctifs quand l’éditeur les a intégrés. Une bibliothèque ajoutée à la main (un dossier lib/) se remplace par sa version corrigée. Toutes ne sont pas exploitables dans l’application : c’est une information, pas une alerte.'));
+    } else if (det.osvEnAttente) {
+      d.append(el('p', 'sec-ct-rien', 'Failles en cours de lecture (OSV.dev) pour ' + pluriel(det.osvEnAttente, 'bibliothèque', 'bibliothèques') + '.'));
+    }
+    if (det.enAttente) d.append(el('p', 'sec-bib-ou', pluriel(det.enAttente, 'fichier JavaScript', 'fichiers JavaScript') + ' en cours d’identification (jsDelivr, d’après leur empreinte).'));
+    // toutes, dans un cadre qui défile
+    const tout = el('details', 'sec-bib-tout'); tout.dataset.cle = 'bibtout:' + nomC; if (ouverts.has(tout.dataset.cle)) tout.open = true;
+    tout.append(el('summary', null, 'Toutes les bibliothèques (' + nb((det.libs || []).length) + ')'));
+    const cadre = el('div', 'sec-bib-liste');
+    const tb = el('table'); const tbody = el('tbody');
+    for (const l of (det.libs || [])) {
+      const tr = el('tr');
+      tr.append(el('td', 'sec-bib-nom', l[1]), el('td', 'sec-bib-v', l[2]), el('td', 'sec-bib-eco', l[0] === 'Packagist' ? 'PHP' : 'JS'));
+      const ts = el('td', 'sec-bib-src', BIB_SRC_COURT[l[3]] || l[3]); ts.title = BIB_SRC[l[3]] || ''; tr.append(ts);
+      // le chemin : sa fin d'abord (c'est elle qui dit l'application), le chemin entier au survol
+      const ch = String(l[4] || ''); const td = el('td', 'sec-bib-ch', ch.length > 48 ? '…' + ch.slice(-47) : ch); td.title = ch; tr.append(td); tr.title = l[1] + ' ' + l[2] + ' — ' + ch;
+      tbody.append(tr);
+    }
+    tb.append(tbody); cadre.append(tb); tout.append(cadre);
+    d.append(tout);
+    return d;
+  }
   function rendreConteneurs(etat) {
     const box = $s('#secConteneurs'); if (!box) return;
+    bibEtat = etat;
+    const ouvertsBib = new Set([...box.querySelectorAll('details[data-cle][open]')].map(x => x.dataset.cle));
+    const defile = new Map([...box.querySelectorAll('.sec-bib-liste')].map(x => [x.closest('details[data-cle]') && x.closest('details[data-cle]').dataset.cle, x.scrollTop]));
     box.textContent = '';
     const dk = etat.conteneurs, v = dk && dk.versions, sous = $s('#secContSous'), barre = $s('#secContFiltres');
     const liste = (v && v.conteneurs) || [];
@@ -330,9 +423,19 @@
       return;
     }
     const lu = v.lu && typeof horodateCourt === 'function' ? horodateCourt(v.lu) : '';   // eslint-disable-line no-undef
+    // (lot 175) les bibliothèques : leur compte, d'où viennent les failles, ce qui reste à lire
+    const bib = dk.bibliotheques;
+    let txtBib = '';
+    if (bib && bib.installe) {
+      const nC = Object.keys(bib.parConteneur || {}).length;
+      txtBib = ' Bibliothèques : ' + pluriel(bib.n, 'lue', 'lues') + ' dans ' + pluriel(nC, 'conteneur', 'conteneurs') + (bib.lu && typeof horodateCourt === 'function' ? horodateCourt(bib.lu) : '') +   // eslint-disable-line no-undef
+        (bib.nf ? ', ' + pluriel(bib.nf, 'avec une faille connue', 'avec une faille connue') : '') + ' (failles : OSV.dev' + (bib.osvLu && typeof horodateCourt === 'function' ? ', lu' + horodateCourt(bib.osvLu) : '') + ')' +   // eslint-disable-line no-undef
+        (bib.enAttente ? ' ; ' + pluriel(bib.enAttente, 'fichier', 'fichiers') + ' en cours d’identification' : '') + (bib.osvErreur ? ' ; ' + bib.osvErreur : '') + '.';
+      chargerBib(bib.sig);
+    } else if (bib) txtBib = ' Bibliothèques : pas encore lues (le lecteur du serveur doit être réinstallé : outils/conteneurs, lot 175).';
     sous.textContent = (v.exactes ? 'Versions lues dans chaque conteneur' + lu + '.' :
       (v.perime ? 'Versions exactes trop anciennes (la tâche du serveur s’est arrêtée) : d’après les images seulement.' : 'Versions exactes pas encore lues dans les conteneurs : d’après les images seulement (installer phare-versions-conteneurs sur SRV-Docker).')) +
-      (v.finsLu ? ' Fins de support : endoflife.date' + (typeof horodateCourt === 'function' ? ', lu' + horodateCourt(v.finsLu) : '') + '.' : '');   // eslint-disable-line no-undef
+      (v.finsLu ? ' Fins de support : endoflife.date' + (typeof horodateCourt === 'function' ? ', lu' + horodateCourt(v.finsLu) : '') + '.' : '') + txtBib;   // eslint-disable-line no-undef
     // les filtres : un bouton par famille, avec son compte
     const compte = { tous: liste.length, risque: 0, maj: 0, inconnu: 0 };
     for (const c of liste) { if (c.niveau === 'alerte' || c.niveau === 'critique') compte.risque++; else if (c.niveau === 'info') compte.maj++; else if (c.niveau === 'inconnu') compte.inconnu++; }
@@ -373,9 +476,17 @@
         t.append(l);
       }
       li.append(t);
+      // (lot 175) ses bibliothèques, s'il en a (un conteneur arrêté n'est pas lu)
+      const rb = bib && bib.parConteneur && bib.parConteneur[c.nom];
+      if (rb && c.etat === 'running' && (rb.n || rb.erreur)) {
+        if (rb.n) li.append(blocBibliotheques(c.nom, rb, bibDetail && bibDetail[c.nom], ouvertsBib));
+        else li.append(el('p', 'sec-ct-rien', 'Bibliothèques : ' + rb.erreur + '.'));
+      }
       ul.append(li);
     }
     box.append(ul);
+    // les listes qui défilaient reprennent où elles étaient
+    for (const x of box.querySelectorAll('.sec-bib-liste')) { const k = x.closest('details[data-cle]'); const st = k && defile.get(k.dataset.cle); if (st) x.scrollTop = st; }
     if (v.docker && v.docker.v) box.append(el('p', 'conf-source', 'Moteur Docker ' + v.docker.v + ' : ' + (v.docker.statut === 'fin' ? 'plus suivi' : (v.docker.statut === 'retard' ? 'une version plus récente existe (' + v.docker.dernier + ')' : (v.docker.statut === 'ok' ? 'suivi' : 'non jugé'))) + '.'));
     box.append(el('p', 'conf-source', 'Un conteneur arrêté n’est pas un risque. « Suivi par Alpine / Debian » : le numéro n’est plus suivi en amont, mais la distribution du conteneur continue ses correctifs.'));
   }
@@ -819,7 +930,7 @@
     else if (!prises && !$s('#secBpdu').childNodes.length) rendrePrises();
     if (s.portsBpdu) chargerPorts(s.portsBpdu.calcule);
     else if (!ports && !$s('#secPorts').childNodes.length) rendrePorts();
-    const e = JSON.stringify([etat.conteneurs && etat.conteneurs.versions, s.calcule, s.logicielsLus, s.veille && s.veille.lu, s.veille && s.veille.erreur, s.logiciels, s.infra, s.exposition, etat.conformite && etat.conformite.calcule, (etat.certificats || []).length]);
+    const e = JSON.stringify([etat.conteneurs && etat.conteneurs.versions, etat.conteneurs && etat.conteneurs.bibliotheques, s.calcule, s.logicielsLus, s.veille && s.veille.lu, s.veille && s.veille.erreur, s.logiciels, s.infra, s.exposition, etat.conformite && etat.conformite.calcule, (etat.certificats || []).length]);
     if (e === empreinte) return;
     empreinte = e;
     rendreChiffres(s, etat);

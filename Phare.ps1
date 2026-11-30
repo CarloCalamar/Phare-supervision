@@ -21,8 +21,8 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.26'
-$script:DATE_VERSION = '2026-11-27'
+$script:VERSION_PHARE = '2.27'
+$script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
 # ------------------------------------------------------------------ config
@@ -114,6 +114,9 @@ $Partage.Ping = $null
 $Partage.Dhcp = $null
 # (lot 118) les versions dans les conteneurs (Versions.ps1) : leur résumé, pour /api/sante
 $Partage.VersionsConteneurs = $null
+# (lot 175) les bibliothèques des conteneurs : le détail (servi par /api/bibliotheques) et son résumé (/api/sante)
+$Partage.Bibliotheques = '{"conteneurs":[]}'
+$Partage.BibliothequesResume = $null
 $Partage.VersionPhare = [ordered]@{ numero = $script:VERSION_PHARE; date = $script:DATE_VERSION }
 $Partage.Reseaux    = [hashtable]::Synchronized(@{})
 $Partage.Machines   = '[]'
@@ -182,6 +185,7 @@ $collecte = {
         . (Join-Path $Racine 'moteur\Stockage.ps1')   # (lot 151) conservation, place du disque, cache de la carte
         . (Join-Path $Racine 'moteur\Acces.ps1')      # (lot 155) communautés SNMP et mots de passe d'agent réglés dans la page
         . (Join-Path $Racine 'moteur\Profil.ps1')     # (lot 170) le profil réseau : les conventions d'adressage du parc
+        . (Join-Path $Racine 'moteur\Bibliotheques.ps1')   # (lot 175) les bibliothèques des conteneurs (jsDelivr, OSV)
         # les enregistrements sont des OrderedDictionary : sous StrictMode, lire une clé
         # absente par .cle lève une erreur. On coupe StrictMode dans la boucle (les
         # fonctions utilisent .Contains / Test-ChampDefini et restent sûres).
@@ -558,6 +562,8 @@ if ($muettes.Count) {
         if ([IO.File]::Exists($cheminVeille)) { try { foreach ($av in @([IO.File]::ReadAllText($cheminVeille) | ConvertFrom-Json -Depth 20)) { if ($av.ref) { $veilleAvis[[string]$av.ref] = $av } } } catch {} }
         if ([IO.File]::Exists($cheminKev)) { try { $kj = [IO.File]::ReadAllText($cheminKev) | ConvertFrom-Json; $kevCache = @{ lu = [string]$kj.lu; ids = @($kj.ids); rancon = @($kj.rancon) } } catch {} }
         $veilleActive = -not $Demo
+        # (lot 175) les bibliothèques des conteneurs (jsDelivr, OSV) : comme la veille, sauf pour l'éprouver (PHARE_BIB_ESSAI=1)
+        $bibActive = (-not $Demo) -or $env:PHARE_BIB_ESSAI -eq '1'
         $veilleEnVol = $null; $veilleProchain = (Get-Date).AddMinutes(4)
         $infraEnVol = $null; $infraProchain = (Get-Date).AddMinutes(3)
         $smb1EnVol = $null; $smb1Prochain = (Get-Date).AddMinutes(6)
@@ -1271,6 +1277,18 @@ if ($muettes.Count) {
             } catch {}
         }
         $finsEnVol = $null; $finsProchain = (Get-Date).AddMinutes(5)
+        # (lot 175) les BIBLIOTHÈQUES des conteneurs (Bibliotheques.ps1) : le fichier du lecteur du serveur, relu quand il change ;
+        # les empreintes reconnues par jsDelivr et les failles d'OSV, gardées dans les données ; le bilan refait quand l'un change
+        $cheminBib = Join-Path $dossierDonnees 'conteneurs-bibliotheques.json'
+        $cheminEmpJs = Join-Path $dossierDonnees 'empreintes-js.json'
+        $cheminOsv = Join-Path $dossierDonnees 'failles-bibliotheques.json'
+        $bibLues = $null; $bibLuQuand = [datetime]::MinValue; $bibControleA = [datetime]::MinValue; $bibARefaire = $true
+        $empJs = Read-CacheBibliotheques -Chemin $cheminEmpJs
+        $osvBib = Read-CacheBibliotheques -Chemin $cheminOsv
+        if (-not $osvBib.parCle) { $osvBib.parCle = @{} }; if (-not $osvBib.details) { $osvBib.details = @{} }
+        $empJsEnVol = $null; $empJsProchain = (Get-Date).AddMinutes(3); $empJsErreur = ''
+        $osvEnVol = $null; $osvProchain = (Get-Date).AddMinutes(4); $osvErreur = ''
+        $bibResume = $null; $bibEnMarche = $null; $bibSigMarche = '-'
         # (lot 117) les BAUX DHCP envoyés par les serveurs DHCP (Dhcp.ps1, POST /api/dhcp) : relus chaque minute dans
         # donnees/dhcp/, appliqués au reclassement ; un envoi plus vieux que dhcp.fraicheurMinutes ne compte plus
         $sDhcpJ = & $section 'dhcp'
@@ -3516,6 +3534,63 @@ if ($muettes.Count) {
                     }
                     elseif ($nscpEnVol -and $maintenant -gt $nscpEnVol.echeance) { try { $nscpEnVol.ps.Stop(); $nscpEnVol.ps.Dispose() } catch {}; $nscpEnVol = $null; $nscpProchain = $maintenant.AddHours(6) }
                 }
+                # (lot 175) hors de « veilleActive » : rien ici ne touche le réseau local (jsDelivr et OSV seulement), ce qui permet de
+                # l'éprouver sur une copie de démonstration (PHARE_BIB_ESSAI=1)
+                if ($bibActive) {
+                    # (lot 175) les BIBLIOTHÈQUES des conteneurs. jsDelivr reconnaît les fichiers JavaScript sans bandeau d'après leur
+                    # empreinte (400 par tour, toutes les 10 minutes tant qu'il en reste ; une réponse est gardée) ; OSV dit les failles
+                    # connues de chaque paquet (une fois par jour, et dès qu'un paquet nouveau paraît ; le détail : 300 par tour)
+                    if ($null -eq $empJsEnVol -and $maintenant -ge $empJsProchain -and $bibLues) {
+                        $empJsProchain = $maintenant.AddMinutes(10)
+                        $demE = @(Get-EmpreintesADemander -Lus $bibLues -Cache $empJs -Maintenant $maintenant -Max 400)
+                        if ($demE.Count) {
+                            $psE = & $nouveauTravail $script:TravailEmpreintesJs
+                            $null = $psE.AddArgument([string[]]$demE).AddArgument(120)
+                            $empJsEnVol = @{ ps = $psE; async = $psE.BeginInvoke(); echeance = $maintenant.AddMinutes(8) }
+                        }
+                    }
+                    elseif ($empJsEnVol -and $empJsEnVol.async.IsCompleted) {
+                        $rE = $null
+                        try { $o = $empJsEnVol.ps.EndInvoke($empJsEnVol.async); if ($o -and $o.Count) { $rE = $o[0] } } catch {}
+                        try { $empJsEnVol.ps.Dispose() } catch {}
+                        $empJsEnVol = $null
+                        if ($rE) {
+                            $empJsErreur = [string]$rE.erreur
+                            if ((Merge-EmpreintesJs -Cache $empJs -Res $rE.res -Maintenant $maintenant) -gt 0) {
+                                try { Save-CacheBibliotheques -Chemin $cheminEmpJs -Cache $empJs } catch { $Partage.Erreur = "Empreintes des bibliothèques : $($_.Exception.Message)" }
+                                $bibARefaire = $true
+                                if ($null -eq $osvEnVol) { $osvProchain = $maintenant }   # des paquets reconnus : leurs failles au tour suivant
+                            }
+                            if ($empJsErreur) { $empJsProchain = $maintenant.AddHours(1) }   # jsDelivr injoignable : on réessaie dans une heure
+                        }
+                    }
+                    elseif ($empJsEnVol -and $maintenant -gt $empJsEnVol.echeance) { try { $empJsEnVol.ps.Stop(); $empJsEnVol.ps.Dispose() } catch {}; $empJsEnVol = $null; $empJsProchain = $maintenant.AddHours(1) }
+    
+                    if ($null -eq $osvEnVol -and $maintenant -ge $osvProchain -and $bibLues) {
+                        $osvProchain = $maintenant.AddMinutes(30)
+                        $rqO = Get-RequetesOsv -Lus $bibLues -Empreintes $empJs -Osv $osvBib -Maintenant $maintenant -EnMarche $bibEnMarche
+                        if (@($rqO.cles).Count -or @($rqO.ids).Count) {
+                            $psO = & $nouveauTravail $script:TravailFaillesOsv
+                            $null = $psO.AddArgument([string[]]@($rqO.cles)).AddArgument([string[]]@($rqO.ids)).AddArgument(300)
+                            $osvEnVol = @{ ps = $psO; async = $psO.BeginInvoke(); echeance = $maintenant.AddMinutes(20) }
+                        }
+                    }
+                    elseif ($osvEnVol -and $osvEnVol.async.IsCompleted) {
+                        $rO = $null
+                        try { $o = $osvEnVol.ps.EndInvoke($osvEnVol.async); if ($o -and $o.Count) { $rO = $o[0] } } catch {}
+                        try { $osvEnVol.ps.Dispose() } catch {}
+                        $osvEnVol = $null
+                        if ($rO) {
+                            $osvErreur = [string]$rO.erreur
+                            Merge-FaillesOsv -Cache $osvBib -Res $rO -Maintenant $maintenant
+                            try { Save-CacheBibliotheques -Chemin $cheminOsv -Cache $osvBib } catch { $Partage.Erreur = "Failles des bibliothèques : $($_.Exception.Message)" }
+                            $bibARefaire = $true
+                            if ($osvErreur) { $osvProchain = $maintenant.AddHours(1) }
+                            elseif (@($rO.details.Keys).Count -ge 300) { $osvProchain = $maintenant.AddMinutes(5) }   # des détails restent à lire
+                        }
+                    }
+                    elseif ($osvEnVol -and $maintenant -gt $osvEnVol.echeance) { try { $osvEnVol.ps.Stop(); $osvEnVol.ps.Dispose() } catch {}; $osvEnVol = $null; $osvProchain = $maintenant.AddHours(1) }
+                }
                 & $jalon 'sécurité'
                 # Surveillance continue : le ping des machines surveillées (30 s) tourne en
                 # tâche de fond. Il est LANCÉ EN FIN DE TOUR (voir plus bas, juste avant
@@ -4772,6 +4847,32 @@ if ($muettes.Count) {
                     }
                 } catch { $Partage.Erreur = "Versions des conteneurs : $($_.Exception.Message)" }
 
+                # (lot 175) les bibliothèques : le fichier du lecteur relu quand il change (regardé chaque minute) ; le bilan refait
+                # quand ce fichier, les empreintes reconnues, les failles d'OSV ou la liste des conteneurs en marche changent
+                try {
+                    if (($maintenant - $bibControleA).TotalSeconds -ge 60) {
+                        $bibControleA = $maintenant
+                        $qBib = if ([IO.File]::Exists($cheminBib)) { [IO.File]::GetLastWriteTimeUtc($cheminBib) } else { [datetime]::MinValue }
+                        if ($qBib -ne $bibLuQuand) {
+                            $bibLuQuand = $qBib; $bibLues = $(if ($qBib -ne [datetime]::MinValue) { Read-BibliothequesConteneurs -Chemin $cheminBib } else { $null }); $bibARefaire = $true
+                            # un conteneur relu (mis à jour) : ses fichiers et ses paquets nouveaux sont demandés sans attendre
+                            if ($null -eq $empJsEnVol) { $empJsProchain = $maintenant }; if ($null -eq $osvEnVol) { $osvProchain = $maintenant.AddMinutes(2) }
+                        }
+                        $bibEnMarche = if ($conteneursEtat -and -not $conteneursEtat.erreur) { [string[]]@($conteneursEtat.liste | Where-Object { [string]$_.etat -eq 'running' } | ForEach-Object { [string]$_.nom }) } else { $null }
+                        $sigM = if ($null -eq $bibEnMarche) { '-' } else { $bibEnMarche -join '|' }
+                        if ($sigM -ne $bibSigMarche) { $bibSigMarche = $sigM; $bibARefaire = $true }
+                    }
+                    if ($bibARefaire) {
+                        $bibARefaire = $false
+                        $kevB = [System.Collections.Generic.HashSet[string]]::new([string[]]@(@($kevCache.ids) | ForEach-Object { [string]$_ }))
+                        $bb = Get-BilanBibliotheques -Lus $bibLues -Empreintes $empJs -Osv $osvBib -Kev $kevB -EnMarche $bibEnMarche -OsvLu ([string]$osvBib.lu) -OsvErreur $osvErreur -EmpErreur $empJsErreur
+                        $bibResume = $bb.resume
+                        $Partage.Bibliotheques = ConvertTo-Json -InputObject $bb.api -Depth 10 -Compress
+                        $Partage.BibliothequesResume = [ordered]@{ installe = [bool]$bibResume.installe; lu = [string]$bibResume.lu; n = [int]$bibResume.n; nf = [int]$bibResume.nf; kev = [int]$bibResume.kev
+                            enAttente = [int]$bibResume.enAttente; osvEnAttente = [int]$bibResume.osvEnAttente; osvLu = [string]$bibResume.osvLu; osvErreur = $osvErreur; empErreur = $empJsErreur }
+                    }
+                } catch { $Partage.Erreur = "Bibliothèques des conteneurs : $($_.Exception.Message)" }
+
                 # (lot 151) PHARE SE SURVEILLE : ce qu'il occupe et la place de son disque, toutes les dix minutes (Stockage.ps1) ;
                 # le cache de la carte ramené sous son plafond, toutes les heures
                 try {
@@ -5389,7 +5490,7 @@ if ($muettes.Count) {
                         recents = @($servicesRecents.ToArray())
                     }
                     # (lot 75) les conteneurs Docker du serveur qui héberge Phare, pour la fiche de cette machine
-                    conteneurs   = $(if ($conteneursEtat -and -not $conteneursEtat.erreur) { [ordered]@{ ip = [string]$ipLocale; lu = [string]$conteneursEtat.lu; liste = @($conteneursEtat.liste); versions = $versionsBilan } } else { $null })
+                    conteneurs   = $(if ($conteneursEtat -and -not $conteneursEtat.erreur) { [ordered]@{ ip = [string]$ipLocale; lu = [string]$conteneursEtat.lu; liste = @($conteneursEtat.liste); versions = $versionsBilan; bibliotheques = $bibResume } } else { $null })
                     # le résumé du matin : son réglage et son dernier envoi (l'aperçu : /api/resume-matin)
                     resumeMatin  = [ordered]@{
                         actif = [bool]($sResume -and $sResume.actif); heure = $heureResume.ToString('hh\:mm'); jours = @($joursResume)
@@ -6727,6 +6828,10 @@ try {
                 $j = if ($ipQ -and $Partage.Switchs.ContainsKey($ipQ)) { $Partage.Switchs[$ipQ] } else { '{}' }
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes($j)) -Type $typesMime['.json']
             }
+            elseif ($chemin -eq '/api/bibliotheques') {
+                # (lot 175) les bibliothèques de chaque conteneur et leurs failles connues (onglet Sécurité › Conteneurs)
+                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes([string]$Partage.Bibliotheques)) -Type $typesMime['.json']
+            }
             elseif ($chemin -eq '/api/prises-bornes') {
                 # les prises des bornes Wi-Fi, pour le BPDU Guard (onglet Sécurité)
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes([string]$Partage.PrisesBornes)) -Type $typesMime['.json']
@@ -6912,7 +7017,7 @@ try {
                     # (lot 117) les baux DHCP reçus : le nombre d'adresses, et par serveur l'heure du dernier envoi
                     dhcp = $Partage.Dhcp
                     # (lot 118) les versions lues dans les conteneurs, et celles à risque
-                    versionsConteneurs = $Partage.VersionsConteneurs } | ConvertTo-Json -Depth 4
+                    versionsConteneurs = $Partage.VersionsConteneurs; bibliotheques = $Partage.BibliothequesResume } | ConvertTo-Json -Depth 4
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes($s)) -Type $typesMime['.json']
             }
             else {

@@ -13,22 +13,36 @@ Un conteneur sans « sh » n'est lu que pour son système (/etc/os-release). Pha
                   « docker ps ») et ne relit QUE ceux qui sont nouveaux ou recréés (mise à jour par Castor, docker compose
                   up…), une fois démarrés (30 s, et pas pendant « health: starting »). Les autres ne sont pas touchés.
 Un verrou empêche deux passages en même temps.
+
+(lot 175, 30/11) « Le conteneur boite-a-outils-pdf utilise des bibliothèques JS : lesquelles ? Et pour le reste aussi. »
+    Les BIBLIOTHÈQUES de chaque conteneur en marche, lues dans son système de fichiers depuis l'hôte (/proc/<pid>/root,
+    sans rien lancer dans le conteneur), en LECTURE SEULE et sans jamais suivre un lien symbolique (os.fwalk + O_NOFOLLOW :
+    un lien ne mène jamais hors du conteneur). Un second fichier, dans le dossier de données de Phare :
+    donnees/conteneurs-bibliotheques.json : pour chaque conteneur, les paquets npm installés (node_modules), ceux des
+    fichiers de verrouillage (package-lock.json, hors développement), les paquets PHP (vendor/composer/installed.json,
+    hors développement), les noms et versions écrits dans les bandeaux de licence des fichiers JavaScript (« /*! jQuery
+    v3.7.1 »), et l'EMPREINTE (SHA-256) des fichiers JavaScript sans bandeau — que Phare fait reconnaître ensuite. Rien
+    d'autre : ni contenu de fichier, ni donnée. Les dossiers de données (bases, données Nextcloud…) ne sont pas parcourus.
 """
 import fcntl
+import hashlib
 import io
 import json
 import os
 import re
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
 import datetime
 import threading
+import time
 
 SORTIE = '/mnt/docker-data/docker-shared/phare/donnees/conteneurs-versions.json'
+SORTIE_BIB = '/mnt/docker-data/docker-shared/phare/donnees/conteneurs-bibliotheques.json'   # (lot 175)
 VERROU = '/run/phare-versions-conteneurs.lock'   # (lot 150)
 DOCKER = '/usr/bin/docker'
 DELAI_S = 20          # par conteneur
@@ -176,6 +190,312 @@ def lire_conteneur(identifiant):
     return res
 
 
+# ------------------------------------------------------------------ (lot 175) les bibliothèques ---
+RACINE_PROC = '/proc/%d/root'   # la racine d'un conteneur, vue de l'hôte (son processus principal)
+BIB_DELAI_S = 150            # par conteneur : au-delà, la lecture s'arrête (« partiel »)
+BIB_MAXI_ENTREES = 400000    # fichiers et dossiers vus, par conteneur
+BIB_MAXI_JS = 30_000_000     # un fichier JavaScript plus gros n'est pas lu
+BIB_MAXI_JSON = 60_000_000   # fichier de verrouillage, installed.json
+BIB_MAXI_PAQUETS = 25000
+BIB_MAXI_EMPREINTES = 8000
+BIB_MAXI_BANDEAUX = 3000
+# jamais parcourus : le système, les journaux, les bases, la documentation
+BIB_EXCLUS = {
+    'proc', 'sys', 'dev', 'run', 'tmp', 'boot', 'lost+found', 'var/tmp', 'var/cache', 'var/log', 'var/lib/apt', 'var/lib/dpkg',
+    'var/lib/apk', 'var/lib/mysql', 'var/lib/postgresql', 'var/lib/redis', 'var/lib/valkey', 'var/lib/mongodb', 'var/lib/docker',
+    'usr/share/doc', 'usr/share/man', 'usr/share/info', 'usr/share/locale', 'usr/share/i18n', 'usr/share/zoneinfo', 'usr/include',
+    'usr/lib/locale', 'usr/share/nodejs',
+    # les outils de Node.js lui-même (npm, corepack) : livrés avec Node.js, ils ne sont pas l'application
+    'usr/local/lib/node_modules/npm', 'usr/local/lib/node_modules/corepack', 'usr/lib/node_modules/npm', 'usr/lib/node_modules/corepack',
+}
+BIB_NOMS_EXCLUS = {'.git', '.svn', '.hg', '.cache', '.npm', '.yarn', '.pnpm-store', '__pycache__'}
+RE_NOM_PAQUET = re.compile(r'^(?:@[a-z0-9][\w.~-]{0,100}/)?[a-z0-9][\w.~-]{0,100}$', re.I)
+RE_NOM_PHP = re.compile(r'^[a-z0-9][\w.-]{0,100}/[a-z0-9][\w.-]{0,100}$', re.I)
+RE_VERSION_BIB = re.compile(r'^v?([0-9][0-9A-Za-z.+~-]{0,63})$')
+# un commentaire « /*! … », « /** @license … » ou « //! » : un nom, puis sa version dans les 160 premiers caractères
+RE_BANDEAU = re.compile(rb'(?:/\*[*!]|//!)[ \t\r\n*]*(?:@license[ \t]+)?([A-Za-z@][\w@./+-]{1,40}(?:[ \t]+[A-Z][\w.-]{1,20})?)[ \t]*(?:[-:,|]|version[ \t]*:?)?[ \t]*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\b')
+BANDEAUX_SPECIAUX = (
+    (re.compile(rb'pdfjsVersion\s*=\s*["\'](\d+\.\d+\.\d+)'), 'pdfjs-dist'),
+    (re.compile(rb'TinyMCE version (\d+\.\d+\.\d+)'), 'tinymce'),
+    (re.compile(rb'//! moment\.js\s*//! version : (\d+\.\d+\.\d+)'), 'moment'),
+    (re.compile(rb'XLSX\.version\s*=\s*["\'](\d+\.\d+\.\d+)'), 'xlsx'),
+)
+# Nextcloud : « monfichier.js.license » liste les paquets inclus (« - nom » puis « - version: x »)
+RE_LICENCE_NC = re.compile(rb'^- ([@\w./-]{1,214})[ \t]*\r?\n[ \t]+- version: v?([0-9][0-9A-Za-z.+~-]{0,63})', re.M)
+
+
+def _chemin(rel, nom=''):
+    """Le chemin dans le conteneur (rel : relatif à sa racine), borné, sans caractère de contrôle."""
+    p = '/' + '/'.join(x for x in (rel, nom) if x)
+    p = re.sub(r'[\x00-\x1f\x7f]', '?', p)
+    return p if len(p) <= 200 else p[:96] + '…' + p[-96:]
+
+
+def _version(v):
+    m = RE_VERSION_BIB.match(str(v or '').strip())
+    return m.group(1) if m else ''
+
+
+def _lire(nom, dir_fd, maxi):
+    """Un fichier ORDINAIRE, sans suivre de lien (O_NOFOLLOW), lu jusqu'à maxi octets ; None sinon (ou s'il est plus gros)."""
+    try:
+        fd = os.open(nom, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0), dir_fd=dir_fd)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > maxi:
+            return None
+        morceaux = []
+        reste = st.st_size
+        while reste > 0:
+            b = os.read(fd, min(reste, 1 << 20))
+            if not b:
+                break
+            morceaux.append(b)
+            reste -= len(b)
+        return b''.join(morceaux)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def _json(nom, dir_fd, maxi):
+    b = _lire(nom, dir_fd, maxi)
+    if b is None:
+        return None
+    try:
+        return json.loads(b.decode('utf-8', 'replace'))
+    except ValueError:
+        return None
+
+
+class Inventaire:
+    """Ce qu'on trouve dans un conteneur : paquets (exacts), bandeaux (lus dans le code), empreintes (à reconnaître)."""
+
+    def __init__(self):
+        self.paquets = {}      # (eco, nom, version) -> [eco, nom, version, source, chemin]
+        self.bandeaux = {}     # (nom, version) -> [nom, version, chemin]
+        self.empreintes = {}   # sha256 -> [sha256, taille, chemin]
+
+    def paquet(self, eco, nom, version, source, chemin):
+        nom = str(nom or '').strip()
+        v = _version(version)
+        ok = RE_NOM_PAQUET.match(nom) if eco == 'npm' else RE_NOM_PHP.match(nom)
+        if not ok or not v or len(self.paquets) >= BIB_MAXI_PAQUETS:
+            return
+        if eco == 'Packagist':
+            nom = nom.lower()   # les noms composer ne distinguent pas la casse
+        self.paquets.setdefault((eco, nom, v), [eco, nom, v, source, chemin])
+
+    def bandeau(self, nom, version, chemin):
+        nom = re.sub(r'\s+', ' ', nom).strip()
+        if len(self.bandeaux) < BIB_MAXI_BANDEAUX and nom and version:
+            self.bandeaux.setdefault((nom, version), [nom, version, chemin])
+
+
+def _lire_verrou(j, inv, chemin):
+    """package-lock.json : les paquets de l'application, sans ceux du développement."""
+    if not isinstance(j, dict):
+        return
+    paquets = j.get('packages')
+    if isinstance(paquets, dict):                       # lockfileVersion 2 et 3
+        for cle, p in paquets.items():
+            if not cle or not isinstance(p, dict) or p.get('dev') is True or p.get('link') is True:
+                continue
+            nom = p.get('name') if isinstance(p.get('name'), str) else cle.rsplit('node_modules/', 1)[-1]
+            inv.paquet('npm', nom, p.get('version'), 'verrou', chemin)
+        return
+
+    def parcourir(deps):                                 # lockfileVersion 1
+        if not isinstance(deps, dict):
+            return
+        for nom, p in deps.items():
+            if isinstance(p, dict) and p.get('dev') is not True:
+                inv.paquet('npm', nom, p.get('version'), 'verrou', chemin)
+                parcourir(p.get('dependencies'))
+    parcourir(j.get('dependencies'))
+
+
+def _lire_composer(j, inv, chemin):
+    """vendor/composer/installed.json : les paquets PHP, sans ceux du développement."""
+    dev = set()
+    if isinstance(j, dict):
+        dev = {str(x).lower() for x in (j.get('dev-package-names') or []) if isinstance(x, str)}
+        liste = j.get('packages')
+    else:
+        liste = j
+    for p in liste if isinstance(liste, list) else []:
+        if isinstance(p, dict) and isinstance(p.get('name'), str) and p['name'].lower() not in dev:
+            inv.paquet('Packagist', p['name'], p.get('version'), 'composer', chemin)
+
+
+def _lire_js(nom, dir_fd, rel, inv):
+    """Un fichier JavaScript hors node_modules : ses bandeaux de licence ; sans bandeau, son empreinte."""
+    b = _lire(nom, dir_fd, BIB_MAXI_JS)
+    if b is None or len(b) < 200:
+        return
+    chemin = _chemin(rel, nom)
+    vus = False
+    for m in RE_BANDEAU.finditer(b):
+        inv.bandeau(m.group(1).decode('utf-8', 'replace'), m.group(2).decode('ascii', 'replace'), chemin)
+        vus = True
+    for rx, lib in BANDEAUX_SPECIAUX:
+        m = rx.search(b)
+        if m:
+            inv.bandeau(lib, m.group(1).decode('ascii', 'replace'), chemin)
+            vus = True
+    if not vus and len(b) >= 2048 and len(inv.empreintes) < BIB_MAXI_EMPREINTES:
+        h = hashlib.sha256(b).hexdigest()
+        inv.empreintes.setdefault(h, [h, len(b), chemin])
+
+
+def inventorier(racine_fd, delai=BIB_DELAI_S):
+    """Parcourt un système de fichiers (racine_fd : un dossier ouvert) SANS suivre de lien. Rend (Inventaire, entrées, partiel)."""
+    inv = Inventaire()
+    debut = time.monotonic()
+    entrees = 0
+    partiel = False
+    for rel, dossiers, fichiers, dfd in os.fwalk('.', dir_fd=racine_fd, follow_symlinks=False):
+        entrees += len(dossiers) + len(fichiers)
+        if entrees > BIB_MAXI_ENTREES or time.monotonic() - debut > delai:
+            partiel = True
+            dossiers[:] = []
+            break
+        r = rel[2:] if rel.startswith('./') else ('' if rel == '.' else rel)
+        # les données d'une instance Nextcloud (fichier « .ocdata ») : jamais parcourues
+        if '.ocdata' in fichiers:
+            dossiers[:] = []
+            continue
+        dossiers[:] = [d for d in dossiers if d not in BIB_NOMS_EXCLUS and (r + '/' + d if r else d) not in BIB_EXCLUS]
+        morceaux = r.split('/') if r else []
+        if 'node_modules' in morceaux:
+            i = len(morceaux) - 1 - morceaux[::-1].index('node_modules')
+            reste = morceaux[i + 1:]
+            if not reste or (len(reste) == 1 and reste[0].startswith('@')):
+                continue                                  # node_modules, ou un @scope : on descend dans les paquets
+            if reste[0] == '.pnpm':                       # pnpm : node_modules/.pnpm/<nom>@<version>/node_modules/<nom>
+                if len(reste) == 2:
+                    dossiers[:] = ['node_modules'] if 'node_modules' in dossiers else []
+                elif len(reste) > 2:
+                    dossiers[:] = []
+                continue
+            if len(reste) == 1 or (len(reste) == 2 and reste[0].startswith('@')):
+                if 'package.json' in fichiers:
+                    p = _json('package.json', dfd, 1_000_000)
+                    if isinstance(p, dict):
+                        inv.paquet('npm', p.get('name'), p.get('version'), 'installe', _chemin(r))
+                dossiers[:] = ['node_modules'] if 'node_modules' in dossiers else []   # seulement ses propres dépendances
+                continue
+            dossiers[:] = []
+            continue
+        dans_vendor = 'vendor' in morceaux
+        for f in fichiers:
+            if f == 'package-lock.json' and not dans_vendor and 'node_modules' not in dossiers:
+                _lire_verrou(_json(f, dfd, BIB_MAXI_JSON), inv, _chemin(r, f))
+            elif f == 'installed.json' and r.endswith('vendor/composer'):
+                _lire_composer(_json(f, dfd, BIB_MAXI_JSON), inv, _chemin(r, f))
+            elif f.endswith(('.js', '.mjs', '.cjs')):
+                _lire_js(f, dfd, r, inv)
+            elif f.endswith('.LICENSE.txt'):
+                b = _lire(f, dfd, 2_000_000)
+                if b:
+                    for m in RE_BANDEAU.finditer(b):
+                        inv.bandeau(m.group(1).decode('utf-8', 'replace'), m.group(2).decode('ascii', 'replace'), _chemin(r, f))
+            elif f.endswith('.js.license'):
+                b = _lire(f, dfd, 2_000_000)
+                if b:
+                    for m in RE_LICENCE_NC.finditer(b):
+                        inv.paquet('npm', m.group(1).decode('utf-8', 'replace'), m.group(2).decode('ascii', 'replace'), 'licence', _chemin(r, f))
+    return inv, entrees, partiel
+
+
+def lire_bibliotheques(identifiant):
+    """Les bibliothèques d'un conteneur en marche, lues depuis l'hôte dans /proc/<pid>/root."""
+    res = {'paquets': [], 'bandeaux': [], 'empreintes': [], 'fichiers': 0, 'duree': 0, 'partiel': False, 'erreur': ''}
+    code, brut = lancer(['inspect', '--format', '{{.State.Pid}}', identifiant], delai=15, maxi=64)
+    try:
+        pid = int(brut.decode('ascii', 'replace').strip() or '0')
+    except ValueError:
+        pid = 0
+    if code != 0 or pid <= 0:
+        res['erreur'] = 'conteneur introuvable'
+        return res
+    try:
+        racine_fd = os.open(RACINE_PROC % pid, os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_CLOEXEC', 0))
+    except OSError:
+        res['erreur'] = 'système de fichiers illisible'
+        return res
+    debut = time.monotonic()
+    try:
+        inv, entrees, partiel = inventorier(racine_fd)
+    except OSError as e:
+        res['erreur'] = 'lecture interrompue (%s)' % e.__class__.__name__
+        return res
+    finally:
+        os.close(racine_fd)
+    res.update(paquets=sorted(inv.paquets.values()), bandeaux=sorted(inv.bandeaux.values()), empreintes=sorted(inv.empreintes.values(), key=lambda x: x[2]),
+               fichiers=entrees, duree=round(time.monotonic() - debut, 1), partiel=partiel)
+    return res
+
+
+def ecrire(chemin, doc):
+    """Écrit le fichier d'un coup (fichier temporaire puis renommage), lisible par Phare."""
+    dossier = os.path.dirname(chemin)
+    fd, temporaire = tempfile.mkstemp(prefix='.' + os.path.basename(chemin) + '.', dir=dossier)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(doc, f, ensure_ascii=True, separators=(',', ':'))
+    os.chmod(temporaire, 0o644)
+    os.replace(temporaire, chemin)
+
+
+def ancienne_lecture_bib():
+    try:
+        with open(SORTIE_BIB, encoding='utf-8') as f:
+            doc = json.load(f)
+        return {c['id']: c for c in doc.get('conteneurs', []) if isinstance(c, dict) and isinstance(c.get('id'), str)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def passe_bibliotheques(lignes, si_change, maintenant):
+    """(lot 175) Les bibliothèques des conteneurs en marche ; en « si-change », seulement les nouveaux ou recréés."""
+    avant = ancienne_lecture_bib() if si_change else None
+    if si_change and avant is None:
+        si_change = False
+    try:
+        os.nice(10)   # en douceur : le serveur sert d'abord ses applications
+    except OSError:
+        pass
+    conteneurs = []
+    relus = 0
+    for identifiant, nom, statut in lignes:
+        nom = nom.split(',')[0].strip()
+        if not re.match(r'^[0-9a-f]{12}$', identifiant) or not re.match(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$', nom):
+            continue
+        if si_change:
+            if identifiant in avant:
+                conteneurs.append(avant[identifiant])
+                continue
+            if pas_encore_pret(statut):
+                continue
+        r = lire_bibliotheques(identifiant)
+        relus += 1
+        r.update(nom=nom, id=identifiant, lu=maintenant)
+        conteneurs.append(r)
+    if si_change and not relus and not (set(avant) - {c['id'] for c in conteneurs}):
+        return
+    if not os.path.isdir(os.path.dirname(SORTIE_BIB)):
+        return
+    ecrire(SORTIE_BIB, {'lu': maintenant, 'hote': socket.gethostname(), 'version': 1, 'conteneurs': conteneurs})
+    print('bibliothèques : %d conteneurs, écrit dans %s' % (len(conteneurs), SORTIE_BIB))
+    for c in conteneurs:
+        print('  %-28s %5d paquets, %4d bandeaux, %5d empreintes, %7d entrées, %5.1f s%s%s' % (
+            c['nom'], len(c['paquets']), len(c['bandeaux']), len(c['empreintes']), c['fichiers'], c['duree'],
+            ' PARTIEL' if c['partiel'] else '', ' — ' + c['erreur'] if c['erreur'] else ''))
+
+
 RE_DEMARRE = re.compile(r'^Up (\d+) seconds?\b')
 
 
@@ -230,27 +550,27 @@ def main():
         r = lire_conteneur(identifiant)
         relus += 1
         conteneurs.append({'nom': nom, 'id': identifiant, 'os': r['os'], 'osv': r['osv'], 'logiciels': r['logiciels'], 'distro': r['distro'], 'erreur': r['erreur'], 'lu': maintenant})
+    rien_de_neuf = False
     if si_change:
         partis = set(avant) - {c['id'] for c in conteneurs}
-        if not relus and not partis:
-            return 0                                    # rien de neuf : le fichier n'est pas touché
-    _, v = lancer(['version', '--format', '{{.Server.Version}}'], delai=10)
-    moteur = v.decode('utf-8', 'replace').strip()
-    doc = {'lu': maintenant, 'hote': socket.gethostname(),
-           'docker': moteur if re.match(r'^[0-9][0-9A-Za-z.+~_-]{0,39}$', moteur) else '', 'conteneurs': conteneurs}
-    dossier = os.path.dirname(SORTIE)
-    if not os.path.isdir(dossier):
-        print('dossier absent : ' + dossier, file=sys.stderr)
-        return 1
-    fd, temporaire = tempfile.mkstemp(prefix='.conteneurs-versions.', dir=dossier)
-    with os.fdopen(fd, 'w', encoding='utf-8') as f:
-        json.dump(doc, f, ensure_ascii=True)
-    os.chmod(temporaire, 0o644)
-    os.replace(temporaire, SORTIE)
-    avec = sum(1 for c in conteneurs if c['logiciels'] or c['os'])
-    print('%d conteneurs lus, %d avec des versions ; écrit dans %s' % (len(conteneurs), avec, SORTIE))
-    for c in conteneurs:
-        print('  %-28s %s %s  %s' % (c['nom'], c['os'] or '-', c['osv'], ', '.join(k + ' ' + x + (' [' + c['distro'][k] + ']' if k in c['distro'] else '') for k, x in c['logiciels'].items()) or c['erreur'] or 'rien de connu'))
+        rien_de_neuf = not relus and not partis          # le fichier des versions n'est pas touché
+    if not rien_de_neuf:
+        _, v = lancer(['version', '--format', '{{.Server.Version}}'], delai=10)
+        moteur = v.decode('utf-8', 'replace').strip()
+        doc = {'lu': maintenant, 'hote': socket.gethostname(),
+               'docker': moteur if re.match(r'^[0-9][0-9A-Za-z.+~_-]{0,39}$', moteur) else '', 'conteneurs': conteneurs}
+        dossier = os.path.dirname(SORTIE)
+        if not os.path.isdir(dossier):
+            print('dossier absent : ' + dossier, file=sys.stderr)
+            return 1
+        ecrire(SORTIE, doc)
+        avec = sum(1 for c in conteneurs if c['logiciels'] or c['os'])
+        print('%d conteneurs lus, %d avec des versions ; écrit dans %s' % (len(conteneurs), avec, SORTIE))
+        for c in conteneurs:
+            print('  %-28s %s %s  %s' % (c['nom'], c['os'] or '-', c['osv'], ', '.join(k + ' ' + x + (' [' + c['distro'][k] + ']' if k in c['distro'] else '') for k, x in c['logiciels'].items()) or c['erreur'] or 'rien de connu'))
+    # (lot 175) puis les bibliothèques (leur propre fichier, leur propre « si-change »)
+    if '--sans-bibliotheques' not in sys.argv[1:]:
+        passe_bibliotheques(lignes, '--si-change' in sys.argv[1:], maintenant)
     return 0
 
 

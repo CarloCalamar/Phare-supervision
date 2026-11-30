@@ -8,21 +8,25 @@
 # (toutes les six heures, en root ; lot 150 : plus, toutes les deux minutes, les seuls conteneurs nouveaux ou recréés) et la
 # lance une fois. Relancer ce script met à jour une installation existante. Lecture seule : « docker exec » des commandes de version, un seul
 # fichier écrit (donnees/conteneurs-versions.json de Phare).
+# (lot 175) Le même passage lit aussi les BIBLIOTHÈQUES de chaque conteneur (npm, composer, bandeaux de licence, empreintes des
+# fichiers JavaScript), depuis l'hôte, en lecture seule et sans suivre de lien : un second fichier, donnees/conteneurs-bibliotheques.json.
 set -e
 CIBLE=/usr/local/sbin/phare-versions-conteneurs
 TACHE=/etc/cron.d/phare-versions-conteneurs
 JSON=/mnt/docker-data/docker-shared/phare/donnees/conteneurs-versions.json
+JSON_BIB=/mnt/docker-data/docker-shared/phare/donnees/conteneurs-bibliotheques.json
 [ "$(id -u)" = 0 ] || { echo "À lancer avec sudo : sudo sh $0"; exit 1; }
 
 if [ "$1" = "--retirer" ]; then
-  rm -f "$CIBLE" "$TACHE" "$JSON"
-  echo "Retiré : $CIBLE, $TACHE et $JSON"
+  rm -f "$CIBLE" "$TACHE" "$JSON" "$JSON_BIB"
+  echo "Retiré : $CIBLE, $TACHE, $JSON et $JSON_BIB"
   exit 0
 fi
 
 ICI=$(cd "$(dirname "$0")" && pwd)
 [ -f "$ICI/phare-versions-conteneurs" ] || { echo "Fichier manquant : $ICI/phare-versions-conteneurs"; exit 1; }
 [ -x /usr/bin/python3 ] || { echo "python3 manque"; exit 1; }
+/usr/bin/python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' || { echo "python3 3.8 ou plus requis"; exit 1; }
 [ -x /usr/bin/docker ] || { echo "docker manque"; exit 1; }
 [ -d "$(dirname "$JSON")" ] || { echo "Dossier de données de Phare introuvable : $(dirname "$JSON")"; exit 1; }
 

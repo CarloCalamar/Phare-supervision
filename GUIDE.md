@@ -33,6 +33,7 @@ oublier ou changer un réglage.
 | **DHCP** | Baux du serveur DHCP, si le petit script `outils/dhcp` y est installé. | à chaque envoi du script |
 | **CERT-FR** | Avis de sécurité, rapprochés des logiciels et versions présents sur le parc. | toutes les heures |
 | **Services en ligne** | État de Microsoft 365 et d'autres services externes. | toutes les 5 min |
+| **Conteneurs Docker** | Le lecteur installé sur l'hôte Docker : versions des logiciels de chaque conteneur, et ses bibliothèques (JavaScript, PHP). Les fichiers sans nom de version sont reconnus par jsDelivr d'après leur empreinte ; les failles connues viennent d'OSV.dev. | toutes les 6 h, et dans les 2 min pour un conteneur recréé ; failles : chaque jour |
 
 Pour reconnaître les équipements, Phare s'appuie aussi sur le **profil réseau** : les conventions d'adressage du
 parc (« le routeur d'un site est en .150 », « les switchs sont entre .231 et .240 »…). Ces conventions se règlent
@@ -117,7 +118,7 @@ dans l'ordre du menu.
 | Avis du CERT-FR | Seulement ceux qui touchent un logiciel ou un matériel présent sur le parc. |
 | Mises à jour et hygiène | Logiciels à mettre à jour (la pastille de l'onglet les compte), SMBv1, FTP en clair, communautés SNMP par défaut, agents NSClient++ anciens. Pour chaque point : **comment corriger**. |
 | Infrastructure et sites | Versions vulnérables (iLO, ESXi, switchs…) et exposition par site. |
-| Conteneurs | Images Docker à mettre à jour. |
+| Conteneurs | Images Docker à mettre à jour, avec la marche à suivre. En bas de chaque carte, **Bibliothèques** : le compte, puis, déplié, celles qui ont une faille connue (gravité, version qui corrige, lien vers l'avis) et la liste complète. C'est une information, pas une alerte. |
 | BPDU Guard | Les prises des switchs et des bornes Wi-Fi, site par site : où activer sans risque cette protection contre les boucles. |
 
 Un défaut répandu sur tout le parc (par exemple une communauté SNMP « public ») est **signalé ici, en information**.

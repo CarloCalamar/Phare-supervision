@@ -201,7 +201,11 @@ qui tournent, alertes en grand, fenêtre « hors service » ; la nuit, l'écran 
 - **UniFi** (`unifi`) : bornes, switchs, clients, branchements.
 - **Baux DHCP** (serveur DHCP Windows) : `outils/dhcp/Installer-Phare-Baux-DHCP.ps1` sur le serveur DHCP pousse ses
   baux vers Phare (`dhcp.jeton` dans `config.json`, le même jeton dans le script ; `-Phare https://votre-phare`).
-- **Versions dans les conteneurs Docker** : `outils/conteneurs/` (lecture des images, sur l'hôte Docker).
+- **Versions et bibliothèques dans les conteneurs Docker** : `outils/conteneurs/` — sur l'hôte Docker,
+  `sudo sh installer-versions-conteneurs.sh` (relancer le même script pour mettre à jour). Lecture seule, toutes les six
+  heures et dans les deux minutes pour un conteneur recréé : les versions des logiciels (PHP, nginx, MariaDB…) et les
+  bibliothèques (npm, composer, bandeaux de licence, empreintes des fichiers JavaScript). Phare fait reconnaître les
+  empreintes par jsDelivr et demande les failles connues à OSV.dev (seuls partent une empreinte, un nom et une version).
 - **Référentiel documenté** : `outils/Importer-Referentiel.ps1` lit un schéma réseau HTML d'un format précis
   (celui du parc d'origine) — à adapter pour un autre document.
 
