@@ -1,0 +1,23 @@
+# Phare : le port 8777 REFUSÉ depuis le réseau local — à poser seulement si Phare est servi en HTTPS par un proxy
+# (nginx, Traefik…) sur le même hôte. Phare tourne en « network_mode: host » : sans cette règle, son interface resterait
+# joignable en HTTP clair sur http://<serveur>:8777, à côté de l'adresse HTTPS. Le proxy, lui, le joint par 127.0.0.1.
+#
+# Mise en place (en root) :
+#   1. remplacer « ens192 » ci-dessous par l'interface réseau du serveur (« ip -br link » la donne) ;
+#   2. cp phare-port-8777.service /etc/systemd/system/ && systemctl daemon-reload
+#   3. systemctl enable --now phare-port-8777.service
+#   4. vérifier depuis un poste : http://<serveur>:8777 est refusé, l'adresse HTTPS répond.
+# Retirer : systemctl disable --now phare-port-8777.service && rm /etc/systemd/system/phare-port-8777.service
+[Unit]
+Description=Phare : port 8777 refusé depuis le réseau local (réservé au proxy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -C INPUT -i ens192 -p tcp --dport 8777 -j REJECT --reject-with tcp-reset 2>/dev/null || iptables -I INPUT -i ens192 -p tcp --dport 8777 -j REJECT --reject-with tcp-reset'
+ExecStop=/bin/sh -c 'iptables -D INPUT -i ens192 -p tcp --dport 8777 -j REJECT --reject-with tcp-reset 2>/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target

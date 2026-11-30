@@ -181,6 +181,10 @@ Phare parle HTTP ; mettez un mandataire inverse HTTPS devant (nginx, Traefik…)
 ce qui n'arrive ni par ce mandataire ni par la boucle locale est renvoyé vers `auth.adresseHttps` (un ancien favori
 en `http://…:8777` ne fait plus passer les mots de passe en clair).
 
+Avec un mandataire sur le même hôte, fermez aussi le port 8777 au réseau local : `outils/serveur/phare-port-8777.service`
+(une règle iptables posée au démarrage ; remplacez `ens192` par l'interface du serveur — la marche à suivre est en tête
+du fichier). Le mandataire, lui, joint Phare par `127.0.0.1`.
+
 ## 10. Mode télé
 
 Le bouton **Mode télé** (ou `?tele=1` dans l'adresse) affiche Phare en plein écran pour un mur ou une télé : scènes
@@ -201,15 +205,32 @@ qui tournent, alertes en grand, fenêtre « hors service » ; la nuit, l'écran 
 - **UniFi** (`unifi`) : bornes, switchs, clients, branchements.
 - **Baux DHCP** (serveur DHCP Windows) : `outils/dhcp/Installer-Phare-Baux-DHCP.ps1` sur le serveur DHCP pousse ses
   baux vers Phare (`dhcp.jeton` dans `config.json`, le même jeton dans le script ; `-Phare https://votre-phare`).
-- **Versions et bibliothèques dans les conteneurs Docker** : `outils/conteneurs/` — sur l'hôte Docker,
-  `sudo sh installer-versions-conteneurs.sh` (relancer le même script pour mettre à jour). Lecture seule, toutes les six
-  heures et dans les deux minutes pour un conteneur recréé : les versions des logiciels (PHP, nginx, MariaDB…) et les
-  bibliothèques (npm, composer, bandeaux de licence, empreintes des fichiers JavaScript). Phare fait reconnaître les
-  empreintes par jsDelivr et demande les failles connues à OSV.dev (seuls partent une empreinte, un nom et une version).
+- **Conteneurs Docker** (onglet Sécurité › Conteneurs, tuile Docker de l'accueil) : sur l'hôte Docker, depuis
+  `outils/conteneurs/`, **`sudo sh installer-versions-conteneurs.sh`** — une seule commande pose les deux tâches (voir
+  le récapitulatif ci-dessous) ; `--donnees /chemin/de/phare/donnees` si le dossier n'est pas trouvé seul. Relancer le
+  même script met à jour ; `--retirer` enlève tout. Phare fait reconnaître les fichiers JavaScript par jsDelivr (leur
+  empreinte) et demande les failles connues à OSV.dev : seuls partent une empreinte, un nom et une version.
 - **Référentiel documenté** : `outils/Importer-Referentiel.ps1` lit un schéma réseau HTML d'un format précis
   (celui du parc d'origine) — à adapter pour un autre document.
 
-## 12. Sauvegarder, mettre à jour
+## 12. Récapitulatif : ce qui tourne autour de Phare
+
+Phare lui-même tient dans son conteneur et n'a besoin de **rien d'autre** pour superviser le réseau. Ce qui suit est
+facultatif : chaque élément ajoute une source d'information. Tout est dans le dépôt.
+
+| Où | Quoi | Quand | Sans lui | Mise en place |
+|---|---|---|---|---|
+| Hôte Docker (root) | **Liste des conteneurs** — `/usr/local/sbin/phare-conteneurs` → `donnees/conteneurs.json` | toutes les 15 s (`/etc/cron.d/phare-conteneurs`) | pas de vue des conteneurs, ni d'alerte quand l'un s'arrête ou redémarre en boucle | `sudo sh outils/conteneurs/installer-versions-conteneurs.sh` |
+| Hôte Docker (root) | **Versions et bibliothèques** des conteneurs — `/usr/local/sbin/phare-versions-conteneurs` → `donnees/conteneurs-versions.json`, `conteneurs-bibliotheques.json` | toutes les 6 h, et toutes les 2 min les conteneurs recréés (`/etc/cron.d/phare-versions-conteneurs`) | versions d'après les étiquettes des images seulement, pas de bibliothèques | la même commande |
+| Hôte Docker (root) | **Port 8777 fermé au réseau local** — service systemd `phare-port-8777` | au démarrage | Phare reste joignable en HTTP clair à côté du HTTPS | § 9, `outils/serveur/phare-port-8777.service` |
+| Serveur DHCP Windows | **Baux DHCP** poussés vers Phare — tâche planifiée | toutes les 15 min | noms des appareils sans DNS moins bien reconnus | § 11, `outils/dhcp/Installer-Phare-Baux-DHCP.ps1` |
+| Serveurs Windows (GPO) | **Agent NSClient++** | au démarrage (installation, mise à jour) | pas de mémoire, disques, services des serveurs | § 7, `outils/nsclient/Installer-NSClient.ps1` |
+
+Pour voir ce qui est en place sur l'hôte Docker : `ls /etc/cron.d/phare-* /usr/local/sbin/phare-*` et
+`systemctl status phare-port-8777`. Les tâches lisent Docker sans rien y changer (`docker ps`, et `docker exec` de
+commandes de version seulement) et n'écrivent que dans `donnees/` de Phare.
+
+## 13. Sauvegarder, mettre à jour
 
 - **Sauvegarder** `config.json` et `donnees/` : c'est tout l'état de Phare.
 - **Mettre à jour** : `git pull`, puis `docker compose restart phare` (ou relancer `pwsh`). `donnees/` et
