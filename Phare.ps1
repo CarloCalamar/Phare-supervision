@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.33'
+$script:VERSION_PHARE = '2.37'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -107,6 +107,11 @@ $Partage.Commandes  = [System.Collections.Concurrent.ConcurrentQueue[string]]::n
 # déclarés ici : le fil web, en mode strict, refuse une clé absente
 $Partage.Tour = $null; $Partage.TourLent = $null
 $Partage.DerniereCommande = $null; $Partage.CommandeLente = $null
+# (lot 185, « j'ai encore des décalages entre le moment où je clique et la prise en compte, on peut pas enlever tout court ce
+# phénomène ? ») chaque commande reçoit un numéro (CmdSeq, donné par le fil web, qui sert une requête à la fois) ; CmdFaite :
+# la dernière dont l'effet est DANS l'état publié — la page l'attend (/api/cmd-faite) au lieu d'attendre sa relecture de 5 s
+$Partage.CmdSeq = 0; $Partage.CmdFaite = 0
+$Partage.RequeteLente = $null   # (lot 186) la requête la plus lente du fil web (10 min), pour /api/sante
 # (lot 70) la mémoire après le dernier ménage : posée à la fin du premier tour — sans cette
 # déclaration, /api/sante répondait « The property 'MemoireApresMenage' cannot be found » d'ici là
 $Partage.MemoireApresMenage = $null
@@ -218,6 +223,48 @@ $collecte = {
             $null = $p.AddScript([string]$Script, $true)
             $p
         }
+        # (lot 186, « on peut pas virer toutes les attentes ? ça fait l'impression que le site lague par moment ») LES OUVRIERS
+        # PERMANENTS : un espace d'exécution chacun, ses fonctions chargées UNE fois, qui fait ce qui attend le réseau — un pas
+        # du relevé (2 à 7 s mesurés), la lecture du contrôleur UniFi (3 à 4 s), l'annuaire — pendant que le tour continue.
+        # Le tour lui confie le travail, repart, et reprend le résultat au tour où il est prêt : une commande n'attend plus
+        # jamais le réseau. Un seul travail à la fois par ouvrier.
+        $nouvelOuvrier = {
+            param([string[]]$Fichiers)
+            $rsO = [runspacefactory]::CreateRunspace(); $rsO.Open()
+            $psO = [powershell]::Create(); $psO.Runspace = $rsO
+            $null = $psO.AddScript('param($f) Set-StrictMode -Off; foreach ($x in $f) { . $x }', $false).AddArgument([string[]]$Fichiers)
+            try { $null = $psO.Invoke() } catch {}
+            $psO.Commands.Clear(); $psO.Streams.ClearStreams()
+            @{ ps = $psO; rs = $rsO; async = $null; scan = $null; debut = $null; avecClients = $false }
+        }
+        # rend le résultat d'un ouvrier dont le travail est fini (ou $null), et le libère
+        $reprendreOuvrier = {
+            param($O)
+            $resO = $null
+            try { $oO = $O.ps.EndInvoke($O.async); if ($oO -and $oO.Count) { $resO = $oO[$oO.Count - 1] } } catch { $resO = @{ erreur = $_.Exception.GetBaseException().Message } }
+            $O.ps.Streams.ClearStreams(); $O.ps.Commands.Clear(); $O.async = $null
+            $resO
+        }
+        $ouvrierReleve = & $nouvelOuvrier @((Join-Path $Racine 'moteur\Sondes.ps1'), (Join-Path $Racine 'moteur\Collecte.ps1'))
+        # la lecture du contrôleur UniFi : les appareils, la version (une fois l'heure), les clients — rien d'autre ne part
+        $script:TravailUnifi = @'
+param($P, $avecClients, $avecVersion)
+$r = @{ apps = @(); clients = @(); version = $null; erreur = ''; erreurClients = $null; avecClients = [bool]$avecClients }
+try { $r.apps = @(Get-AppareilsUnifi -Parametres $P) } catch { $r.erreur = [string]$_.Exception.Message; return $r }
+if ($avecVersion) { try { $r.version = Get-VersionControleurUnifi -Parametres $P } catch {} }
+if ($avecClients) { try { $r.clients = @(Get-ClientsUnifi -Parametres $P) } catch { $r.erreurClients = "clients du contrôleur : $($_.Exception.Message)" } }
+$r
+'@
+        $ouvrierUnifi = $null   # créé au premier besoin (un parc sans contrôleur n'en a pas)
+        # la relecture de l'annuaire (LDAPS) : les ordinateurs, puis l'inventaire des sites ; l'ouvrier est créé à la première relecture
+        $script:TravailAnnuaire = @'
+param($P, $Emp)
+$r = @{ inventaire = $null; ordinateurs = @(); erreur = '' }
+try { $r.ordinateurs = @(Get-OrdinateursAnnuaire -Parametres $P -Empreintes $Emp) } catch { $r.erreur = [string]$_.Exception.Message }
+try { $r.inventaire = Get-InventaireLdap -Parametres $P -Empreintes $Emp -Ordinateurs $r.ordinateurs } catch { if (-not $r.erreur) { $r.erreur = [string]$_.Exception.Message } }
+$r
+'@
+        $ouvrierAnnuaire = $null; $nbEmpA = 0
         # Garde-fou : au-delà de `memoireMaxMo` (4 Go par défaut), Phare se relance —
         # Docker le redémarre — plutôt que d'affamer le serveur qu'il partage.
         $memoireMaxMo = 4096
@@ -1431,6 +1478,8 @@ if ($muettes.Count) {
         # montrent comme ceux des switchs HP.
         $sUnifi = if (($Config.PSObject.Properties.Name -contains 'unifi') -and $Config.unifi) { $Config.unifi } else { $null }
         $unifiActif = [bool]($sUnifi -and $sUnifi.actif -and $sUnifi.url -and -not $Demo)
+        # (lot 186 — essai, copie de démonstration seulement) la lecture UniFi contre un faux contrôleur local
+        if ($Demo -and $env:PHARE_UNIFI_ESSAI -eq '1' -and $sUnifi -and $sUnifi.url) { $unifiActif = $true }
         $unifiCadence = if ($sUnifi -and $sUnifi.cadenceSec) { [math]::Max(30, [int]$sUnifi.cadenceSec) } else { 120 }
         $derniereUnifi = [datetime]::MinValue
         # les compteurs des ports de chaque appareil (Get-AlertesUnifi), et la
@@ -1747,14 +1796,12 @@ if ($muettes.Count) {
         }
         $lireUnifi = {
             try {
-                $apps = @(Get-AppareilsUnifi -Parametres $sUnifi)
-                # la version du contrôleur lui-même (UniFi Network), une fois l'heure :
+                # (lot 186) ce que l'ouvrier UniFi a lu ($resUnifi) : la lecture n'a plus lieu ici, dans le tour
+                if ($resUnifi.erreur) { throw [string]$resUnifi.erreur }
+                $apps = @($resUnifi.apps)
+                # la version du contrôleur lui-même (UniFi Network), lue une fois l'heure par l'ouvrier :
                 # la veille du CERT-FR la compare à ses avis
-                $vlU = if ($etatUnifi.Contains('versionControleurLue')) { [string]$etatUnifi.versionControleurLue } else { '' }
-                if (-not $vlU -or ((Get-Date) - [datetime]$vlU).TotalMinutes -ge 60) {
-                    $etatUnifi.versionControleurLue = (Get-Date).ToString('o')
-                    try { $vU = Get-VersionControleurUnifi -Parametres $sUnifi; if ($vU) { $etatUnifi.versionControleur = $vU } } catch {}
-                }
+                if ($resUnifi.version) { $etatUnifi.versionControleur = [string]$resUnifi.version }
                 $maintenantU = (Get-Date).ToString('o')
                 # les appareils oubliés restent oubliés tant qu'ils ne se reconnectent pas
                 $retenus = [System.Collections.Generic.List[object]]::new()
@@ -2005,12 +2052,11 @@ if ($muettes.Count) {
                 # (le 02/11 : 369 appareils filaires situés et 94 en Wi-Fi, quand les
                 # tables des switchs HP n'en plaçaient que 119). Un client parti garde
                 # sa dernière place connue, datée.
-                if (((Get-Date) - $horlogeUnifi.clients).TotalSeconds -ge $unifiCadenceClients) {
+                if ($resUnifi.avecClients) {
                     $horlogeUnifi.clients = Get-Date
-                    # une lecture des clients refusée ne doit pas coûter celle des appareils
-                    $clientsU = @()
-                    try { $clientsU = @(Get-ClientsUnifi -Parametres $sUnifi); $etatUnifi.erreurClients = $null }
-                    catch { $etatUnifi.erreurClients = "clients du contrôleur : $($_.Exception.Message)" }
+                    # une lecture des clients refusée ne doit pas coûter celle des appareils (lue par l'ouvrier, lot 186)
+                    $clientsU = @($resUnifi.clients); $etatUnifi.erreurClients = $resUnifi.erreurClients
+                    & $jalon 'UniFi : traitement des appareils'   # (lot 185)
                     $parMacApp = @{}
                     foreach ($ap in $apps) { $parMacApp[[string]$ap.mac] = $ap }
                     # combien d'appareils partagent chaque prise (un téléphone et son PC, un petit switch)
@@ -2272,6 +2318,21 @@ if ($muettes.Count) {
             $lente = $Partage.CommandeLente
             if (-not $lente -or $msC -ge [int]$lente.ms -or ((Get-Date) - [datetime]$lente.le).TotalMinutes -ge 10) { $Partage.CommandeLente = $nC }
         }
+        # (lot 185) UN POINT DE PASSAGE après chaque étape du tour : les commandes arrivées pendant l'étape sont traitées, et
+        # l'état republié aussitôt ($publierEtat, le bloc de publication du tour) — au lieu d'attendre la fin du tour (5 à 25 s).
+        # Pas de republication pendant que les contrôles et les alertes se reconstruisent ($etatPartiel) : la commande y est
+        # traitée, et la publication de fin de tour, quelques secondes plus loin, la montre. Exécuté dans la portée du tour
+        # (« . $pointCommandes »). Mesuré par /api/sante (commande, commandeLente) et par la page (/api/cmd-faite).
+        $seqTraitee = [long]0; $publierEtat = $null; $etatPartiel = $false
+        # (lot 186) les contrôles tels que publiés : l'instantané COMPLET du dernier tour (ils se reconstruisent pièce à pièce
+        # pendant le tour) — une republication à tout moment reste juste, plus de « fenêtre » sans republication
+        $controlesPublies = @()
+        $pointCommandes = {
+            if ($Partage.Commandes.Count -gt 0) {
+                . $traiterCommandes
+                if ($nbCommandes -gt 0 -and $publierEtat -and -not $etatPartiel) { . $publierEtat }
+            }
+        }
 
         # (lot 178, « dans les réglages, voir les scripts que tu fais tourner et la crontab, avec la dernière fois exécutée et
         # tout ») LES TÂCHES PLANIFIÉES (Taches.ps1). Les travaux de fond de Phare sont suivis par un OBSERVATEUR en fin de tour
@@ -2375,7 +2436,7 @@ if ($muettes.Count) {
             # un tour qui démarre pendant que le ping de surveillance vole (une commande,
             # un trap) le dérange : ses temps de réponse ne compteront pas (10/11)
             if ($pingEnVol -and -not $pingEnVol.async.IsCompleted) { $pingEnVol.derange = $true }
-            $chronoTour = [Diagnostics.Stopwatch]::StartNew(); $jalonTour = @{ prec = 0 }
+            $chronoTour = [Diagnostics.Stopwatch]::StartNew(); $jalonTour = @{ prec = 0 }; $etatPartiel = $false
             $etapesTour = [System.Collections.Generic.List[object]]::new()
             try {
                 # commandes reçues de l'interface (lancer / arrêter un relevé)
@@ -2913,10 +2974,14 @@ if ($muettes.Count) {
                         }
                         if ($cmd.recuTicks) { & $noterCommande $cmd }
                     } catch { $Partage.Erreur = "Commande invalide : $($_.Exception.Message)" }
+                    # (lot 185) traitée (même refusée) : la prochaine publication le dira à la page
+                    try { if ($cmd -and $cmd.seq -and [long]$cmd.seq -gt $seqTraitee) { $seqTraitee = [long]$cmd.seq } } catch {}
                 }
                 }
                 . $traiterCommandes
                 $commandesDebut = $nbCommandes
+                # (lot 185) des commandes au début du tour : publiées tout de suite (l'état est celui, complet, du tour d'avant)
+                if ($nbCommandes -gt 0 -and $publierEtat) { . $publierEtat }
                 # (lot 149) le canal changé depuis la page : pris en compte dès ce tour
                 if ([string]$Partage.Canal -ne [string]$canalTexte) { $canalTexte = [string]$Partage.Canal; . $appliquerCanal }
                 # (lot 172) les réglages de GLPI changés depuis la page : appliqués dès ce tour, et l'inventaire relu bientôt
@@ -2974,7 +3039,8 @@ if ($muettes.Count) {
                     $reprisePlanA = $maintenant.AddMinutes(3)
                 }
                 # démarrer le prochain relevé en file si rien n'est en cours
-                if ((-not $scan -or -not $scan.enCours) -and -not $pauseDecouverte -and
+                # (lot 186) … et seulement l'ouvrier du relevé repris : le sous-réseau qu'il vient de finir s'intègre d'abord
+                if ((-not $scan -or -not $scan.enCours) -and -not $pauseDecouverte -and -not $ouvrierReleve.async -and
                     $filePlan.Count -gt 0 -and $maintenant -ge $reprisePlanA) {
                     $prochain = $filePlan.Dequeue()
                     # pas de ligne de journal ici : c'est le résumé de fin de tour qui compte
@@ -2985,9 +3051,24 @@ if ($muettes.Count) {
                 # un pas de relevé par tour (reste réactif)
                 # (lot 145) sauf dans un tour qui vient de traiter des commandes : il file vers la publication, et leur effet
                 # se voit une à deux secondes plus tard au lieu de sept ; le relevé reprend au tour suivant (0,3 s après)
-                if ($scan -and $scan.enCours -and -not $commandesDebut) {
+                # (lot 186) LE PAS DU RELEVÉ DANS SON OUVRIER : le tour lance le pas suivant et repart sans attendre le réseau
+                # (2 à 7 s par pas : ping, ports, DNS, NetBIOS, sondes) ; un sous-réseau fini est intégré au tour où l'ouvrier le
+                # rend. Un relevé arrêté (commande) laisse son pas en vol finir dans le vide ; le suivant attend l'ouvrier libre.
+                $releveFini = $false
+                if ($ouvrierReleve.async -and $ouvrierReleve.async.IsCompleted) {
+                    $resR = & $reprendreOuvrier $ouvrierReleve
+                    if ($resR -and $resR -is [System.Collections.IDictionary] -and $resR.erreur) { $Partage.Erreur = "Relevé : $($resR.erreur)" }
+                    $scanW = $ouvrierReleve.scan; $ouvrierReleve.scan = $null
+                    if ($scanW -and $scan -and [object]::ReferenceEquals($scanW, $scan) -and -not $scan.enCours -and $scan.index -ge $scan.adresses.Count) { $releveFini = $true }
+                }
+                if ($scan -and $scan.enCours) {
                     $etaitEnCours = $true
-                    Step-Decouverte -Scan $scan -Ports $portsScan -Taille 64
+                    if (-not $ouvrierReleve.async) {
+                        $null = $ouvrierReleve.ps.AddScript('param($s, $p, $i) $script:IdentificationActive = $i; Step-Decouverte -Scan $s -Ports $p -Taille 64', $false).AddArgument($scan).AddArgument([int[]]$portsScan).AddArgument($script:IdentificationActive)
+                        $ouvrierReleve.async = $ouvrierReleve.ps.BeginInvoke(); $ouvrierReleve.scan = $scan; $ouvrierReleve.debut = $maintenant
+                    }
+                }
+                if ($releveFini) {
                     if (-not $scan.enCours) {
                         $jsonR = (Format-Decouverte $scan | ConvertTo-Json -Depth 8 -Compress)
                         $Partage.Reseaux[$scan.cidr] = $jsonR
@@ -3140,28 +3221,62 @@ if ($muettes.Count) {
                     }
                 }
 
-                & $jalon 'relevé'
+                & $jalon 'relevé'; . $pointCommandes   # (lot 185)
                 # (lot 145) les commandes arrivées pendant le relevé, traitées tout de suite : publiées à la fin de ce tour
                 . $traiterCommandes
                 if ($nbCommandes) { & $jalon 'commandes (pendant le relevé)' }
-                if (-not $inventaire -or ($maintenant - $dernierInv).TotalMinutes -ge 30) {
+                # (lot 186) LA RELECTURE de l'annuaire (toutes les 30 min, 8 s mesurés) part dans son ouvrier ; la PREMIÈRE lecture,
+                # elle, reste dans le tour : sans sites connus, tout le parc passerait pour « hors des sites » (lot 184). Ce qu'elle
+                # rend est intégré, au tour où c'est prêt, par le même code qu'avant ($invPret).
+                $invPret = $false
+                if ($ouvrierAnnuaire -and $ouvrierAnnuaire.async) {
+                    if ($ouvrierAnnuaire.async.IsCompleted -or ($maintenant - $ouvrierAnnuaire.debut).TotalMinutes -ge 5) {
+                        $resA = $null
+                        if ($ouvrierAnnuaire.async.IsCompleted) { $resA = & $reprendreOuvrier $ouvrierAnnuaire }
+                        else {
+                            try { $ouvrierAnnuaire.ps.Stop(); $ouvrierAnnuaire.ps.Dispose(); $ouvrierAnnuaire.rs.Dispose() } catch {}
+                            $ouvrierAnnuaire = $null; $resA = @{ erreur = "l'annuaire ne répond plus (lecture abandonnée après 5 minutes)" }
+                        }
+                        $errAnnuaire = ''; $ordinateursAD = @()
+                        if ($resA) {
+                            if ($resA.erreur) { $Partage.Erreur = "Annuaire (LDAPS) : $($resA.erreur)"; $errAnnuaire = "LDAPS : $($resA.erreur)" }
+                            if ($resA.inventaire) { $inventaire = $resA.inventaire }   # sans réponse : l'inventaire d'avant reste
+                            $ordinateursAD = @($resA.ordinateurs | Where-Object { $_ })
+                        }
+                        try { Save-EmpreintesAnnuaire -Partage $Partage -Avant $nbEmpA } catch {}
+                        $invPret = $true
+                    }
+                }
+                elseif (-not $inventaire -or ($maintenant - $dernierInv).TotalMinutes -ge 30) {
                     & $tacheDebut 'annuaire'; $errAnnuaire = ''   # (lot 178)
                     # L'annuaire par LDAPS dès qu'un compte de service est configuré :
                     # c'est la seule voie dans le conteneur, où l'ADSI de Windows
                     # n'existe pas. La liste des ordinateurs sert trois fois : le
                     # système de chaque machine, le parc, et le cycle de vie.
                     $ordinateursAD = @()
-                    if ($ldapActif -and -not $Demo) {
+                    if ($ldapActif -and -not $Demo -and $inventaire) {
+                        # (lot 186) une relecture : dans l'ouvrier de l'annuaire, le tour repart
+                        if (-not $ouvrierAnnuaire) { $ouvrierAnnuaire = & $nouvelOuvrier @((Join-Path $Racine 'moteur\Sondes.ps1'), (Join-Path $Racine 'moteur\Collecte.ps1'), (Join-Path $Racine 'moteur\Annuaire.ps1')) }
+                        $nbEmpA = $Partage.Empreintes.Count
+                        $null = $ouvrierAnnuaire.ps.AddScript($script:TravailAnnuaire, $false).AddArgument($sAnn).AddArgument($Partage.Empreintes)
+                        $ouvrierAnnuaire.async = $ouvrierAnnuaire.ps.BeginInvoke(); $ouvrierAnnuaire.debut = $maintenant
+                        $dernierInv = $maintenant
+                    }
+                    elseif ($ldapActif -and -not $Demo) {
                         $nbEmp = $Partage.Empreintes.Count
                         try { $ordinateursAD = @(Get-OrdinateursAnnuaire -Parametres $sAnn -Empreintes $Partage.Empreintes) }
                         catch { $Partage.Erreur = "Annuaire (LDAPS) : $($_.Exception.Message)"; $errAnnuaire = "LDAPS : $($_.Exception.Message)" }
                         $inventaire = Get-InventaireLdap -Parametres $sAnn -Empreintes $Partage.Empreintes -Ordinateurs $ordinateursAD
                         Save-EmpreintesAnnuaire -Partage $Partage -Avant $nbEmp
+                        $invPret = $true
                     }
                     else {
                         $inventaire = Get-InventaireAD -Demo:$Demo
                         if (-not $Demo) { try { $ordinateursAD = @(Get-OrdinateursAnnuaire -Parametres $null) } catch {} }
+                        $invPret = $true
                     }
+                }
+                if ($invPret) {
                     if ($ordinateursAD.Count) { $cycleVie = Get-CycleVie -Ordinateurs $ordinateursAD -Maintenant $maintenant }
                     $dernierInv = $maintenant
                     & $tacheFin 'annuaire' $errAnnuaire "$(@($inventaire.sites).Count) sites, $(@($ordinateursAD).Count) ordinateurs"   # (lot 178)
@@ -3247,6 +3362,7 @@ if ($muettes.Count) {
                         # deviennent alors les seules autorités. On la lance donc
                         # toujours — Resolve-TypeHote sait travailler sans annuaire.
                         $reclasse = $false
+                        . $pointCommandes   # (lot 186) entre les deux passes sur toutes les machines (jamais au milieu d'une boucle)
                         foreach ($ipk in @($hotes.Keys)) {
                             $rk = $hotes[$ipk]
                             if ($rk.local) { continue }   # « Ce poste » garde son type
@@ -3340,12 +3456,33 @@ if ($muettes.Count) {
                     }
                 }
                 # le contrôleur UniFi, toutes les deux minutes
-                & $jalon 'annuaire'
-                if ($unifiActif -and ($maintenant - $derniereUnifi).TotalSeconds -ge $unifiCadence) {
-                    $derniereUnifi = $maintenant
-                    & $tacheDebut 'unifi'   # (lot 178)
-                    & $lireUnifi
-                    & $tacheFin 'unifi' $(if ($etatUnifi.ok) { '' } else { [string]$etatUnifi.erreur }) "$([int]$etatUnifi.appareils) appareils, $([int]$etatUnifi.clientsWifi) clients Wi-Fi"
+                & $jalon 'annuaire'; . $pointCommandes   # (lot 185)
+                if ($unifiActif) {
+                    # (lot 186) la lecture du contrôleur part dans son ouvrier ; le tour traite ce qu'il a lu au tour où c'est prêt
+                    if (-not $ouvrierUnifi) { $ouvrierUnifi = & $nouvelOuvrier @((Join-Path $Racine 'moteur\Unifi.ps1')) }
+                    if ($ouvrierUnifi.async -and ($ouvrierUnifi.async.IsCompleted -or ($maintenant - $ouvrierUnifi.debut).TotalMinutes -ge 3)) {
+                        if ($ouvrierUnifi.async.IsCompleted) { $resUnifi = & $reprendreOuvrier $ouvrierUnifi }
+                        else {
+                            # le contrôleur ne répond plus : la lecture est abandonnée, l'ouvrier refait sa session
+                            try { $ouvrierUnifi.ps.Stop() } catch {}
+                            try { $ouvrierUnifi.ps.Dispose(); $ouvrierUnifi.rs.Dispose() } catch {}
+                            $ouvrierUnifi = & $nouvelOuvrier @((Join-Path $Racine 'moteur\Unifi.ps1'))
+                            $resUnifi = @{ erreur = 'le contrôleur ne répond plus (lecture abandonnée après 3 minutes)' }
+                        }
+                        if (-not $resUnifi) { $resUnifi = @{ erreur = 'lecture du contrôleur sans résultat' } }
+                        & $lireUnifi
+                        & $tacheFin 'unifi' $(if ($etatUnifi.ok) { '' } else { [string]$etatUnifi.erreur }) "$([int]$etatUnifi.appareils) appareils, $([int]$etatUnifi.clientsWifi) clients Wi-Fi"
+                    }
+                    elseif (-not $ouvrierUnifi.async -and ($maintenant - $derniereUnifi).TotalSeconds -ge $unifiCadence) {
+                        $derniereUnifi = $maintenant
+                        & $tacheDebut 'unifi'   # (lot 178)
+                        $avecClientsU = ((Get-Date) - $horlogeUnifi.clients).TotalSeconds -ge $unifiCadenceClients
+                        $vlU = if ($etatUnifi.Contains('versionControleurLue')) { [string]$etatUnifi.versionControleurLue } else { '' }
+                        $avecVersionU = (-not $vlU -or ((Get-Date) - [datetime]$vlU).TotalMinutes -ge 60)
+                        if ($avecVersionU) { $etatUnifi.versionControleurLue = (Get-Date).ToString('o') }
+                        $null = $ouvrierUnifi.ps.AddScript($script:TravailUnifi, $false).AddArgument($sUnifi).AddArgument([bool]$avecClientsU).AddArgument([bool]$avecVersionU)
+                        $ouvrierUnifi.async = $ouvrierUnifi.ps.BeginInvoke(); $ouvrierUnifi.debut = $maintenant
+                    }
                 }
                 # (lot 179) la conformité Wi-Fi : la lecture du contrôleur (ouvrier de fond) chaque matin, ou sur « Relire
                 # maintenant » ; le calcul quand une lecture arrive ou que le site modèle change
@@ -3392,7 +3529,7 @@ if ($muettes.Count) {
                 }
                 # l'inventaire des postes dans GLPI (Glpi.ps1) : un ouvrier de fond toutes les
                 # trois heures, qui ne recharge que les fiches modifiées depuis sa lecture précédente
-                & $jalon 'UniFi'
+                & $jalon 'UniFi'; . $pointCommandes   # (lot 185)
                 if ($glpiInventaire) {
                     if ($null -eq $glpiInvEnVol -and $maintenant -ge $glpiInvProchain) {
                         $glpiInvProchain = $maintenant.AddHours(3)
@@ -3469,7 +3606,7 @@ if ($muettes.Count) {
                 # un même poste vu à plusieurs adresses n'a qu'une ligne, la plus récente
                 # (Collecte.ps1) : au démarrage, puis toutes les cinq minutes. Seul le grand
                 # ménage du premier passage va au journal, pas chaque portable qui bouge.
-                & $jalon 'GLPI'
+                & $jalon 'GLPI'; . $pointCommandes   # (lot 185)
                 if (($maintenant - $dernierDoublons).TotalMinutes -ge 5) {
                     $dernierDoublons = $maintenant
                     try {
@@ -3497,7 +3634,7 @@ if ($muettes.Count) {
                     $dernierPrises = $maintenant
                     try { & $calculerPrisesBornes } catch { $Partage.Erreur = "Prises des bornes : $($_.Exception.Message)" }
                 }
-                & $jalon 'doublons, conformité, prises'
+                & $jalon 'doublons, conformité, prises'; . $pointCommandes   # (lot 185)
                 # --- sécurité (Securite.ps1, 03/11) : trois ouvriers de fond ---
                 if ($veilleActive) {
                     # 1. la veille du CERT-FR, toutes les heures : les avis parus, puis le
@@ -3782,7 +3919,7 @@ if ($muettes.Count) {
                     }
                     elseif ($osvEnVol -and $maintenant -gt $osvEnVol.echeance) { try { $osvEnVol.ps.Stop(); $osvEnVol.ps.Dispose() } catch {}; $osvEnVol = $null; $osvProchain = $maintenant.AddHours(1) }
                 }
-                & $jalon 'sécurité'
+                & $jalon 'sécurité'; . $pointCommandes   # (lot 185)
                 # Surveillance continue : le ping des machines surveillées (30 s) tourne en
                 # tâche de fond. Il est LANCÉ EN FIN DE TOUR (voir plus bas, juste avant
                 # l'attente) ; ici, on ne fait que reprendre ce qu'il a rendu.
@@ -3878,7 +4015,7 @@ if ($muettes.Count) {
                     }
                 }
 
-                & $jalon 'surveillance'
+                & $jalon 'surveillance'; . $pointCommandes   # (lot 185)
                 # nommage des hôtes restés anonymes
                 #
                 # Vingt-trois sous-réseaux n'ont pas de zone de résolution inverse dans
@@ -3941,7 +4078,7 @@ if ($muettes.Count) {
                     }
                 }
 
-                & $jalon 'nommage'
+                & $jalon 'nommage'; . $pointCommandes   # (lot 185)
                 # --- adresses MAC des machines Windows (NetBIOS) ---
                 # C'est l'adresse MAC qu'on retrouve dans la table d'un switch pour
                 # dire sur quel port une machine est branchée. NetBIOS la donne avec
@@ -3969,7 +4106,7 @@ if ($muettes.Count) {
                     }
                 }
 
-                & $jalon 'adresses MAC'
+                & $jalon 'adresses MAC'; . $pointCommandes   # (lot 185)
                 # --- latence des liaisons : résumé toutes les 5 minutes ---
                 # Le moniteur pingue toutes les 30 s ; sur la fenêtre, on retient la
                 # latence moyenne, la gigue (écart entre le plus lent et le plus
@@ -4004,7 +4141,7 @@ if ($muettes.Count) {
                     }
                 }
 
-                & $jalon 'latence'
+                & $jalon 'latence'; . $pointCommandes   # (lot 185)
                 # --- topologie et santé des ports (lecture profonde, 15 min par switch) ---
                 if (-not $Demo) {
                     if ($topoEnVol.Count -lt 2) {
@@ -4097,7 +4234,7 @@ if ($muettes.Count) {
                     }
                 }
 
-                & $jalon 'topologie'
+                & $jalon 'topologie'; . $pointCommandes   # (lot 185)
                 # --- imprimantes : consommables, pages, erreurs (1 h par imprimante, 4 à la fois) ---
                 # Toutes les imprimantes joignables, surveillées ou non : la commande
                 # de toner concerne tout le parc. Les alertes, elles, ne sonnent que
@@ -4154,7 +4291,7 @@ if ($muettes.Count) {
                     }
                 }
 
-                & $jalon 'imprimantes'
+                & $jalon 'imprimantes'; . $pointCommandes   # (lot 185)
                 # --- certificats TLS : toutes les 6 heures, 4 lectures à la fois ---
                 if (-not $Demo -and ($maintenant - $dernierCertifs).TotalHours -ge 6 -and $fileCertifs.Count -eq 0 -and $certEnVol.Count -eq 0) {
                     $dernierCertifs = $maintenant
@@ -4235,7 +4372,7 @@ if ($muettes.Count) {
                     if ($fileCertifs.Count -eq 0 -and $certEnVol.Count -eq 0) { & $sauverCertifs }
                 }
 
-                & $jalon 'certificats'
+                & $jalon 'certificats'; . $pointCommandes   # (lot 185)
                 # --- prévision de remplissage des disques (toutes les heures, par lots) ---
                 if (($maintenant - $dernierePrevision).TotalMinutes -ge 60 -and $filePrevision.Count -eq 0) {
                     $dernierePrevision = $maintenant
@@ -4253,7 +4390,7 @@ if ($muettes.Count) {
                     } catch {}
                 }
 
-                & $jalon 'prévision'
+                & $jalon 'prévision'; . $pointCommandes   # (lot 185)
                 # --- traps SNMP : ce que les équipements signalent d'eux-mêmes ---
                 if ($ecouteTraps) {
                     $nT = 0
@@ -4528,7 +4665,7 @@ if ($muettes.Count) {
                 # les 16 Go du SERVEUR et ne s'inquiète qu'à 90 % : Phare était monté à
                 # 15 Go, le serveur en swap (02/11). Puis le garde-fou : au-delà de
                 # $memoireMaxMo, on écrit pourquoi, on sauve, et Docker relance.
-                & $jalon 'traps, métriques'
+                & $jalon 'traps, métriques'; . $pointCommandes   # (lot 185)
                 if (($maintenant - $dernierControleMemoire).TotalMinutes -ge 10) {
                     $dernierControleMemoire = $maintenant
                     [System.Runtime.GCSettings]::LargeObjectHeapCompactionMode = [System.Runtime.GCLargeObjectHeapCompactionMode]::CompactOnce
@@ -4597,6 +4734,7 @@ if ($muettes.Count) {
                         $s | Add-Member -NotePropertyName injoignables -NotePropertyValue ([int]$injParCidr[$cd]) -Force
                     }
                 }
+                # (lot 186) plus de fenêtre sans republication : la publication lit $controlesPublies, l'instantané complet
                 $controles = @(Test-Infra -Config $Config -Inventaire $inventaire -Demo:$Demo)
                 # (lot 146, « pour les DNS c'est pareil, on a 2 serveurs DNS pas 1 ») le conteneur ne connaît, dans sa
                 # configuration réseau, que le premier serveur DNS : la résolution est AUSSI testée via chaque serveur du
@@ -4625,7 +4763,7 @@ if ($muettes.Count) {
                     }
                 } catch {}
 
-                & $jalon 'mémoire, sites'
+                & $jalon 'mémoire, sites'; . $pointCommandes   # (lot 185)
                 # --- santé de l'infrastructure, complétée par le référentiel ---
                 # Sans l'annuaire (conteneur Linux), Test-Infra ne produisait plus
                 # qu'une ou deux lignes de DNS : la carte paraissait vide alors que
@@ -5104,6 +5242,9 @@ if ($muettes.Count) {
                         foreach ($cS in @(Get-ControleStockage -Mesure $mesureStockage -Hote ([string]$ipLocale) -Maintenant $maintenant)) { $controles += $cS }
                     }
                 } catch { $Partage.Erreur = "Stockage : $($_.Exception.Message)" }
+                # (lot 186) les contrôles de ce tour sont complets : ce sont eux qu'on publie désormais ; puis un point de passage
+                $controlesPublies = $controles
+                . $pointCommandes
 
                 # Hors de ses heures de service, une machine éteinte l'est « comme
                 # d'habitude » : un cercle gris dans les listes, pas un injoignable
@@ -5590,6 +5731,12 @@ if ($muettes.Count) {
                     } catch { $Partage.Erreur = "Sauvegarde des récurrences : $($_.Exception.Message)" }
                 }
 
+                # (lot 186) les commandes arrivées pendant le calcul des alertes : traitées, la publication suit
+                if ($Partage.Commandes.Count -gt 0) { . $traiterCommandes }
+                & $jalon 'alertes'
+                # (lot 185) LA PUBLICATION, en bloc : à la fin du tour, et aussi après une commande traitée à un point de passage
+                # ($pointCommandes) — dot-sourcé dans la portée du tour, il lit l'état tel qu'il est à ce moment
+                $publierEtat = {
                 # niveau par hôte (pire gravité de ses alertes) pour colorer le tableau Machines
                 $nivParIp = @{}
                 $acqParIp = @{}
@@ -5610,7 +5757,7 @@ if ($muettes.Count) {
                 & $publierMachines
 
                 $parCat = @{}
-                foreach ($c in $controles) {
+                foreach ($c in $controlesPublies) {
                     if (-not $parCat.ContainsKey($c.categorie)) { $parCat[$c.categorie] = @{ ok = 0; alerte = 0; critique = 0; inconnu = 0 } }
                     switch ($c.etat) {
                         'ok'       { $parCat[$c.categorie].ok++ }
@@ -5627,7 +5774,6 @@ if ($muettes.Count) {
                 $nbAl   = @($vives | Where-Object { $_.gravite -eq 'alerte' }).Count
                 $nbAcq  = @($pub).Count - @($vives).Count
                 $global = if ($nbCrit -gt 0) { 'critique' } elseif ($nbAl -gt 0) { 'alerte' } else { 'ok' }
-                & $jalon 'alertes'
                 # la version de l'interface (date du plus récent fichier de web/) :
                 # la télé se recharge seule quand elle change, après un déploiement
                 $versionWeb = try {
@@ -5660,7 +5806,7 @@ if ($muettes.Count) {
                     compteurs    = @{ critique = $nbCrit; alerte = $nbAl; acquittees = $nbAcq; total = $pub.Count }
                     alertes      = $pub
                     inventaire   = $inventaire
-                    controles    = $controles
+                    controles    = $controlesPublies
                     evenements   = @($journal)
                     decouverte   = Format-Decouverte $scan
                     machines     = @{
@@ -5824,6 +5970,11 @@ if ($muettes.Count) {
                 }
                 $Partage.Etat = $etat | ConvertTo-Json -Depth 12
                 $Partage.Version++
+                # (lot 185) les commandes traitées jusqu'ici sont dans l'état publié : la page qui les attend relit l'état
+                $Partage.CmdFaite = $seqTraitee
+                }
+                . $publierEtat
+                $etatPartiel = $false
                 $Partage.Erreur = $null
 
                 & $jalon 'publication'
@@ -6141,7 +6292,7 @@ if ($muettes.Count) {
                     } catch { $Partage.Erreur = "Résumé du matin : $($_.Exception.Message)" }
                 }
 
-                & $jalon 'notifications, résumé'
+                & $jalon 'notifications, résumé'; . $pointCommandes   # (lot 185)
                 # --- séries temporelles du parc : une mesure toutes les 5 min ---
                 if (($maintenant - $dernierPointParc).TotalMinutes -ge 5) {
                     $dernierPointParc = $maintenant
@@ -6187,7 +6338,7 @@ if ($muettes.Count) {
             # le tour, chronométré (06/11) : ses étapes lentes, et le plus long des
             # dix dernières minutes
             try {
-                & $jalon 'parc, journal'
+                & $jalon 'parc, journal'; . $pointCommandes   # (lot 185)
                 $msTour = [int]$chronoTour.ElapsedMilliseconds
                 $infoTour = [ordered]@{ le = (Get-Date).ToString('o'); ms = $msTour; etapes = @($etapesTour | Sort-Object { $_.ms } -Descending | Select-Object -First 6) }
                 $Partage.Tour = $infoTour
@@ -6275,7 +6426,8 @@ if ($muettes.Count) {
                 }
             } catch { $Partage.Erreur = "Lancement du ping de surveillance : $($_.Exception.Message) @ L$($_.InvocationInfo.ScriptLineNumber)" }
             # cadence accélérée pendant un relevé pour le faire progresser vite
-            $pauseMs = if ($scan -and $scan.enCours) { 300 } else { $Intervalle * 1000 }
+            # (lot 186) un pas de relevé en vol dans son ouvrier : la boucle se repose, et se réveille quand il rend
+            $pauseMs = if ($scan -and $scan.enCours -and -not $ouvrierReleve.async) { 300 } else { $Intervalle * 1000 }
             $fin = (Get-Date).AddMilliseconds($pauseMs)
             # On interrompt l'attente dès qu'une commande arrive. Sans cela, un
             # acquittement, un renommage ou une mise en pause patientait jusqu'au
@@ -6291,6 +6443,9 @@ if ($muettes.Count) {
                 # (lot 148) un essai des notifications qui vient d'aboutir : son résultat, sans attendre la fin de la pause
                 if ($notifEssaiEtat.enCours -and @($envoisEnVol | Where-Object { $_.essai -and $_.async.IsCompleted }).Count) { break }
                 if ($teamsEssaiEtat.enCours -and @($notifEnVol | Where-Object { $_.essaiTeams -and $_.async.IsCompleted }).Count) { break }   # (lot 149)
+                # (lot 186) un ouvrier a rendu (un pas de relevé, la lecture du contrôleur) : on l'intègre tout de suite
+                if ($ouvrierReleve.async -and $ouvrierReleve.async.IsCompleted) { break }
+                if ($ouvrierUnifi -and $ouvrierUnifi.async -and $ouvrierUnifi.async.IsCompleted) { break }
                 if ($pingEnVol) { if ($pingEnVol.async.IsCompleted -or (Get-Date) -gt $pingEnVol.echeance) { break } }
                 elseif ((Get-Date) -ge $fin) { break }
                 Start-Sleep -Milliseconds 60
@@ -6316,6 +6471,93 @@ $job = Start-ThreadJob -ScriptBlock $collecte -ArgumentList $Partage, $Racine, $
 . (Join-Path $Racine 'moteur\Incidents.ps1')
 $cheminJournalHttp = Join-Path (Join-Path $Racine 'donnees') 'journal.jsonl'
 $cheminAlertesHttp = Join-Path (Join-Path $Racine 'donnees') 'alertes.json'
+# (lot 186) le calcul de /api/incidents (inchangé), et L'OUVRIER WEB qui le fait hors du fil web : un espace d'exécution
+# permanent (Incidents.ps1 chargé une fois, son cache gardé d'un appel à l'autre), une file de requêtes, la réponse écrite
+# par lui. Relancé s'il s'arrête (trois fois au plus), sinon la route calcule elle-même, comme avant.
+$calculIncidents = {
+                $j = '{"incidents":[],"erreur":"historique des incidents illisible"}'
+                try {
+                    $q = $ctx.Request.QueryString
+                    $jq = 30; [void][int]::TryParse([string]$q['jours'], [ref]$jq)
+                    # ?resume=liste&heures=N : les incidents ouverts ou refermés depuis N
+                    # heures (le point du matin de la télé), sur les jours qu'il faut
+                    $hL = 14
+                    if ([string]$q['resume'] -eq 'liste') { [void][int]::TryParse([string]$q['heures'], [ref]$hL); $hL = [math]::Max(1, [math]::Min(72, $hL)); $jq = [int][math]::Ceiling($hL / 24) }
+                    $rap = Get-RapportIncidents -CheminJournal $cheminJournalHttp -CheminAlertes $cheminAlertesHttp `
+                        -MachinesJson ([string]$Partage.Machines) -MachinesVersion ([long]$Partage.MachinesVersion) -Jours $jq `
+                        -Site ([string]$q['site']) -Ip ([string]$q['ip']) -Type ([string]$q['type']) -Texte ([string]$q['texte'])
+                    # ?resume=1 : les seuls chiffres, pour le bandeau de l'accueil (le
+                    # calcul est le même et mis en cache, seul l'envoi s'allège)
+                    if ([string]$q['resume'] -eq '1') {
+                        # et la disponibilité de la LIAISON de chaque site (son routeur),
+                        # pour la carte « Sites et liaisons » de l'accueil
+                        $lsR = @(@($rap.sites) | Where-Object { $_ -and $_.liaison })
+                        $moyR = if ($lsR.Count) { [math]::Round((($lsR | ForEach-Object { [double]$_.liaison.disponibilite }) | Measure-Object -Average).Average, 3) } else { $null }
+                        # (12/11) La TENDANCE, pour la vue d'ensemble : les incidents ouverts
+                        # chaque jour de la fenêtre (le dernier = aujourd'hui), et ce qui
+                        # s'est ouvert et refermé depuis 24 heures.
+                        $invR = [Globalization.CultureInfo]::InvariantCulture; $styR = [Globalization.DateTimeStyles]::None
+                        $aujR = (Get-Date).Date; $il24R = (Get-Date).AddHours(-24); $nJR = [int]$rap.jours
+                        $ouvJR = [int[]]::new($nJR); $criJR = [int[]]::new($nJR); $ouvHR = 0; $refHR = 0; $encHR = 0
+                        foreach ($iR in @($rap.incidents)) {
+                            $dR = [datetime]::MinValue
+                            if (-not [datetime]::TryParse([string]$iR.debut, $invR, $styR, [ref]$dR)) { continue }
+                            $ageR = [int][math]::Floor(($aujR - $dR.Date).TotalDays)
+                            if ($ageR -ge 0 -and $ageR -lt $nJR) { $ouvJR[$nJR - 1 - $ageR]++; if ([string]$iR.gravite -eq 'critique') { $criJR[$nJR - 1 - $ageR]++ } }
+                            if ($dR -ge $il24R) { $ouvHR++; if ($iR.enCours) { $encHR++ } }
+                            $fR = [datetime]::MinValue
+                            if ($iR.fin -and [datetime]::TryParse([string]$iR.fin, $invR, $styR, [ref]$fR) -and $fR -ge $il24R) { $refHR++ }
+                        }
+                        $parJourR = @(for ($kR = 0; $kR -lt $nJR; $kR++) { [ordered]@{ jour = $aujR.AddDays($kR - $nJR + 1).ToString('yyyy-MM-dd'); ouverts = $ouvJR[$kR]; critiques = $criJR[$kR] } })
+                        $rap = [ordered]@{
+                            jours = $rap.jours; chiffres = $rap.chiffres; seuils = $rap.seuils; observeDepuis = $rap.observeDepuis
+                            parJour = $parJourR; depuisHier = [ordered]@{ ouverts = $ouvHR; refermes = $refHR; encore = $encHR }
+                            liaisons = [ordered]@{
+                                disponibilite = $moyR
+                                sites = @($lsR | ForEach-Object { [ordered]@{ cle = [string]$_.cle; nom = [string]$_.nom; disponibilite = [double]$_.liaison.disponibilite; coupures = [int]$_.liaison.coupures } })
+                            }
+                        }
+                    }
+                    elseif ([string]$q['resume'] -eq 'liste') {
+                        $borne = (Get-Date).AddHours(-$hL)
+                        $liste = @(@($rap.incidents) | Where-Object {
+                                $d0 = [datetime]::MinValue; $d1 = [datetime]::MinValue
+                                $_.enCours -or ([datetime]::TryParse([string]$_.debut, [ref]$d0) -and $d0 -ge $borne) -or ($_.fin -and [datetime]::TryParse([string]$_.fin, [ref]$d1) -and $d1 -ge $borne)
+                            } | Select-Object -First 60 | ForEach-Object {
+                                [ordered]@{ nom = [string]$_.nom; ip = [string]$_.ip; site = [string]$_.site; raison = [string]$_.raison; gravite = [string]$_.gravite
+                                    debut = [string]$_.debut; fin = $_.fin; dureeSec = $_.dureeSec; enCours = [bool]$_.enCours; acquittePar = $_.acquittePar }
+                            })
+                        $rap = [ordered]@{ heures = $hL; depuis = $borne.ToString('o'); incidents = $liste }
+                    }
+                    $j = $rap | ConvertTo-Json -Depth 8 -Compress
+                } catch {}
+}
+$script:BoucleOuvrierWeb = @"
+param(`$File, `$Racine, `$Partage, `$CheminJournal, `$CheminAlertes, `$Calcul)
+Set-StrictMode -Off
+. (Join-Path `$Racine 'moteur\Incidents.ps1')
+`$calculIncidents = [scriptblock]::Create(`$Calcul)
+`$cheminJournalHttp = `$CheminJournal; `$cheminAlertesHttp = `$CheminAlertes
+foreach (`$t in `$File.GetConsumingEnumerable()) {
+    `$ctx = `$t.ctx
+    `$j = '{"incidents":[],"erreur":"historique des incidents illisible"}'
+    try { . `$calculIncidents } catch {}
+    try {
+        `$b = [Text.Encoding]::UTF8.GetBytes([string]`$j); `$rep = `$ctx.Response
+        `$rep.StatusCode = 200; `$rep.ContentType = 'application/json; charset=utf-8'; `$rep.Headers['Cache-Control'] = 'no-store'; `$rep.ContentLength64 = `$b.Length
+        try { `$rep.OutputStream.Write(`$b, 0, `$b.Length) } catch {} finally { `$rep.OutputStream.Close() }
+    } catch {}
+}
+"@
+$nouvelOuvrierWeb = {
+    $fileW = [System.Collections.Concurrent.BlockingCollection[object]]::new()
+    $rsW = [runspacefactory]::CreateRunspace(); $rsW.Open()
+    $psW = [powershell]::Create(); $psW.Runspace = $rsW
+    $null = $psW.AddScript($script:BoucleOuvrierWeb, $false).AddArgument($fileW).AddArgument($Racine).AddArgument($Partage).AddArgument($cheminJournalHttp).AddArgument($cheminAlertesHttp).AddArgument($calculIncidents.ToString())
+    @{ file = $fileW; ps = $psW; rs = $rsW; async = $psW.BeginInvoke() }
+}
+$ouvrierWeb = $null; $ouvrierWebRelances = 0
+try { $ouvrierWeb = & $nouvelOuvrierWeb } catch { $ouvrierWeb = $null }
 # fond de carte zoomable de la carte du réseau : tuiles du Plan IGN, relayées et gardées
 . (Join-Path $Racine 'moteur\Tuiles.ps1')
 $dossierTuiles = Join-Path (Join-Path $Racine 'donnees') 'tuiles'
@@ -6612,6 +6854,7 @@ try {
     while ($ecouteur.IsListening) {
         $ctx = $ecouteur.GetContext()
         $chemin = $ctx.Request.Url.AbsolutePath
+        $chronoReq = [Diagnostics.Stopwatch]::StartNew()   # (lot 186) le fil web sert une requête à la fois : la plus lente se mesure
         try {
             $session = if ($authActive) { Get-SessionRequete -Contexte $ctx -Sessions $sessions -DureeHeures $dureeSessionH } else { $null }
             # la durée glissante des sessions, reportée sur disque de loin en loin
@@ -6896,11 +7139,13 @@ try {
                             if ($nomsP -contains 'graphes') { $null = Merge-PreferencesGraphes -Comptes $prefsComptes -Identifiant $idP -Envoi (Get-ValeurConfig $qP 'graphes' $null) }
                             if ($nomsP -contains 'ronds') { $null = Set-PreferencesRonds -Comptes $prefsComptes -Identifiant $idP -Ronds $qP.ronds }
                             if ($nomsP -contains 'vues') { $null = Set-PreferencesVues -Comptes $prefsComptes -Identifiant $idP -Vues $qP.vues }   # (lot 178)
+                            if ($nomsP -contains 'chiffres') { $null = Set-PreferencesChiffres -Comptes $prefsComptes -Identifiant $idP -Chiffres $qP.chiffres }   # (lot 188)
                             $repP = [ordered]@{ ok = $true; enregistre = (Save-PreferencesComptes -Comptes $prefsComptes -Chemin $cheminPrefs) }
                         }
                     }
                 }
-                else { $repP = [ordered]@{ compte = [string]$session.nom; graphes = (Get-PreferencesGraphes -Comptes $prefsComptes -Identifiant $idP); ronds = (Get-PreferencesRonds -Comptes $prefsComptes -Identifiant $idP); vues = (Get-PreferencesVues -Comptes $prefsComptes -Identifiant $idP) } }
+                else { $repP = [ordered]@{ compte = [string]$session.nom; graphes = (Get-PreferencesGraphes -Comptes $prefsComptes -Identifiant $idP); ronds = (Get-PreferencesRonds -Comptes $prefsComptes -Identifiant $idP); vues = (Get-PreferencesVues -Comptes $prefsComptes -Identifiant $idP)
+                    chiffres = (Get-PreferencesChiffres -Comptes $prefsComptes -Identifiant $idP) } }   # (lot 188)
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repP | ConvertTo-Json -Depth 6 -Compress))) -Type $typesMime['.json'] -Code $codeP
             }
             elseif ($chemin -eq '/api/notifications') {
@@ -7055,6 +7300,7 @@ try {
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repK | ConvertTo-Json -Depth 4 -Compress))) -Type $typesMime['.json'] -Code $codeK
             }
             elseif ($ctx.Request.HttpMethod -eq 'POST' -and $chemin -eq '/api/commande') {
+                $seqCmd = $null
                 $lecteur = [IO.StreamReader]::new($ctx.Request.InputStream, $ctx.Request.ContentEncoding)
                 $corpsReq = $lecteur.ReadToEnd(); $lecteur.Close()
                 if ($corpsReq) {
@@ -7065,10 +7311,17 @@ try {
                         if ($session) { $cmdObj | Add-Member -NotePropertyName par -NotePropertyValue ([string]$session.nom) -Force }
                         # l'heure de réception : le collecteur mesure ce qu'elle a attendu (06/11)
                         $cmdObj | Add-Member -NotePropertyName recuTicks -NotePropertyValue ([DateTime]::UtcNow.Ticks) -Force
+                        # (lot 185) son numéro : la page attend que l'état publié l'ait pris en compte (/api/cmd-faite)
+                        $seqCmd = [long]$Partage.CmdSeq + 1; $Partage.CmdSeq = $seqCmd
+                        $cmdObj | Add-Member -NotePropertyName seq -NotePropertyValue $seqCmd -Force
                         $Partage.Commandes.Enqueue(($cmdObj | ConvertTo-Json -Depth 6 -Compress))
                     }
                 }
-                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes('{"ok":true}')) -Type $typesMime['.json']
+                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes($(if ($seqCmd) { '{"ok":true,"seq":' + $seqCmd + '}' } else { '{"ok":true}' }))) -Type $typesMime['.json']
+            }
+            elseif ($chemin -eq '/api/cmd-faite') {
+                # (lot 185) quelques octets : jusqu'à quelle commande l'état publié est à jour, et son numéro de version
+                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes('{"faite":' + [long]$Partage.CmdFaite + ',"version":' + [long]$Partage.Version + '}')) -Type $typesMime['.json']
             }
             elseif ($chemin -eq '/api/switch') {
                 # détail des ports d'un switch, servi à part pour ne pas alourdir l'inventaire
@@ -7199,63 +7452,20 @@ try {
                 # Historique des incidents et disponibilité (Incidents.ps1 : cache et
                 # lecture incrémentale du journal). Les paramètres de l'URL ne
                 # servent qu'à filtrer du texte, jamais à désigner un fichier.
-                $j = '{"incidents":[],"erreur":"historique des incidents illisible"}'
-                try {
-                    $q = $ctx.Request.QueryString
-                    $jq = 30; [void][int]::TryParse([string]$q['jours'], [ref]$jq)
-                    # ?resume=liste&heures=N : les incidents ouverts ou refermés depuis N
-                    # heures (le point du matin de la télé), sur les jours qu'il faut
-                    $hL = 14
-                    if ([string]$q['resume'] -eq 'liste') { [void][int]::TryParse([string]$q['heures'], [ref]$hL); $hL = [math]::Max(1, [math]::Min(72, $hL)); $jq = [int][math]::Ceiling($hL / 24) }
-                    $rap = Get-RapportIncidents -CheminJournal $cheminJournalHttp -CheminAlertes $cheminAlertesHttp `
-                        -MachinesJson ([string]$Partage.Machines) -MachinesVersion ([long]$Partage.MachinesVersion) -Jours $jq `
-                        -Site ([string]$q['site']) -Ip ([string]$q['ip']) -Type ([string]$q['type']) -Texte ([string]$q['texte'])
-                    # ?resume=1 : les seuls chiffres, pour le bandeau de l'accueil (le
-                    # calcul est le même et mis en cache, seul l'envoi s'allège)
-                    if ([string]$q['resume'] -eq '1') {
-                        # et la disponibilité de la LIAISON de chaque site (son routeur),
-                        # pour la carte « Sites et liaisons » de l'accueil
-                        $lsR = @(@($rap.sites) | Where-Object { $_ -and $_.liaison })
-                        $moyR = if ($lsR.Count) { [math]::Round((($lsR | ForEach-Object { [double]$_.liaison.disponibilite }) | Measure-Object -Average).Average, 3) } else { $null }
-                        # (12/11) La TENDANCE, pour la vue d'ensemble : les incidents ouverts
-                        # chaque jour de la fenêtre (le dernier = aujourd'hui), et ce qui
-                        # s'est ouvert et refermé depuis 24 heures.
-                        $invR = [Globalization.CultureInfo]::InvariantCulture; $styR = [Globalization.DateTimeStyles]::None
-                        $aujR = (Get-Date).Date; $il24R = (Get-Date).AddHours(-24); $nJR = [int]$rap.jours
-                        $ouvJR = [int[]]::new($nJR); $criJR = [int[]]::new($nJR); $ouvHR = 0; $refHR = 0; $encHR = 0
-                        foreach ($iR in @($rap.incidents)) {
-                            $dR = [datetime]::MinValue
-                            if (-not [datetime]::TryParse([string]$iR.debut, $invR, $styR, [ref]$dR)) { continue }
-                            $ageR = [int][math]::Floor(($aujR - $dR.Date).TotalDays)
-                            if ($ageR -ge 0 -and $ageR -lt $nJR) { $ouvJR[$nJR - 1 - $ageR]++; if ([string]$iR.gravite -eq 'critique') { $criJR[$nJR - 1 - $ageR]++ } }
-                            if ($dR -ge $il24R) { $ouvHR++; if ($iR.enCours) { $encHR++ } }
-                            $fR = [datetime]::MinValue
-                            if ($iR.fin -and [datetime]::TryParse([string]$iR.fin, $invR, $styR, [ref]$fR) -and $fR -ge $il24R) { $refHR++ }
-                        }
-                        $parJourR = @(for ($kR = 0; $kR -lt $nJR; $kR++) { [ordered]@{ jour = $aujR.AddDays($kR - $nJR + 1).ToString('yyyy-MM-dd'); ouverts = $ouvJR[$kR]; critiques = $criJR[$kR] } })
-                        $rap = [ordered]@{
-                            jours = $rap.jours; chiffres = $rap.chiffres; seuils = $rap.seuils; observeDepuis = $rap.observeDepuis
-                            parJour = $parJourR; depuisHier = [ordered]@{ ouverts = $ouvHR; refermes = $refHR; encore = $encHR }
-                            liaisons = [ordered]@{
-                                disponibilite = $moyR
-                                sites = @($lsR | ForEach-Object { [ordered]@{ cle = [string]$_.cle; nom = [string]$_.nom; disponibilite = [double]$_.liaison.disponibilite; coupures = [int]$_.liaison.coupures } })
-                            }
-                        }
-                    }
-                    elseif ([string]$q['resume'] -eq 'liste') {
-                        $borne = (Get-Date).AddHours(-$hL)
-                        $liste = @(@($rap.incidents) | Where-Object {
-                                $d0 = [datetime]::MinValue; $d1 = [datetime]::MinValue
-                                $_.enCours -or ([datetime]::TryParse([string]$_.debut, [ref]$d0) -and $d0 -ge $borne) -or ($_.fin -and [datetime]::TryParse([string]$_.fin, [ref]$d1) -and $d1 -ge $borne)
-                            } | Select-Object -First 60 | ForEach-Object {
-                                [ordered]@{ nom = [string]$_.nom; ip = [string]$_.ip; site = [string]$_.site; raison = [string]$_.raison; gravite = [string]$_.gravite
-                                    debut = [string]$_.debut; fin = $_.fin; dureeSec = $_.dureeSec; enCours = [bool]$_.enCours; acquittePar = $_.acquittePar }
-                            })
-                        $rap = [ordered]@{ heures = $hL; depuis = $borne.ToString('o'); incidents = $liste }
-                    }
-                    $j = $rap | ConvertTo-Json -Depth 8 -Compress
-                } catch {}
-                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes($j)) -Type $typesMime['.json']
+                # (lot 186) 5,5 s mesurés en production, sous le fil web qui sert UNE requête à la fois : tout Phare attendait
+                # (clics, relectures, télé), à chaque appel de l'accueil, d'une fiche ou d'une ligne d'alerte. C'est l'OUVRIER WEB
+                # qui le calcule et répond lui-même ; le fil web passe aussitôt à la requête suivante. À défaut : ici, comme avant.
+                $delegue = $false
+                if ($ouvrierWeb -and $ouvrierWeb.async.IsCompleted) {
+                    try { $ouvrierWeb.ps.Dispose(); $ouvrierWeb.rs.Dispose() } catch {}
+                    $ouvrierWeb = $null; $ouvrierWebRelances++
+                    if ($ouvrierWebRelances -le 3) { try { $ouvrierWeb = & $nouvelOuvrierWeb } catch { $ouvrierWeb = $null } }
+                }
+                if ($ouvrierWeb) { try { $ouvrierWeb.file.Add(@{ ctx = $ctx }); $delegue = $true } catch { $delegue = $false } }
+                if (-not $delegue) {
+                    . $calculIncidents
+                    Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes($j)) -Type $typesMime['.json']
+                }
             }
             elseif ($chemin -eq '/api/geocoder') {
                 # Adresse → coordonnées, par le géocodeur de l'IGN (Géoplateforme,
@@ -7305,6 +7515,7 @@ try {
                     # commande de l'interface, de sa réception à la fin de son traitement
                     tour = $Partage.Tour; tourLent = $Partage.TourLent
                     commande = $Partage.DerniereCommande; commandeLente = $Partage.CommandeLente
+                    requeteLente = $Partage.RequeteLente   # (lot 186)
                     # (10/11) la dernière salve du ping de surveillance : sa durée, et le
                     # nombre de salves dérangées (temps de réponse non retenus) depuis le démarrage
                     ping = $Partage.Ping
@@ -7334,6 +7545,15 @@ try {
         catch {
             try { Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes("Erreur : $($_.Exception.Message)")) -Code 500 } catch { }
         }
+        # (lot 186) une requête lente fait attendre toutes les autres (clics compris) : la plus lente des 10 dernières minutes,
+        # dans /api/sante (requeteLente) — de quoi savoir s'il faut en déporter une
+        try {
+            $msReq = [int]$chronoReq.ElapsedMilliseconds
+            if ($msReq -ge 250) {
+                $lenteR = $Partage.RequeteLente
+                if (-not $lenteR -or $msReq -ge [int]$lenteR.ms -or ((Get-Date) - [datetime]$lenteR.le).TotalMinutes -ge 10) { $Partage.RequeteLente = [ordered]@{ chemin = [string]$chemin; ms = $msReq; le = (Get-Date).ToString('o') } }
+            }
+        } catch {}
     }
 }
 finally {

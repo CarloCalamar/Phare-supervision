@@ -6745,7 +6745,8 @@ function chargerPrefsCompte() {
       if (!r.ok) return null;
       const d = await r.json();
       if (!d || !d.compte || !d.graphes || typeof d.graphes !== 'object') return null;
-      prefsCompte = { graphes: d.graphes, ronds: Array.isArray(d.ronds) ? d.ronds.filter(x => typeof x === 'string') : [], vues: (d.vues && typeof d.vues === 'object' && !Array.isArray(d.vues)) ? d.vues : {} };
+      prefsCompte = { graphes: d.graphes, ronds: Array.isArray(d.ronds) ? d.ronds.filter(x => typeof x === 'string') : [], vues: (d.vues && typeof d.vues === 'object' && !Array.isArray(d.vues)) ? d.vues : {},
+        chiffres: Array.isArray(d.chiffres) ? d.chiffres.filter(x => typeof x === 'string') : [] };   // (lot 188) les chiffres du haut de Sécurité
       const local = prefsLocales(), aVerser = {};
       for (const ip of Object.keys(local)) if (!(ip in prefsCompte.graphes) && local[ip] && Object.keys(local[ip]).length) aVerser[ip] = local[ip];
       if (Object.keys(aVerser).length) {
@@ -6757,6 +6758,12 @@ function chargerPrefsCompte() {
       if (!prefsCompte.ronds.length && rondsLoc.length) {
         prefsCompte.ronds = rondsLoc;
         if (await envoyerPrefs({ ronds: rondsLoc })) { try { localStorage.removeItem('phare-ronds'); } catch (e) { } }
+      }
+      // (lot 188) les chiffres de Sécurité aussi
+      const chiffresLoc = chiffresLocaux();
+      if (!prefsCompte.chiffres.length && chiffresLoc.length) {
+        prefsCompte.chiffres = chiffresLoc;
+        if (await envoyerPrefs({ chiffres: chiffresLoc })) { try { localStorage.removeItem('phare-chiffres'); } catch (e) { } }
       }
       return prefsCompte;
     } catch (e) { return null; }
@@ -6801,9 +6808,22 @@ function rondsPrefs(valeur) {
   else local();
   return v;
 }
+/* (lot 188) les chiffres du haut de Sécurité, dans l'ordre (securite.js) : [] = ceux par défaut. Comme les ronds : au nom
+   du compte ; sans compte, dans ce navigateur (« phare-chiffres »). */
+function chiffresLocaux() {
+  try { const v = JSON.parse(localStorage.getItem('phare-chiffres') || '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, 8) : []; } catch (e) { return []; }
+}
+function chiffresPrefs(valeur) {
+  if (valeur === undefined) return prefsCompte ? (prefsCompte.chiffres || []).slice() : chiffresLocaux();
+  const v = valeur.filter(x => typeof x === 'string').slice(0, 8);
+  const local = () => { try { if (v.length) localStorage.setItem('phare-chiffres', JSON.stringify(v)); else localStorage.removeItem('phare-chiffres'); } catch (e) { /* tant pis : le choix vaut pour cette page */ } };
+  if (prefsCompte) { prefsCompte.chiffres = v.slice(); envoyerPrefs({ chiffres: v }).then(ok => { if (!ok) local(); }); }
+  else local();
+  return v;
+}
 function prefsDuCompte() { return !!prefsCompte; }
-// le compte a changé (connexion, déconnexion) : la vue d'ensemble relit ses ronds
-function prefsCompteChange() { chargerPrefsCompte().then(() => { if (window.PhareAccueil && window.PhareAccueil.ronds) window.PhareAccueil.ronds(); }); }
+// le compte a changé (connexion, déconnexion) : la vue d'ensemble relit ses ronds, Sécurité ses chiffres
+function prefsCompteChange() { chargerPrefsCompte().then(() => { if (window.PhareAccueil && window.PhareAccueil.ronds) window.PhareAccueil.ronds(); if (window.PhareSecurite && window.PhareSecurite.chiffres) window.PhareSecurite.chiffres(); }); }
 // un pictogramme au trait (24 × 24) pour les petits boutons des graphes
 function svgIcone(d) {
   const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
@@ -7955,7 +7975,9 @@ async function envoyerCommande(obj) {
       if (!ok) return false;
       r = await fetch('/api/commande', { method: 'POST', body: corps });
     }
-    if (r.ok) relanceRapide();
+    // (lot 185) le numéro de la commande : la page attend que l'état publié l'ait prise en compte
+    let seq = 0; try { if (r.ok) seq = +((await r.clone().json()).seq) || 0; } catch { seq = 0; }
+    if (r.ok) relanceRapide(seq);
     return r.ok;
   } catch { return false; }
 }
@@ -7964,7 +7986,34 @@ async function envoyerCommande(obj) {
    relu sans attendre le battement suivant (jusqu'à 5 s) — deux fois, le serveur
    traitant la commande au début de son prochain tour. */
 let relancesRapides = [];
-function relanceRapide() {
+/* (lot 185, « on peut pas enlever tout court ce phénomène de décalage ? ») La commande a un NUMÉRO : on demande au
+   serveur, quelques octets toutes les 250 ms (/api/cmd-faite), si l'état publié l'a prise en compte — il la traite
+   désormais après chaque étape de son tour et republie aussitôt —, et on relit l'état UNE fois, dès que c'est fait. Plus
+   de relectures au jugé (0,4 / 1,2 / 2,5 / 4,5 s) qui tombaient parfois trop tôt, puis 5 s d'attente. Pendant
+   l'attente, le pouls du pied de page tourne (« prise en compte… »). */
+let cmdAttendue = 0, attenteCmd = null;
+function relanceRapide(seq) {
+  if (seq > 0) {
+    for (const t of relancesRapides) clearTimeout(t);
+    relancesRapides = [];
+    cmdAttendue = Math.max(cmdAttendue, seq);
+    if (attenteCmd) return;   // une attente en cours prendra aussi celle-ci
+    const debut = Date.now();
+    document.body.classList.add('cmd-en-cours');
+    const tic = async () => {
+      let faite = 0;
+      try { const r = await fetch('/api/cmd-faite', { cache: 'no-store' }); if (r.ok) faite = +((await r.json()).faite) || 0; } catch { faite = 0; }
+      if (faite >= cmdAttendue || Date.now() - debut > 30000) {
+        attenteCmd = null; document.body.classList.remove('cmd-en-cours');
+        battement();
+        return;
+      }
+      attenteCmd = setTimeout(tic, 250);
+    };
+    attenteCmd = setTimeout(tic, 100);
+    return;
+  }
+  // un serveur sans numéro de commande (version d'avant) : les relectures d'avant
   for (const t of relancesRapides) clearTimeout(t);
   // (06/11) le ping de surveillance ne bloque plus la collecte : une commande
   // se voit en 0,3 s le plus souvent, 1 s pour neuf sur dix (mesuré sur

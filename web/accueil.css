@@ -839,7 +839,7 @@
     border: 1px solid var(--bord); border-radius: 22px; background: var(--fond-carte); box-shadow: var(--ombre);
   }
   /* (lot 133, « peut-être un petit liseret violet autour du tableau de bord ») l'indigo de la fiche et du menu */
-  #vueEnsemble .ve-tuiles { border: 1.5px solid var(--etiq-info-bord); }
+  #vueEnsemble .ve-tuiles { border: 2.5px solid var(--etiq-info-bord); }
   /* (lot 132, « le trait multicolore en haut, je ne suis pas fan ») plus de liseré dégradé au-dessus du panneau */
   /* (lot 136, « que la sélection se fasse jusqu'en haut et en bas du trait violet ») la marge est DANS chaque colonne, plus
      dans le panneau : le survol d'un rond va d'un bord à l'autre ; les coins arrondis du panneau rognent ceux du bout */
@@ -1146,7 +1146,7 @@
 }
 .ve-perso-bt svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ve-perso-bt:hover, .ve-perso-bt[aria-pressed="true"] { border-color: var(--etiq-info-bord); color: var(--etiq-info); background: var(--etiq-info-fond); }
-.ve-perso-bt[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--etiq-info-bord); }
+.ve-perso-bt[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--etiq-info-bord); }
 .ve-perso-bt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ve-perso-aide { font-size: 12.5px; color: var(--texte-doux); }
 .ve-perso-raz { font-size: 12.5px; }
@@ -1165,7 +1165,7 @@
 #vueEnsemble .ve-tuiles.en-edition .bi-bouton, #vueEnsemble .ve-tuiles.en-edition .bi-lib { display: none; }
 #vueEnsemble .ve-tuiles.en-edition .re-menu {
   display: inline-flex; grid-area: lib; justify-self: center; align-items: center; gap: 8px; margin-bottom: 10px; padding: 4px 10px 4px 5px;
-  border: 1.5px solid var(--etiq-info-bord); border-radius: 12px; background: var(--fond-carte); color: var(--texte-doux);
+  border: 2.5px solid var(--etiq-info-bord); border-radius: 12px; background: var(--fond-carte); color: var(--texte-doux);
   font: inherit; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; position: relative; z-index: 2;
 }
 #vueEnsemble .ve-tuiles.en-edition .re-menu::after { content: '▾'; margin-left: 2px; color: var(--etiq-info); letter-spacing: 0; }
@@ -1189,14 +1189,14 @@
   color: var(--etiq-info); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
 }
 #vueEnsemble .ve-tuiles.en-edition .re-plus:hover, #vueEnsemble .ve-tuiles.en-edition .re-plus[aria-expanded="true"] { background: var(--etiq-info-fond); }
-.re-plus-rond { display: grid; place-items: center; width: 54px; height: 54px; border: 1.5px solid var(--etiq-info-bord); border-radius: 50%; background: var(--etiq-info-fond); font-size: 30px; font-weight: 400; line-height: 1; }
+.re-plus-rond { display: grid; place-items: center; width: 54px; height: 54px; border: 2.5px solid var(--etiq-info-bord); border-radius: 50%; background: var(--etiq-info-fond); font-size: 30px; font-weight: 400; line-height: 1; }
 .re-plus small { font-size: 12px; font-weight: 500; color: var(--texte-doux); }
 #vueEnsemble .ve-tuiles.en-edition .re-cmd:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* le menu d'un rond (ou de « + ») : une recherche, les ronds par groupe */
 .re-pop {
   position: absolute; z-index: 40; width: 340px; max-width: calc(100% - 8px); max-height: 460px; overflow: auto; padding: 10px;
-  border: 1.5px solid var(--etiq-info-bord); border-radius: 16px; background: var(--fond-carte); box-shadow: 0 16px 40px rgba(10, 16, 28, .25); font-size: 13.5px;
+  border: 2.5px solid var(--etiq-info-bord); border-radius: 16px; background: var(--fond-carte); box-shadow: 0 16px 40px rgba(10, 16, 28, .25); font-size: 13.5px;
 }
 .re-cherche { width: 100%; box-sizing: border-box; height: 34px; margin-bottom: 6px; padding: 0 10px; border: 1px solid var(--bord-fort); border-radius: 9px; background: var(--fond-doux); color: var(--texte); font: inherit; }
 .re-cherche:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

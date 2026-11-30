@@ -208,6 +208,10 @@ h1, h2, h3 { font-family: var(--police-titre); }
 .horloge { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--texte-doux); font-family: var(--police-mono); }
 .pouls { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); opacity: .35; }
 .pouls.bat { animation: pouls .8s ease-out; }
+/* (lot 185) une commande en cours de prise en compte : le pouls reste allumé et respire (jusqu'à la relecture de l'état) */
+body.cmd-en-cours .pouls { opacity: 1; animation: pouls-attente 1s ease-in-out infinite; }
+@keyframes pouls-attente { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { body.cmd-en-cours .pouls { animation: none; } }
 .bouton-ic {
   width: 32px; height: 32px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--bord); background: var(--fond-doux); color: var(--texte-doux);
@@ -2328,7 +2332,7 @@ button.cat-tete:hover { background: var(--fond-doux); border-color: var(--bord);
 /* les onglets en pilules, l'onglet ouvert en indigo (Alertes, Sécurité) */
 #vueAlertes .inc-onglets, #vueSecurite .inc-onglets { padding: 4px; border-radius: 999px; }
 #vueAlertes .inc-onglets button, #vueSecurite .inc-onglets button { border-radius: 999px; padding: 7px 15px; }
-#vueAlertes .inc-onglets button[aria-selected="true"], #vueSecurite .inc-onglets button[aria-selected="true"] { background: var(--etiq-info-fond); color: var(--etiq-info); box-shadow: inset 0 0 0 1.5px var(--etiq-info-bord); }
+#vueAlertes .inc-onglets button[aria-selected="true"], #vueSecurite .inc-onglets button[aria-selected="true"] { background: var(--etiq-info-fond); color: var(--etiq-info); box-shadow: inset 0 0 0 2.5px var(--etiq-info-bord); }
 
 /* Alertes : les quatre filtres en tuiles, le nombre en gros ; chaque alerte dans sa carte, un liseré de son état à gauche
    (indigo une fois prise en charge ou en silence), comme « À traiter » de l'accueil */
@@ -2393,7 +2397,7 @@ button.cat-tete:hover { background: var(--fond-doux); border-color: var(--bord);
 #vueMachines .tableau tbody tr:hover td { background: var(--etiq-info-fond); }
 
 /* Sécurité : les cinq chiffres dans UN panneau à liseré violet, comme les ronds de l'accueil ; les avis en cartes */
-#vueSecurite .sec-chiffres { gap: 0; padding: 6px 0; border: 1.5px solid var(--etiq-info-bord); border-radius: 22px; background: var(--fond-carte); box-shadow: var(--ombre); overflow: hidden; }
+#vueSecurite .sec-chiffres { gap: 0; padding: 6px 0; border: 2.5px solid var(--etiq-info-bord); border-radius: 22px; background: var(--fond-carte); box-shadow: var(--ombre); overflow: hidden; }
 #vueSecurite .sec-chiffre { padding: 10px 20px; border: 0; border-radius: 0; background: transparent; }
 #vueSecurite .sec-chiffre + .sec-chiffre { border-left: 1px solid var(--bord); }
 #vueSecurite .sec-carte, #vueSecurite .carte { border-radius: 22px; }
@@ -2402,7 +2406,7 @@ button.cat-tete:hover { background: var(--fond-doux); border-color: var(--bord);
 #vueSecurite .sec-a[data-niveau="critique"] { box-shadow: inset 4px 0 0 var(--etat-critique); }
 
 /* Services en ligne : le verdict en panneau à liseré violet, les services en cartes arrondies, leur état en pastille pleine */
-#vueServices .sv-verdict { border: 1.5px solid var(--etiq-info-bord); border-radius: 22px; }
+#vueServices .sv-verdict { border: 2.5px solid var(--etiq-info-bord); border-radius: 22px; }
 #vueServices .sv-carte, #vueServices .carte { border-radius: 18px; }
 #vueServices .sv-inc { border: 0; border-radius: 12px; }
 #vueServices .sv-etat { border: 0; background: var(--etiq-neutre-fond); color: var(--etiq-neutre); }

@@ -214,6 +214,38 @@ function Get-RondsPropres {
     return , [string[]]$l.ToArray()
 }
 
+# (lot 188, « rajouter les catégories qu'on souhaite en haut, comme pour la vue d'ensemble ») les chiffres du haut de
+# Sécurité, choisis et rangés par compte : des identifiants connus seulement, 8 au plus
+$script:PREF_MAX_CHIFFRES = 8
+$script:CHIFFRES_SECU = @('kev', 'avis', 'logiciels', 'smb1', 'conteneurs', 'snmp', 'bitlocker', 'horssupport', 'clair', 'ftp', 'agents', 'bibliotheques', 'wifi', 'certificats', 'infra')
+function Get-ChiffresPropres {
+    param($Chiffres)
+    Set-StrictMode -Off
+    $l = [System.Collections.Generic.List[string]]::new()
+    if ($null -eq $Chiffres -or $Chiffres -is [string] -or $Chiffres -is [System.Collections.IDictionary] -or $Chiffres -is [System.Management.Automation.PSCustomObject]) { return , [string[]]@() }
+    foreach ($r in @($Chiffres)) {
+        if ($l.Count -ge $script:PREF_MAX_CHIFFRES) { break }
+        if ($r -isnot [string] -or $script:CHIFFRES_SECU -cnotcontains $r) { continue }
+        if (-not $l.Contains($r)) { $l.Add($r) }
+    }
+    return , [string[]]$l.ToArray()
+}
+function Get-PreferencesChiffres {
+    param([hashtable]$Comptes, [string]$Identifiant)
+    $c = Get-ClePreferences $Identifiant
+    if ($c -and $Comptes.ContainsKey($c) -and $Comptes[$c].Contains('chiffres')) { return , [string[]]@($Comptes[$c]['chiffres'] | Where-Object { $_ }) }
+    return , [string[]]@()
+}
+function Set-PreferencesChiffres {
+    param([hashtable]$Comptes, [string]$Identifiant, $Chiffres)
+    $c = Get-ClePreferences $Identifiant
+    if (-not $c) { return $false }
+    if (-not $Comptes.ContainsKey($c)) { $Comptes[$c] = [ordered]@{ graphes = [ordered]@{}; ronds = [string[]]@(); vues = [ordered]@{} } }
+    $Comptes[$c]['chiffres'] = (Get-ChiffresPropres $Chiffres)
+    Remove-CompteSansPreferences -Comptes $Comptes -Cle $c
+    return $true
+}
+
 # (lot 178) la PRÉSENTATION choisie pour une page (« taches » : « machine » groupée par machine, ou « tableau ») —
 # les clés et valeurs permises seulement
 $script:PREF_VUES = @{ taches = @('machine', 'tableau'); plan = @('plan', 'branchements') }   # (lot 183) le plan d'un site : la vue d'origine ou « Branchements »
@@ -232,7 +264,8 @@ function Remove-CompteSansPreferences {
     param([hashtable]$Comptes, [string]$Cle)
     if (-not $Comptes.ContainsKey($Cle)) { return }
     $p = $Comptes[$Cle]
-    if (-not $p['graphes'].Count -and -not @($p['ronds'] | Where-Object { $_ }).Count -and -not ($p.Contains('vues') -and $p['vues'].Count)) { $Comptes.Remove($Cle) }
+    if (-not $p['graphes'].Count -and -not @($p['ronds'] | Where-Object { $_ }).Count -and -not ($p.Contains('vues') -and $p['vues'].Count) -and
+        -not ($p.Contains('chiffres') -and @($p['chiffres'] | Where-Object { $_ }).Count)) { $Comptes.Remove($Cle) }
 }
 
 function Get-PreferencesVues {
@@ -281,7 +314,8 @@ function Read-PreferencesComptes {
         $lu = [IO.File]::ReadAllText($Chemin) | ConvertFrom-Json
         foreach ($p in (Get-PairesObjet $lu)) {
             $c = Get-ClePreferences $p[0]; if (-not $c) { continue }
-            $t[$c] = [ordered]@{ graphes = (Get-GraphesPropres (Get-ValeurConfig $p[1] 'graphes' $null)); ronds = (Get-RondsPropres (Get-ValeurConfig $p[1] 'ronds' $null)); vues = (Get-VuesPropres (Get-ValeurConfig $p[1] 'vues' $null)) }
+            $t[$c] = [ordered]@{ graphes = (Get-GraphesPropres (Get-ValeurConfig $p[1] 'graphes' $null)); ronds = (Get-RondsPropres (Get-ValeurConfig $p[1] 'ronds' $null)); vues = (Get-VuesPropres (Get-ValeurConfig $p[1] 'vues' $null))
+                chiffres = (Get-ChiffresPropres (Get-ValeurConfig $p[1] 'chiffres' $null)) }   # (lot 188)
         }
     } catch {}
     return $t

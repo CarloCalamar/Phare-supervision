@@ -1,8 +1,9 @@
 # Phare — supervision réseau, serveurs et infrastructure
 
 Tableau de bord web de supervision d'un parc : carte des sites et branchements (qui est branché où), machines,
-alertes, sécurité (CERT-FR, logiciels à risque, hygiène, conteneurs et leurs bibliothèques, conformité Wi-Fi UniFi),
-services en ligne, tâches planifiées, mode télé. **PowerShell 7**, sans base de données, en conteneur Docker ou
+alertes, sécurité (CERT-FR, logiciels à risque, hygiène, conteneurs et leurs bibliothèques, conformité Wi-Fi UniFi ;
+chiffres du haut au choix), services en ligne, tâches planifiées, mode télé. Un clic se voit tout de suite : ce qui
+attend le réseau tourne dans des ouvriers permanents, jamais dans le tour. **PowerShell 7**, sans base de données, en conteneur Docker ou
 sous Windows.
 
 - **[GUIDE.md](GUIDE.md)** — le mode d'emploi : comment Phare fonctionne, où regarder, les gestes courants, les

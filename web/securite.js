@@ -133,34 +133,207 @@
   }
 
   /* ---- la synthèse : quatre chiffres ---- */
-  function rendreChiffres(s, etat) {
-    const box = $s('#secChiffres'); box.textContent = '';
-    const v = (s.veille && s.veille.concernes) || [];
-    const exploitees = v.filter(a => (a.exploitees || []).length).length;
-    const concernes = v.filter(a => a.statut === 'concerne').length;
-    const crit = (s.logiciels || []).filter(l => l.gravite === 'critique').reduce((t, l) => t + l.postes, 0);
-    const smb1 = (s.exposition && s.exposition.smb1) || 0;
-    const tuile = (niveau, n, lib, sous, action) => {
-      const b = el('button', 'sec-chiffre'); b.type = 'button'; b.dataset.niveau = niveau;
-      b.append(el('strong', null, nb(n)), el('span', 'sec-c-lib', lib));
-      if (sous) b.append(el('span', 'sec-c-sous', sous));
-      if (action) b.onclick = action; else b.disabled = true;
-      box.append(b);
-    };
-    // (13/11) les deux premières mènent à l'onglet des avis
-    tuile(exploitees ? 'critique' : 'ok', exploitees, exploitees > 1 ? 'failles exploitées vous concernent' : 'faille exploitée vous concerne', 'catalogue KEV de la CISA',
-      () => montrerOnglet('veille'));
-    tuile(concernes ? 'alerte' : 'ok', concernes, concernes > 1 ? 'avis du CERT-FR concernent le parc' : 'avis du CERT-FR concerne le parc', (s.veille && s.veille.avis ? s.veille.avis + ' avis lus en 90 jours' : ''),
-      () => montrerOnglet('veille'));
-    tuile(s.postesLogiciels ? 'alerte' : 'ok', s.postesLogiciels || 0, (s.postesLogiciels || 0) > 1 ? 'postes ont un logiciel à risque' : 'poste a un logiciel à risque', crit ? 'dont ' + nb(crit) + ' avec une faille exploitée' : 'd’après GLPI', () => aller('sec-logiciels'));
-    tuile(smb1 ? 'critique' : 'ok', smb1, 'SMBv1 encore accepté', s.exposition && s.exposition.smb1Testes ? 'sur ' + plur(s.exposition.smb1Testes, 'machine testée', 'machines testées') : 'test une fois par jour', smb1 ? () => aller('sec-smb1') : null);
-    // (lot 118) les conteneurs : une version plus suivie, ou visée par un avis
-    const cv = etat.conteneurs && etat.conteneurs.versions;
-    if (cv && (cv.conteneurs || []).length) {
-      const crC = cv.conteneurs.some(c => c.niveau === 'critique');
-      tuile(cv.nRisque ? (crC ? 'critique' : 'alerte') : 'ok', cv.nRisque || 0, (cv.nRisque || 0) > 1 ? 'conteneurs ont une version à risque' : 'conteneur a une version à risque',
-        cv.nRetard ? nb(cv.nRetard) + ' en retard de correctifs' : 'sur ' + plur(cv.conteneurs.length, 'conteneur'), () => montrerOnglet('conteneurs'));
+  /* (lot 188, « rajouter les catégories qu'on souhaite en haut, comme pour la vue d'ensemble ») LES CHIFFRES AU CHOIX : un
+     catalogue ; les cinq d'avant par défaut. « Personnaliser les chiffres » passe la bande EN ÉDITION, le geste des ronds de
+     l'accueil (lot 144) : le titre d'un chiffre devient un menu (le remplacer), ✕ le retire, ⠿ le déplace (à la souris, ou
+     aux flèches), « + » en ajoute (8 au plus) ; chaque geste s'applique et s'enregistre aussitôt (chiffresPrefs, app.js :
+     au nom du compte, sinon dans ce navigateur). Un chiffre sans donnée (pas de contrôleur, pas de lecteur de conteneurs)
+     ne paraît pas — sauf en édition, pour pouvoir le retirer. */
+  const CHIFFRES_DEFAUT = ['kev', 'avis', 'logiciels', 'smb1', 'conteneurs'];
+  const CHIFFRES_MAX = 8;
+  const aSnmp = () => { montrerOnglet('postes'); setTimeout(() => { const d = $s('#secExposition details.sec-snmp'); if (d) { d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }, 60); };
+  const CHIFFRES = {
+    kev: { nom: 'Failles exploitées (KEV)', calc: (s) => { const n = ((s.veille && s.veille.concernes) || []).filter(a => (a.exploitees || []).length).length;
+      return { n, niveau: n ? 'critique' : 'ok', lib: n > 1 ? 'failles exploitées vous concernent' : 'faille exploitée vous concerne', sous: 'catalogue KEV de la CISA', action: () => montrerOnglet('veille') }; } },
+    avis: { nom: 'Avis du CERT-FR', calc: (s) => { const n = ((s.veille && s.veille.concernes) || []).filter(a => a.statut === 'concerne').length;
+      return { n, niveau: n ? 'alerte' : 'ok', lib: n > 1 ? 'avis du CERT-FR concernent le parc' : 'avis du CERT-FR concerne le parc', sous: s.veille && s.veille.avis ? s.veille.avis + ' avis lus en 90 jours' : '', action: () => montrerOnglet('veille') }; } },
+    logiciels: { nom: 'Postes à logiciel à risque', calc: (s) => { const n = s.postesLogiciels || 0, crit = (s.logiciels || []).filter(l => l.gravite === 'critique').reduce((t, l) => t + l.postes, 0);
+      return { n, niveau: n ? 'alerte' : 'ok', lib: n > 1 ? 'postes ont un logiciel à risque' : 'poste a un logiciel à risque', sous: crit ? 'dont ' + nb(crit) + ' avec une faille exploitée' : 'd’après GLPI', action: () => aller('sec-logiciels') }; } },
+    smb1: { nom: 'SMBv1 accepté', calc: (s) => { const x = s.exposition || {}, n = x.smb1 || 0;
+      return { n, niveau: n ? 'critique' : 'ok', lib: 'SMBv1 encore accepté', sous: x.smb1Testes ? 'sur ' + plur(x.smb1Testes, 'machine testée', 'machines testées') : 'test une fois par jour', action: n ? () => aller('sec-smb1') : null }; } },
+    conteneurs: { nom: 'Conteneurs à risque', calc: (s, etat) => { const cv = etat.conteneurs && etat.conteneurs.versions; if (!cv || !(cv.conteneurs || []).length) return null;
+      const n = cv.nRisque || 0, cr = cv.conteneurs.some(c => c.niveau === 'critique');
+      return { n, niveau: n ? (cr ? 'critique' : 'alerte') : 'ok', lib: n > 1 ? 'conteneurs ont une version à risque' : 'conteneur a une version à risque', sous: cv.nRetard ? nb(cv.nRetard) + ' en retard de correctifs' : 'sur ' + plur(cv.conteneurs.length, 'conteneur'), action: () => montrerOnglet('conteneurs') }; } },
+    snmp: { nom: 'SNMP par défaut', calc: (s) => { const x = s.exposition || {}; if (typeof x.snmpDefaut !== 'number') return null; const a = x.snmpDefaut || 0, i = x.snmpDefautImprimantes || 0;
+      return { n: a + i, niveau: a ? 'alerte' : 'ok', lib: (a + i) > 1 ? 'appareils en SNMP par défaut' : 'appareil en SNMP par défaut', sous: a ? 'dont ' + nb(a) + ' à corriger d’abord' : (i ? nb(i) + ' imprimantes en « public » seul' : 'test une fois par jour'), action: (a + i) ? aSnmp : null }; } },
+    bitlocker: { nom: 'Postes sans BitLocker', calc: (s, etat) => { const bl = (etat.conformite || {}).bitlocker; if (!bl) return null; const n = (bl.non || 0) + (bl.partiel || 0);
+      return { n, niveau: n ? 'critique' : 'ok', lib: n > 1 ? 'postes sans BitLocker' : 'poste sans BitLocker', sous: 'un portable perdu, ses données lisibles', action: n ? () => aller('conf-bitlocker') : null }; } },
+    horssupport: { nom: 'Systèmes sans correctifs', calc: (s, etat) => { const h = (etat.conformite || {}).horsSupport; if (!h) return null; const n = h.reduce((t, x) => t + (x.n || 0), 0);
+      return { n, niveau: n ? 'critique' : 'ok', lib: n > 1 ? 'systèmes sans correctifs de sécurité' : 'système sans correctifs de sécurité', sous: h.slice(0, 2).map(x => x.n + ' × ' + x.libelle).join(' · ') || 'hors support', action: n ? () => aller('conf-support') : null }; } },
+    clair: { nom: 'Administrations en clair', calc: (s) => { const x = s.exposition || {}, n = (x.telnet || 0) + (x.vnc || 0);
+      return { n, niveau: n ? 'alerte' : 'ok', lib: n > 1 ? 'administrations en clair' : 'administration en clair', sous: 'Telnet : ' + nb(x.telnet || 0) + ' · VNC : ' + nb(x.vnc || 0), action: n ? () => aller('conf-clair') : null }; } },
+    ftp: { nom: 'Serveurs FTP en clair', calc: (s) => { const n = (s.exposition || {}).ftp || 0;
+      return { n, niveau: n ? 'alerte' : 'ok', lib: n > 1 ? 'serveurs FTP en clair' : 'serveur FTP en clair', sous: 'surtout des imprimantes (numérisation)', action: n ? () => aller('sec-ftp') : null }; } },
+    agents: { nom: 'Agents NSClient++ à risque', calc: (s) => { const x = s.exposition || {}, n = x.agentsAnciens || 0;
+      return { n, niveau: n ? 'alerte' : 'ok', lib: n > 1 ? 'agents NSClient++ à risque' : 'agent NSClient++ à risque', sous: x.agentDerniere ? 'dernière publiée : ' + x.agentDerniere : 'branche 0.5 ou version de sécurité parue', action: n ? () => aller('sec-agent05') : null }; } },
+    bibliotheques: { nom: 'Bibliothèques avec faille', calc: (s, etat) => { const b = etat.conteneurs && etat.conteneurs.bibliotheques; if (!b || !b.installe) return null; const n = b.nf || 0;
+      return { n, niveau: b.kev ? 'critique' : (n ? 'alerte' : 'ok'), lib: n > 1 ? 'bibliothèques avec une faille connue' : 'bibliothèque avec une faille connue', sous: 'sur ' + nb(b.n || 0) + ' dans les conteneurs' + (b.kev ? ' · ' + nb(b.kev) + ' exploitée(s)' : ''), action: () => montrerOnglet('conteneurs') }; } },
+    wifi: { nom: 'Sites Wi-Fi en écart', calc: (s, etat) => { const w = etat.wifi; if (!w || !w.lu) return null; const n = w.sitesEcarts || 0;
+      return { n, niveau: n ? 'alerte' : 'ok', lib: n > 1 ? 'sites Wi-Fi s’écartent du modèle' : 'site Wi-Fi s’écarte du modèle', sous: 'sur ' + plur(w.sitesAvecBornes || 0, 'site avec bornes', 'sites avec bornes'), action: () => montrerOnglet('wifi') }; } },
+    certificats: { nom: 'Certificats expirés ou bientôt', calc: (s, etat) => { const l = (etat.certificats || []).filter(c => c.etat === 'alerte' || c.etat === 'critique'); const n = l.length;
+      return { n, niveau: l.some(c => c.etat === 'critique') ? 'critique' : (n ? 'alerte' : 'ok'), lib: n > 1 ? 'certificats expirés ou bientôt' : 'certificat expiré ou bientôt', sous: l.slice(0, 2).map(c => String(c.libelle || '').split(' · ')[0]).join(', ') || 'sur ' + plur((etat.certificats || []).length, 'certificat suivi', 'certificats suivis'), action: n ? () => montrerOnglet('postes') : null }; } },
+    infra: { nom: 'Infrastructure vulnérable', calc: (s) => { const l = (s.infra || []).filter(x => x.gravite); const n = l.length;
+      return { n, niveau: l.some(x => x.gravite === 'critique') ? 'critique' : (n ? 'alerte' : 'ok'), lib: n > 1 ? 'équipements d’infrastructure vulnérables' : 'équipement d’infrastructure vulnérable', sous: 'iLO, ESXi, vCenter, FortiGate, switchs', action: () => montrerOnglet('infra') }; } }
+  };
+  const listeChiffres = () => { let l = []; try { l = (typeof chiffresPrefs === 'function' ? chiffresPrefs() : []); } catch (e) { l = []; } l = l.filter(k => CHIFFRES[k]).slice(0, CHIFFRES_MAX); return l.length ? l : CHIFFRES_DEFAUT.slice(); };   // eslint-disable-line no-undef
+  const egalDefautC = (l) => l.join('|') === CHIFFRES_DEFAUT.join('|');
+  let chiffresDernier = null, enEditionC = false, btChiffres = null, aideChiffres = null, razChiffres = null, menuC = null;
+  function construireChiffresUi() {
+    const tete = $s('#vueSecurite .sec-tete');
+    if (btChiffres || !tete) return;
+    btChiffres = el('button', 've-perso-bt sc-perso'); btChiffres.type = 'button';
+    aideChiffres = el('span', 've-perso-aide'); aideChiffres.hidden = true;
+    razChiffres = el('button', 'lien-txt ve-perso-raz', 'Revenir aux chiffres par défaut'); razChiffres.type = 'button'; razChiffres.hidden = true;
+    razChiffres.onclick = () => reglerChiffres(CHIFFRES_DEFAUT.slice());
+    const ligneP = el('div', 'sc-perso-ligne'); ligneP.append(btChiffres, aideChiffres, razChiffres);
+    tete.append(ligneP);
+    btChiffres.onclick = () => basculerEditionC(!enEditionC);
+    libelleBtC();
+  }
+  function libelleBtC() {
+    btChiffres.textContent = '';
+    const ns = 'http://www.w3.org/2000/svg', ic = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+    ic.setAttribute('viewBox', '0 0 24 24'); ic.setAttribute('aria-hidden', 'true'); ic.setAttribute('focusable', 'false');
+    p.setAttribute('d', enEditionC ? 'M5 12.5l4.5 4.5L19 7.5' : 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4'); ic.append(p);
+    btChiffres.append(ic, document.createTextNode(enEditionC ? 'Terminé' : 'Personnaliser les chiffres'));
+    btChiffres.setAttribute('aria-pressed', String(enEditionC));
+  }
+  function basculerEditionC(oui) {
+    enEditionC = !!oui; fermerMenuC();
+    libelleBtC();
+    aideChiffres.hidden = !enEditionC;
+    let duCompte = false; try { duCompte = typeof prefsDuCompte === 'function' && prefsDuCompte(); } catch (e) { duCompte = false; }   // eslint-disable-line no-undef
+    aideChiffres.textContent = duCompte ? 'retenu pour votre compte' : 'retenu dans ce navigateur';
+    btChiffres.title = enEditionC ? 'Cliquez le titre d’un chiffre pour le remplacer, ✕ pour le retirer, ⠿ pour le déplacer' : '';
+    if (chiffresDernier) rendreChiffres(chiffresDernier.s, chiffresDernier.etat);
+  }
+  const moinsDAnimC = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function positionsC() { const m = new Map(); for (const c of document.querySelectorAll('#secChiffres > [data-cle]')) m.set(c.dataset.cle, c.getBoundingClientRect()); return m; }
+  function animerC(avant) {
+    if (moinsDAnimC()) return;
+    for (const c of document.querySelectorAll('#secChiffres > [data-cle]')) {
+      const r = c.getBoundingClientRect(), a = avant.get(c.dataset.cle);
+      c.style.transition = 'none';
+      if (a) { const dx = a.left - r.left, dy = a.top - r.top; if (Math.abs(dx) < 1 && Math.abs(dy) < 1) { c.style.transition = ''; continue; } c.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)'; }
+      else { c.style.transform = 'scale(.92)'; c.style.opacity = '0'; }
+      void c.offsetWidth;
+      c.style.transition = 'transform .32s cubic-bezier(.2,.8,.2,1), opacity .25s ease'; c.style.transform = ''; c.style.opacity = '';
+      let fait = false; const fin = () => { if (fait) return; fait = true; c.style.transition = ''; };
+      c.addEventListener('transitionend', fin, { once: true }); setTimeout(fin, 450);
     }
+  }
+  function reglerChiffres(l, focus) {
+    const avant = positionsC();
+    try { if (typeof chiffresPrefs === 'function') chiffresPrefs(egalDefautC(l) ? [] : l); } catch (e) { /* le choix vaut pour cette page */ }   // eslint-disable-line no-undef
+    if (chiffresDernier) rendreChiffres(chiffresDernier.s, chiffresDernier.etat, focus || {});
+    animerC(avant);
+  }
+  function fermerMenuC() { if (menuC) { if (menuC.ancre) menuC.ancre.setAttribute('aria-expanded', 'false'); menuC.pop.remove(); document.removeEventListener('pointerdown', menuC.dehors, true); menuC = null; } }
+  // le menu : remplacer un chiffre (quoi = 'remplacer', cle) ou en ajouter un (quoi = 'ajouter')
+  function ouvrirMenuC(ancre, quoi, cle) {
+    fermerMenuC();
+    const liste = listeChiffres(), s = chiffresDernier && chiffresDernier.s, etat = chiffresDernier && chiffresDernier.etat;
+    const pop = el('div', 're-pop sc-pop'); pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', quoi === 'ajouter' ? 'Ajouter un chiffre' : 'Remplacer ce chiffre');
+    pop.append(el('p', 're-g', quoi === 'ajouter' ? 'Ajouter un chiffre' : 'Remplacer par'));
+    const choix = Object.keys(CHIFFRES).filter(k => k === cle || !liste.includes(k));
+    if (!choix.length) pop.append(el('p', 're-rien', 'Tous les chiffres sont déjà là.'));
+    for (const k of choix) {
+      const o = el('button', 're-o' + (k === cle ? ' re-actuel' : '')); o.type = 'button';
+      let r = null; try { r = s ? CHIFFRES[k].calc(s, etat) : null; } catch (e) { r = null; }
+      o.append(el('i'), document.createTextNode(CHIFFRES[k].nom), el('small', null, r ? nb(r.n) : '—'));
+      o.onclick = () => {
+        fermerMenuC();
+        if (k === cle) return;
+        const l = liste.slice();
+        if (quoi === 'ajouter') l.push(k); else l.splice(l.indexOf(cle), 1, k);
+        reglerChiffres(l, { cle: k, quoi: 'sc-menu' });
+      };
+      pop.append(o);
+    }
+    const vue = $s('#vueSecurite'); vue.append(pop);
+    const rv = vue.getBoundingClientRect(), ra = ancre.getBoundingClientRect();
+    pop.style.left = Math.max(4, Math.min(ra.left - rv.left, rv.width - pop.offsetWidth - 4)) + 'px';
+    pop.style.top = (ra.bottom - rv.top + 6) + 'px';
+    ancre.setAttribute('aria-expanded', 'true');
+    const dehors = (ev) => { if (!pop.contains(ev.target) && ev.target !== ancre && !ancre.contains(ev.target)) fermerMenuC(); };
+    document.addEventListener('pointerdown', dehors, true);
+    pop.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); fermerMenuC(); ancre.focus(); } });
+    menuC = { pop, ancre, dehors };
+    const premier = pop.querySelector('.re-o:not(.re-actuel)') || pop.querySelector('.re-o'); if (premier) premier.focus();
+  }
+  // glisser la poignée : la carte suit, et prend la place du chiffre le plus proche au lâcher
+  function glisserC(ev, carte, i, liste) {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const x0 = ev.clientX, y0 = ev.clientY; let bouge = false;
+    carte.classList.add('sc-glisse');
+    const autres = [...document.querySelectorAll('#secChiffres > [data-cle]')];
+    const mv = (e) => { const dx = e.clientX - x0, dy = e.clientY - y0; if (Math.abs(dx) + Math.abs(dy) > 3) bouge = true; carte.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)'; };
+    const fin = (e) => {
+      document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', fin); document.removeEventListener('pointercancel', fin);
+      carte.classList.remove('sc-glisse');
+      if (!bouge) { carte.style.transform = ''; return; }
+      let j = i, d0 = Infinity;
+      autres.forEach((c, k) => { const r = c.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2; const d = Math.hypot(cx - e.clientX, cy - e.clientY); if (d < d0) { d0 = d; j = k; } });
+      carte.style.transform = '';
+      if (j === i) return;
+      const l = liste.slice(); l.splice(j, 0, l.splice(i, 1)[0]); reglerChiffres(l, { cle: liste[i], quoi: 'sc-poignee' });
+    };
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', fin); document.addEventListener('pointercancel', fin);
+  }
+  let sigChiffres = '';
+  function rendreChiffres(s, etat, focus) {
+    chiffresDernier = { s, etat };
+    construireChiffresUi();
+    const liste = listeChiffres();
+    // en édition, la bande n'est refaite qu'après un geste ou si la liste a changé : refaite à chaque état (5 s), elle
+    // refermerait le menu et ferait perdre le clavier
+    const sigL = liste.join('|') + '|' + enEditionC;
+    if (enEditionC && focus === undefined && sigL === sigChiffres) return;
+    sigChiffres = sigL;
+    const box = $s('#secChiffres'); box.textContent = '';
+    box.classList.toggle('en-edition', enEditionC);
+    if (razChiffres) razChiffres.hidden = !enEditionC || egalDefautC(liste);
+    liste.forEach((cle, i) => {
+      let r = null; try { r = CHIFFRES[cle].calc(s, etat); } catch (e) { r = null; }
+      if (!r && !enEditionC) return;
+      const t = el(enEditionC ? 'div' : 'button', 'sec-chiffre'); t.dataset.cle = cle;
+      if (!enEditionC) t.type = 'button';
+      t.dataset.niveau = r ? r.niveau : 'ok';
+      t.append(el('strong', null, r ? nb(r.n) : '—'));
+      if (enEditionC) {
+        const m = el('button', 'sc-menu', CHIFFRES[cle].nom); m.type = 'button'; m.dataset.cle = cle;
+        m.setAttribute('aria-haspopup', 'dialog'); m.setAttribute('aria-expanded', 'false'); m.setAttribute('aria-label', '« ' + CHIFFRES[cle].nom + ' » : le remplacer par un autre chiffre');
+        m.onclick = () => { if (menuC && menuC.ancre === m) { fermerMenuC(); return; } ouvrirMenuC(m, 'remplacer', cle); };
+        t.append(m);
+        const x = el('button', 'sc-x', '✕'); x.type = 'button'; x.dataset.cle = cle; x.title = 'Retirer ce chiffre'; x.setAttribute('aria-label', 'Retirer « ' + CHIFFRES[cle].nom + ' »'); x.disabled = liste.length <= 1;
+        x.onclick = () => { const voisin = liste[i + 1] || liste[i - 1]; reglerChiffres(liste.filter(k => k !== cle), { cle: voisin, quoi: 'sc-x' }); };
+        const p = el('button', 'sc-poignee', '⠿'); p.type = 'button'; p.dataset.cle = cle; p.title = 'Glisser pour déplacer'; p.setAttribute('aria-label', 'Déplacer « ' + CHIFFRES[cle].nom + ' » : flèches gauche et droite, ou glisser');
+        p.onkeydown = (ev) => {
+          const j = ev.key === 'ArrowLeft' ? i - 1 : (ev.key === 'ArrowRight' ? i + 1 : null);
+          if (j == null) return;
+          ev.preventDefault(); if (j < 0 || j >= liste.length) return;
+          const l = liste.slice(); l.splice(j, 0, l.splice(i, 1)[0]); reglerChiffres(l, { cle, quoi: 'sc-poignee' });
+        };
+        p.onpointerdown = (ev) => glisserC(ev, t, i, liste);
+        t.append(x, p);
+        if (!r) t.append(el('span', 'sec-c-sous', 'pas de donnée ici'));
+      } else {
+        t.append(el('span', 'sec-c-lib', r.lib));
+        if (r.sous) t.append(el('span', 'sec-c-sous', r.sous));
+        if (r.action) t.onclick = r.action; else t.disabled = true;
+      }
+      box.append(t);
+    });
+    if (enEditionC && liste.length < CHIFFRES_MAX) {
+      const plus = el('button', 'sc-plus'); plus.type = 'button'; plus.dataset.cle = '+';
+      plus.setAttribute('aria-haspopup', 'dialog'); plus.setAttribute('aria-expanded', 'false');
+      plus.append(el('span', 're-plus-rond', '+'), document.createTextNode('Ajouter un chiffre'), el('small', null, nb(liste.length) + ' sur ' + CHIFFRES_MAX));
+      plus.onclick = () => { if (menuC && menuC.ancre === plus) { fermerMenuC(); return; } ouvrirMenuC(plus, 'ajouter', null); };
+      box.append(plus);
+    }
+    // le clavier revient où il était (après un geste)
+    if (focus && focus.cle) { const f = box.querySelector('.' + focus.quoi + '[data-cle="' + focus.cle + '"]') || box.querySelector('[data-cle="' + focus.cle + '"] .sc-menu'); if (f) f.focus(); }
   }
   // le badge de l'onglet : les failles exploitées qui concernent le parc (même onglet fermé)
   function majBadge(s) {
@@ -537,9 +710,9 @@
     if (x.ftp) ligne(ul, 'alerte', nb(x.ftp), 'serveurs FTP en clair', 'surtout des imprimantes (numérisation vers FTP)', () => aller('sec-ftp'));
     // (lot 164) agents NSClient++ 0.5, communautés SNMP par défaut, SNMP v1/v2c en clair
     if (x.agentsAnciens) ligne(ul, 'alerte', nb(x.agentsAnciens), 'agents NSClient++ à risque', 'la branche 0.5 (CVE-2025-34079 : code en SYSTEM, CVE-2025-34078), ou une version de sécurité parue depuis : la marche à suivre est dans chaque alerte' + (x.agentDerniere ? ' · dernière publiée : ' + x.agentDerniere : ''), () => aller('sec-agent05'));
-    if (x.snmpDefaut) ligne(ul, 'alerte', nb(x.snmpDefaut), 'acceptent une communauté SNMP par défaut', '« public » ou « private » : leur configuration lisible, voire modifiable, par n’importe qui sur le réseau — sans alerte chacun : la liste et la marche à suivre sont plus bas', () => aller('sec-snmpdef'));
-    else if (typeof x.snmpDefaut === 'number') ligne(ul, 'ok', '0', 'communauté SNMP par défaut', x.snmpDefautTestes ? 'aucune sur ' + nb(x.snmpDefautTestes) + ' équipements testés' : 'test une fois par jour (« public », « private », en lecture seule)', null);
-    if (x.snmpDefautImprimantes) ligne(ul, 'info', nb(x.snmpDefautImprimantes), 'imprimantes en SNMP « public »', 'le réglage d’usine, en lecture seule : à changer quand on peut — comptées ici, sans une alerte chacune', () => aller('sec-snmpimpr'));
+    // (lot 188, « tout rassembler dans le même bloc ») le SNMP par défaut n'a plus ses deux lignes ici (« 23 », « 97 ») : tout
+    // est dans le bloc « SNMP par défaut » plus bas ; une ligne seulement quand le test n'a rien trouvé
+    if (typeof x.snmpDefaut === 'number' && !x.snmpDefaut && !x.snmpDefautImprimantes) ligne(ul, 'ok', '0', 'communauté SNMP par défaut', x.snmpDefautTestes ? 'aucune sur ' + nb(x.snmpDefautTestes) + ' équipements testés' : 'test une fois par jour (« public », « private », en lecture seule)', null);
     if (x.snmpClair) ligne(ul, 'info', nb(x.snmpClair), 'équipements lus en SNMP v1/v2c', 'la communauté passe en clair sur le réseau : à réserver au réseau d’administration (SNMPv3 chiffre, Phare ne le parle pas encore)', null);
     const certs = (etat.certificats || []).filter(ce => ce.etat === 'alerte' || ce.etat === 'critique');
     if (certs.length) ligne(ul, 'alerte', nb(certs.length), 'certificats expirés ou bientôt', certs.slice(0, 4).map(ce => String(ce.libelle || '').split(' · ')[0]).join(', '), null);
@@ -594,7 +767,10 @@
     // (lot 167, 27/11 : 23 alertes d'un coup au premier sondage, sa décision « aucune alerte, tout dans Sécurité ») les
     // appareils qui acceptent « public » ou « private », par famille, et comment corriger — une information, pas une alerte
     const sd = [].concat(x.snmpDefautListe || []).filter(a => a && a.ip);
-    if (sd.length) {
+    // (lot 188) … et les imprimantes en « public » seul (lecture seule, réglage d'usine), dans le même bloc, après
+    const sdI = [].concat(x.snmpDefautImprListe || []).filter(a => a && a.ip);
+    const nI = Math.max(sdI.length, x.snmpDefautImprimantes || 0);
+    if (sd.length || nI) {
       const d = el('details', 'sec-maj sec-snmp'); d.dataset.cle = 'snmp'; d.open = ouverts.has('snmp');
       const sm = el('summary');
       const reseau = sd.filter(a => a.type === 'Equipement reseau'), impr = sd.filter(a => a.type === 'Imprimante'), autres = sd.filter(a => a.type !== 'Equipement reseau' && a.type !== 'Imprimante');
@@ -603,8 +779,10 @@
       if (reseau.length) morceaux.push(plur(reseau.length, 'équipement réseau', 'équipements réseau') + ' en ' + lesq(reseau));
       if (impr.length) morceaux.push(plur(impr.length, 'copieur', 'copieurs') + ' en ' + lesq(impr));
       if (autres.length) morceaux.push(plur(autres.length, 'autre appareil', 'autres appareils') + ' en ' + lesq(autres));
-      sm.append(el('span', 'sec-maj-i', 'ℹ'), el('b', null, 'SNMP par défaut sur ' + plur(sd.length, 'appareil', 'appareils')),
-        el('span', 'sec-maj-qui', ' — ' + morceaux.join(', ') + ' : à corriger quand on peut, sans alerte chacun. La liste et comment faire ▾'));
+      const total = sd.length + nI;
+      const tete = sd.length ? nb(sd.length) + ' à corriger d’abord (' + morceaux.join(', ') + ')' + (nI ? ', et ' + plur(nI, 'imprimante', 'imprimantes') + ' en « public » seul' : '') : plur(nI, 'imprimante', 'imprimantes') + ' en « public » seul (lecture seule)';
+      sm.append(el('span', 'sec-maj-i', 'ℹ'), el('b', null, 'SNMP par défaut sur ' + plur(total, 'appareil', 'appareils')),
+        el('span', 'sec-maj-qui', ' — ' + tete + ' : à corriger quand on peut, sans alerte chacun. La liste et comment faire ▾'));
       d.append(sm);
       d.append(el('p', 'sec-maj-note', 'D’abord : la communauté de Phare (Réglages › Accès aux équipements) doit être déclarée sur l’appareil, en lecture seule. Sinon, une fois « public » retiré, Phare ne le lit plus (ports, toners, état).'));
       const ol = el('ol', 'sec-maj-etapes');
@@ -612,14 +790,15 @@
       if (reseau.length) etapes.push('Switches HP / Aruba, en SSH : show snmp-server pour voir les communautés ; si celle de Phare manque : snmp-server community "<communauté de Phare>" operator restricted ; puis no snmp-server community public (et private s’il y est), et write memory. Sur ces switches, « public » d’usine donne en principe aussi l’écriture.');
       if (impr.length) etapes.push('Copieurs Konica Minolta : leur page web, en administrateur › Réseau › réglage SNMP (le nom varie selon le modèle) : mettre la communauté de Phare en lecture à la place de « public », et changer ou désactiver « private », la communauté d’écriture, qui permet de reconfigurer l’appareil.');
       if (autres.length) etapes.push('Les autres : le même principe dans leur configuration SNMP — garder la communauté de Phare en lecture, retirer « public » et « private ».');
+      if (nI) etapes.push('Imprimantes en « public » seul : moins urgent — « public » n’y donne que la lecture (le réglage d’usine). Leur page web, en administrateur › SNMP : la communauté de Phare en lecture à la place de « public ».');
       etapes.push('Phare refait ce test une fois par jour, en lecture seule : un appareil corrigé quitte cette liste le lendemain.');
       for (const t of etapes) ol.append(el('li', null, t));
       d.append(ol);
       // la liste, par famille ; un clic ouvre la fiche (une liste longue défile dans son cadre)
       const liste = el('div', 'sec-snmp-liste');
-      for (const [titre, l] of [['Équipements réseau', reseau], ['Copieurs et imprimantes', impr], ['Autres', autres]]) {
+      for (const [titre, l] of [['Équipements réseau — à corriger d’abord', reseau], ['Copieurs et imprimantes en « private » — à corriger d’abord', impr], ['Autres — à corriger d’abord', autres], ['Imprimantes en « public » seul — lecture seule', sdI]]) {
         if (!l.length) continue;
-        liste.append(el('p', 'sec-snmp-fam', titre + ' (' + nb(l.length) + ')'));
+        liste.append(el('p', 'sec-snmp-fam', titre + ' (' + nb(l === sdI ? nI : l.length) + ')'));
         const u = el('ul');
         for (const a of l) {
           const li = el('li');
@@ -631,6 +810,7 @@
           if (a.private) li.dataset.ecriture = '1';
           u.append(li);
         }
+        if (l === sdI && nI > sdI.length) u.append(el('li', 'sec-snmp-plus', '… et ' + plur(nI - sdI.length, 'autre')));
         liste.append(u);
       }
       d.append(liste);
@@ -935,7 +1115,7 @@
     else if (!prises && !$s('#secBpdu').childNodes.length) rendrePrises();
     if (s.portsBpdu) chargerPorts(s.portsBpdu.calcule);
     else if (!ports && !$s('#secPorts').childNodes.length) rendrePorts();
-    const e = JSON.stringify([etat.conteneurs && etat.conteneurs.versions, etat.conteneurs && etat.conteneurs.bibliotheques, s.calcule, s.logicielsLus, s.veille && s.veille.lu, s.veille && s.veille.erreur, s.logiciels, s.infra, s.exposition, etat.conformite && etat.conformite.calcule, (etat.certificats || []).length]);
+    const e = JSON.stringify([etat.conteneurs && etat.conteneurs.versions, etat.conteneurs && etat.conteneurs.bibliotheques, s.calcule, s.logicielsLus, s.veille && s.veille.lu, s.veille && s.veille.erreur, s.logiciels, s.infra, s.exposition, etat.conformite && etat.conformite.calcule, (etat.certificats || []).map(c => c.etat).join(), etat.wifi && [etat.wifi.lu, etat.wifi.sitesEcarts, etat.wifi.sitesAvecBornes]]);   // (lot 188) les chiffres Wi-Fi et certificats suivent
     if (e === empreinte) return;
     empreinte = e;
     rendreChiffres(s, etat);
@@ -946,5 +1126,5 @@
     rendreExposition(s, etat);
     rendreSites(s);
   }
-  window.PhareSecurite = { rendre, onglet: montrerOnglet };
+  window.PhareSecurite = { rendre, onglet: montrerOnglet, chiffres: () => { if (chiffresDernier) rendreChiffres(chiffresDernier.s, chiffresDernier.etat, {}); } };   // (lot 188) le compte a changé : ses chiffres
 })();

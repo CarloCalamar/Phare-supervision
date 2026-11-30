@@ -172,7 +172,8 @@ autorisée), mot de passe refusé (les agents récents répondent alors « Bad r
 
 `annuaire` en **LDAPS** (indispensable dans le conteneur : pas d'ADSI sous Linux). Avec `auth.actif`, on se connecte
 avec son compte du domaine ; `auth.groupe` restreint l'accès à un groupe ; chaque action est signée du nom de
-l'exploitant dans le journal. Les choix de chacun (graphes, ronds de la vue d'ensemble) sont gardés par compte.
+l'exploitant dans le journal. Les choix de chacun (graphes, ronds de la vue d'ensemble, chiffres de Sécurité, présentation des pages) sont gardés
+par compte (`donnees/preferences.json`).
 
 ## 9. HTTPS
 
@@ -247,4 +248,5 @@ commandes de version seulement) et n'écrivent que dans `donnees/` de Phare.
   présents ; ensuite, seul un nouveau réseau donne une alerte.
 - **Mettre à jour** : `git pull`, puis `docker compose restart phare` (ou relancer `pwsh`). `donnees/` et
   `config.json` ne sont jamais touchés par une mise à jour du code.
-- Santé et réglages : `/api/sante` (collecte, durée des tours, mémoire), bas de page (version), Réglages.
+- Santé et réglages : `/api/sante` (collecte, durée des tours et de leurs étapes, commande et requête les plus lentes,
+  mémoire), bas de page (version), Réglages.

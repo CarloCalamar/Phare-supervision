@@ -124,10 +124,18 @@ nouveaux sonnent ensuite (les anciens restent dans la liste de la vue d'ensemble
 
 ### Sécurité (4)
 
+En haut, une rangée de **chiffres** (par défaut : failles exploitées, avis du CERT-FR, postes à logiciel à risque,
+SMBv1, conteneurs à risque). Un clic sur un chiffre ouvre l'onglet qui le détaille. **Personnaliser les chiffres** les
+choisit comme les ronds de la vue d'ensemble : le titre d'un chiffre devient un menu pour le remplacer, ✕ le retire,
+⠿ le déplace (souris ou flèches du clavier), « Ajouter un chiffre » en ajoute, jusqu'à 8. Au choix : SNMP par défaut,
+postes sans BitLocker, systèmes sans correctifs, administrations en clair, FTP en clair, agents NSClient++,
+bibliothèques avec faille, sites Wi-Fi en écart, certificats, infrastructure vulnérable… Le choix est gardé par compte
+(dans le navigateur sans connexion) ; « Revenir aux chiffres par défaut » remet ceux d'origine.
+
 | Onglet | Contenu |
 |---|---|
 | Avis du CERT-FR | Seulement ceux qui touchent un logiciel ou un matériel présent sur le parc. |
-| Mises à jour et hygiène | Logiciels à mettre à jour (la pastille de l'onglet les compte), SMBv1, FTP en clair, communautés SNMP par défaut, agents NSClient++ anciens. Pour chaque point : **comment corriger**. |
+| Mises à jour et hygiène | Logiciels à mettre à jour (la pastille de l'onglet les compte), SMBv1, FTP en clair, communautés SNMP par défaut, agents NSClient++ anciens. Pour chaque point : **comment corriger**. Le **SNMP par défaut** tient en un seul bloc : d'abord les appareils à corriger (équipements réseau en « public », copieurs en « private », qui permet d'écrire), puis les imprimantes en « public » seul (lecture seule, moins urgent), avec la marche à suivre et la liste par famille ; un clic sur un nom ouvre sa fiche. |
 | Infrastructure et sites | Versions vulnérables (iLO, ESXi, switchs…) et exposition par site. |
 | Conteneurs | Images Docker à mettre à jour, avec la marche à suivre. En bas de chaque carte, **Bibliothèques** : le compte, puis, avec le bouton **Voir le détail**, celles qui ont une faille connue (gravité, version qui corrige, lien vers l'avis) et la liste complète. C'est une information, pas une alerte. |
 | BPDU Guard | Les prises des switchs et des bornes Wi-Fi, site par site : où activer sans risque cette protection contre les boucles. |
@@ -242,6 +250,8 @@ Après une mise à jour de NSClient++, comptez quelques minutes avant que les me
 
 ### Phare lui-même
 
+- Après un geste (prendre en charge, renommer, surveiller…), le point en bas du menu **respire** le temps que le
+  serveur le prenne en compte — en général moins d'une seconde — puis la page se met à jour d'elle-même.
 - La version est au pied de chaque page.
 - La santé se lit sur `/api/sante`.
 - Les journaux du conteneur : `docker compose logs phare`.

@@ -745,5 +745,9 @@ function Get-ExpositionSecu {
         # (lot 167, « aucune alerte, tout dans Sécurité ») la liste des appareils, pour la marche à suivre de la page
         snmpDefautListe = @($snmpDefaut | Sort-Object { [string]$_.type }, { [string]$_.site }, { [string]$_.nom } | Select-Object -First 300 | ForEach-Object {
                 [ordered]@{ ip = [string]$_.ip; nom = [string]$_.nom; site = [string]$_.site; type = [string]$_.type
-                    public = [bool](($_.snmpDefaut -and $_.snmpDefaut.public) -or ($_.imprimante -and $_.imprimante.lu -and $_.imprimante.communauteParDefaut)); private = [bool]($_.snmpDefaut -and $_.snmpDefaut.private) } }) }
+                    public = [bool](($_.snmpDefaut -and $_.snmpDefaut.public) -or ($_.imprimante -and $_.imprimante.lu -and $_.imprimante.communauteParDefaut)); private = [bool]($_.snmpDefaut -and $_.snmpDefaut.private) } })
+        # (lot 188, « tout rassembler dans le même bloc ») les imprimantes en « public » seul (lecture seule, réglage d'usine) :
+        # leur liste aussi, dans le bloc « SNMP par défaut », sous les appareils à corriger d'abord
+        snmpDefautImprListe = @($snmpDefautImpr | Sort-Object { [string]$_.site }, { [string]$_.nom } | Select-Object -First 300 | ForEach-Object {
+                [ordered]@{ ip = [string]$_.ip; nom = [string]$_.nom; site = [string]$_.site; type = [string]$_.type; public = $true; private = $false } }) }
 }

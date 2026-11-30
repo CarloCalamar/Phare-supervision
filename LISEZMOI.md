@@ -310,6 +310,31 @@ métriques »** du tableau de bord — un reste à déployer, pas une panne.
 En revanche, une machine qui **remontait** ses métriques et ne les remonte plus
 déclenche bien une alerte, avec la date de la dernière mesure réussie.
 
+### Un clic se voit tout de suite
+
+Phare fait le tour de son réseau en boucle (relevé, UniFi, alertes…), 5 à 25 secondes
+par tour. Une commande — prendre en charge, renommer — attendait la fin du tour en
+cours, puis la relecture de la page : 12 à 25 secondes. Elle est désormais traitée
+entre deux étapes du tour, l'état est republié aussitôt, et la page, qui connaît le
+numéro de sa commande, se met à jour dès que le serveur l'a prise en compte : moins
+d'une seconde le plus souvent (mesuré sur un tour de 10 s : 2 s en médiane au lieu
+de 14,5 s).
+
+Ce qui attend le réseau ne bloque plus le tour : un pas du relevé (2 à 7 s), la
+lecture du contrôleur UniFi (3 à 4 s) et la relecture de l'annuaire (8 s) se font
+dans des **ouvriers permanents** — un espace d'exécution chacun, ses fonctions
+chargées une fois — dont le tour reprend le résultat quand il est prêt. Le tour ne
+fait plus que calculer, et une commande n'attend jamais qu'une machine réponde.
+La première lecture de l'annuaire, au démarrage, reste dans le tour : sans la
+liste des sites, tout le parc passerait pour « hors des sites ».
+
+Côté serveur web, même principe : il sert une requête à la fois, et l'historique
+des incidents (jusqu'à 5,5 s de calcul, demandé par l'accueil, la fiche d'une
+machine, les lignes d'alerte et la télé) faisait attendre tout le reste. Un
+**ouvrier web** le calcule et répond lui-même ; le serveur passe aussitôt à la
+requête suivante. `/api/sante` donne la requête la plus lente des dix dernières
+minutes.
+
 ### Un nouveau réseau, une alerte — mais pas d'avalanche
 
 Un sous-réseau qu'aucun site ne couvre (un établissement qui ouvre, un VLAN ajouté)
@@ -342,6 +367,26 @@ d'adresses, convention d'adressage). Ce qui n'est pas sûr le dit : « port ? »
 quand le contrôleur voit un appareil derrière un switch qu'il ne connaît pas,
 plusieurs appareils sur une même prise regroupés (un petit switch est derrière),
 et « Sans port connu » pour le reste.
+
+### SNMP par défaut : un seul bloc, l'urgent d'abord
+
+Un appareil qui répond encore à « public » ou « private » se compte par dizaines :
+une alerte chacun serait une avalanche. C'est donc une information, dans Sécurité ›
+Mises à jour et hygiène, et en **un seul bloc** (il y en avait trois : deux lignes
+de compte et la liste). En tête, ce qui est à corriger d'abord : les équipements
+réseau, où « public » donne souvent aussi l'écriture, et les copieurs qui acceptent
+« private », qui permet de les reconfigurer. Ensuite, les imprimantes en « public »
+seul — le réglage d'usine, en lecture seule, moins urgent. Pour chaque famille : la
+marche à suivre et la liste, un clic menant à la fiche de l'appareil.
+
+### Les chiffres de Sécurité, au choix
+
+Les chiffres du haut de Sécurité se choisissent comme les ronds de la vue
+d'ensemble : chacun regarde ce qui le concerne (BitLocker, Wi-Fi, certificats,
+SNMP…), 8 au plus, dans l'ordre voulu. Le choix est gardé par compte ; sans
+connexion, dans le navigateur, puis versé au compte à la première connexion. Un
+chiffre sans donnée (pas de contrôleur UniFi, pas de lecteur de conteneurs) ne
+s'affiche pas.
 
 ## Mettre Phare en conteneur (Docker Compose)
 
