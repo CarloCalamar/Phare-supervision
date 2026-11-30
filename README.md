@@ -4,6 +4,8 @@ Tableau de bord web de supervision d'un parc : carte des sites, machines, alerte
 risque, hygiène), services en ligne, mode télé. **PowerShell 7**, sans base de données, en conteneur Docker ou
 sous Windows.
 
+- **[GUIDE.md](GUIDE.md)** — le mode d'emploi : comment Phare fonctionne, où regarder, les gestes courants, les
+  réglages, que faire en cas de souci.
 - **[INSTALLATION.md](INSTALLATION.md)** — installer Phare sur un parc : `config.json`, profil réseau
   (`donnees/profil-reseau.json`), Docker, SNMP, agents NSClient++ (kit et GPO), annuaire, HTTPS, mode télé.
 - **[LISEZMOI.md](LISEZMOI.md)** — ce que fait Phare et pourquoi il le fait ainsi.

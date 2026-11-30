@@ -1,0 +1,227 @@
+# Guide d'utilisation de Phare
+
+Pour l'équipe qui s'en sert au quotidien : comment Phare fonctionne, où trouver l'information, où se règle quoi.
+Pour l'installer, voir [INSTALLATION.md](INSTALLATION.md).
+
+---
+
+## 1. En deux mots
+
+Phare surveille le réseau en continu et signale ce qui ne va pas : une machine qui ne répond plus, un disque qui se
+remplit, une liaison coupée, un logiciel à risque, un avis du CERT-FR qui concerne le parc.
+
+Tout se consulte dans une page web. **Rien à installer sur les postes**, sauf l'agent NSClient++ sur les serveurs
+Windows dont on veut les mesures.
+
+La lecture peut être libre. **Pour agir, il faut être connecté** (bouton « Se connecter », en bas du menu) avec un
+compte de l'annuaire membre du groupe choisi à l'installation. Agir, c'est par exemple prendre en charge, renommer,
+oublier ou changer un réglage.
+
+---
+
+## 2. D'où viennent les informations
+
+| Source | Ce qu'elle apporte | Rythme |
+|---|---|---|
+| **Relevé réseau** | Balaye les sous-réseaux des sites de l'annuaire. Pour chaque machine : si elle répond, ses ports ouverts, son nom, son fabricant (d'après l'adresse MAC). Phare en déduit son type : serveur, PC, imprimante… | toutes les 2 h |
+| **Surveillance** | Ping des machines surveillées : serveurs, équipements importants, machines épinglées. Phare ne lance l'alerte qu'après deux échecs confirmés, pas au premier ping raté. | toutes les 30 s |
+| **Agent NSClient++** | Serveurs Windows : processeur, mémoire, disques, services. Port 12489, chiffré. | toutes les 5 min |
+| **SNMP** | Switchs, routeurs, imprimantes, onduleurs : ports, débits, erreurs, consommables, batterie. | en continu |
+| **UniFi** | Switchs et bornes UniFi, clients Wi-Fi, et sur quel port ou quelle borne se trouve chaque machine. | toutes les 2 min |
+| **GLPI** | Fiche des postes : système, numéro de série, logiciels, dernier utilisateur (champ « Contact »). | toutes les 3 h |
+| **Annuaire (LDAPS)** | Sites et sous-réseaux, noms des machines, connexion à la page. | au démarrage, puis régulièrement |
+| **DHCP** | Baux du serveur DHCP, si le petit script `outils/dhcp` y est installé. | à chaque envoi du script |
+| **CERT-FR** | Avis de sécurité, rapprochés des logiciels et versions présents sur le parc. | toutes les heures |
+| **Services en ligne** | État de Microsoft 365 et d'autres services externes. | toutes les 5 min |
+
+Pour reconnaître les équipements, Phare s'appuie aussi sur le **profil réseau** : les conventions d'adressage du
+parc (« le routeur d'un site est en .150 », « les switchs sont entre .231 et .240 »…). Ces conventions se règlent
+une fois, dans l'assistant d'installation ou dans `donnees/profil-reseau.json`.
+
+---
+
+## 3. Lire une pastille
+
+| Pastille | Signification |
+|---|---|
+| Rond vert | Répond, rien à signaler. |
+| Carré orange | Une alerte. |
+| Octogone rouge (qui bat) | Critique. |
+| Octogone avec ⏻ | Ne répond plus : rouge pour un équipement important, orange sinon. |
+| Rond gris | Alerte prise en charge par quelqu'un : toujours suivie, mais en retrait. |
+| Cercle vide | Éteinte ou absente. Ce n'est pas une panne : par exemple un PC éteint le soir. |
+
+**Survolez une pastille** : une bulle dit *pourquoi* la machine est dans cet état.
+
+La forme compte autant que la couleur, pour rester lisible quelle que soit la vision des couleurs. Le bouton
+« Couleurs », en bas du menu, propose d'autres jeux de teintes.
+
+---
+
+## 4. Où regarder
+
+Le menu de gauche a deux parties : **Surveiller** et **Explorer**. Les touches **1** à **7** ouvrent les vues
+dans l'ordre du menu.
+
+### Vue d'ensemble (1) — le premier coup d'œil
+
+- **Les ronds**, en haut : pour chaque famille, le nombre de machines « en ordre / total ». Le bouton
+  « Personnaliser les ronds » permet d'en ajouter, d'en retirer ou de les déplacer, jusqu'à 8. Le choix est gardé
+  par compte.
+- **Les sites** : l'état de chaque site.
+- **À traiter** : les alertes qui n'ont pas encore été prises en charge.
+- **Suivi rapproché** : les machines épinglées.
+- **Échéances** : ce qui arrive, daté : disques qui seront pleins au rythme actuel, fins de correctifs de sécurité,
+  certificats qui expirent.
+- **Santé de l'infrastructure** : ce qui est en défaut.
+- **Derniers événements**.
+- **Le parc**, plus bas : conformité des postes, fins de support, consommables à commander, logiciel des switchs,
+  certificats, disques qui se remplissent, machines connues de GLPI mais jamais vues sur le réseau.
+
+### Alertes (2)
+
+| Onglet | Contenu |
+|---|---|
+| En cours | Groupées par site et par type. C'est ici qu'on **prend en charge** une alerte. |
+| Revient souvent | Ce qui tombe et remonte en boucle. L'onglet n'apparaît que s'il y a quelque chose. |
+| Historique et disponibilité | Les incidents passés et le taux de disponibilité. |
+| Réglages | Tous les réglages faits depuis la page (voir § 6). |
+
+### Machines (3)
+
+- À gauche, les **familles** : Serveurs, PC, Réseau, Bornes, Imprimantes, Téléphones…
+- Au-dessus de la liste :
+  - un champ de recherche (nom, adresse, site, service, numéro de série) ;
+  - un **filtre d'état** : injoignables, en alerte, apparues en 7 jours, BitLocker non activé, sans correctifs de
+    sécurité, logiciel à risque, absentes depuis plus de 7 jours…
+- **Colonnes** : choisir et ordonner les colonnes du tableau.
+- **Exporter en CSV** : tout l'inventaire dans un tableur.
+- **Sélectionner** : cocher plusieurs machines (ou Ctrl + clic, Maj + clic) pour les oublier d'un coup.
+- **Un clic sur une ligne ouvre la fiche de la machine** :
+
+| Carte de la fiche | Contenu |
+|---|---|
+| État | Ce qu'elle a, maintenant. |
+| Alertes | Ses alertes en cours. |
+| Incidents des 14 derniers jours | Ses coupures récentes. |
+| Réseau | Adresse, VLAN, switch et port, borne Wi-Fi. |
+| Identité | Nom, type, fabricant, modèle. |
+| Poste | Ce que dit GLPI : système, numéro de série, **utilisateur**, date d'inventaire. |
+| Métriques et graphes | Processeur, mémoire, disques, latence… Chaque graphe peut être agrandi, réduit, retiré ou ajouté ; le choix est gardé par compte. |
+| Réglages | Surveillance, silence, catégorie, nom. |
+
+### Sécurité (4)
+
+| Onglet | Contenu |
+|---|---|
+| Avis du CERT-FR | Seulement ceux qui touchent un logiciel ou un matériel présent sur le parc. |
+| Mises à jour et hygiène | Logiciels à mettre à jour (la pastille de l'onglet les compte), SMBv1, FTP en clair, communautés SNMP par défaut, agents NSClient++ anciens. Pour chaque point : **comment corriger**. |
+| Infrastructure et sites | Versions vulnérables (iLO, ESXi, switchs…) et exposition par site. |
+| Conteneurs | Images Docker à mettre à jour. |
+| BPDU Guard | Les prises des switchs et des bornes Wi-Fi, site par site : où activer sans risque cette protection contre les boucles. |
+
+Un défaut répandu sur tout le parc (par exemple une communauté SNMP « public ») est **signalé ici, en information**.
+Il ne déclenche pas d'alertes en rafale.
+
+### Services en ligne (5)
+
+L'état de Microsoft 365 et des autres services externes. Quand ça ne marche pas, on sait tout de suite si ça vient
+de chez nous ou de chez eux.
+
+### Carte du réseau (6)
+
+- Les sites et leurs liaisons.
+- Un clic sur un site ouvre **son plan** : routeur, switchs, bornes, et les machines branchées sur chaque port.
+- Plusieurs sous-réseaux d'un même bâtiment sont regroupés sous ce bâtiment.
+
+### Relevé réseau (7)
+
+Balayer à la demande un sous-réseau que vous choisissez, sans attendre le relevé planifié.
+
+### Partout
+
+| Commande | Effet |
+|---|---|
+| **Ctrl + K** ou **/** | Rechercher une machine, une adresse, un site, un utilisateur, avec un aperçu. |
+| **?** | Liste de tous les raccourcis clavier. |
+| **Échap** | Ferme ce qui est ouvert : bulle, dialogue, sélection, fiche. |
+| Mode télé (bas du menu) | L'essentiel en plein écran, lisible de loin, qui fait défiler ses écrans. Flèches ← et → pour changer d'écran, Espace pour la pause, Échap pour sortir. |
+| Découverte (bas du menu) | Met en pause le relevé automatique, par exemple pendant une intervention lourde. |
+| Thème (bas du menu) | Clair, sombre, ou automatique. |
+
+---
+
+## 5. Les gestes courants
+
+Les gestes se font dans la fiche d'une machine (barre du haut) ou dans la liste des alertes.
+
+| Geste | Effet |
+|---|---|
+| **Prendre en charge** | Votre nom et un commentaire (cause, numéro de ticket). L'alerte reste visible, avec votre nom, mais ne pèse plus sur l'état général. |
+| **Silence** | Une durée et un motif : plus aucune alerte pendant une intervention. Raccourci **S**. |
+| **Surveiller** | Ping toutes les 30 s, alerte si la machine ne répond plus. |
+| **Épingler** | La machine passe dans le « Suivi rapproché » de l'accueil. Une machine épinglée est aussi surveillée. |
+| **Important** (équipements réseau) | S'il ne répond plus : alerte rouge, et la télé clignote. |
+| **Renommer** | Donner un nom lisible. Raccourci **R**. |
+| **Classer** | Corriger à la main la catégorie que Phare a devinée. |
+| **Voir le bâtiment** | Ouvre le plan du site, la machine en évidence. |
+| **Oublier** | Retire une machine qui n'existe plus. Si elle répond encore, elle reviendra au prochain relevé de son sous-réseau. |
+
+Pour un silence qui revient chaque semaine (redémarrages du dimanche, sauvegarde de nuit…), mieux vaut une
+**fenêtre de maintenance** (voir § 6) : on la pose une fois, et on n'a plus à y penser.
+
+---
+
+## 6. Les réglages
+
+### Dans la page : Alertes › Réglages
+
+Réservés aux comptes connectés. Ils s'appliquent tout de suite, sans redémarrer Phare.
+
+| Réglage | Ce qu'on y règle |
+|---|---|
+| **Notifications** | Ce qui part sur Teams et par courriel, et quand. Bouton « Essayer », vers une adresse ou un Teams de test. |
+| **Canal d'envoi** | Relais de courriel (SMTP), destinataires, webhooks Teams. Le mot de passe SMTP n'est jamais réaffiché. |
+| **Résumé du matin** | Ce qui s'est passé depuis la veille au soir, chaque matin par courriel ou dans Teams. Aperçu et essai d'envoi. |
+| **Fenêtres de maintenance** | Silences récurrents : des jours, une plage horaire, des cibles (sous-réseau, adresse, `site:Nom`, ou `*` pour tout). Pendant la fenêtre, les alertes restent visibles mais ne déclenchent ni courriel, ni Teams, ni ticket. |
+| **Accès aux équipements** | Communautés SNMP et mots de passe des agents NSClient++. Plusieurs valeurs possibles : Phare essaie chacune. Un œil les montre, et chaque consultation est journalisée. |
+| **Conservation des données** | Combien de temps Phare garde son journal et ses courbes ; la place qu'il occupe sur son disque. |
+| **Télé** | Adresses des télés, qui voient Phare sans se connecter, en lecture seule. Si une télé change d'adresse, on autorise la nouvelle ici. Une télé tombée sur l'écran de connexion y est proposée : bouton « Autoriser ». |
+| **GLPI** | Adresse de l'API et jetons. Phare y lit les postes et peut ouvrir un ticket pour chaque alerte. Bouton d'essai de connexion. |
+
+### Sur le serveur (administrateur)
+
+| Fichier | Contenu |
+|---|---|
+| `config.json` | Annuaire, groupe autorisé à se connecter, sites, ports, seuils d'alerte (disque, mémoire…). Redémarrer Phare après modification. |
+| `donnees/profil-reseau.json` | Conventions d'adressage (routeurs, switchs, VLAN). Modèle : `profil-reseau.exemple.json`. |
+
+Le détail de chaque clé est dans [INSTALLATION.md](INSTALLATION.md).
+
+---
+
+## 7. En cas de souci
+
+### Un serveur affiche « Agent injoignable » ou « L'agent refuse… »
+
+Le message dit où ça bloque :
+
+| Le message contient… | Que faire |
+|---|---|
+| « le port 12489 est fermé » | Vérifier que le service `nscp` tourne sur le serveur, et que son pare-feu laisse passer le port. |
+| « l'agent a coupé la connexion » ou « a fermé la connexion sans répondre » | Ajouter l'adresse de Phare dans `allowed hosts` de `nsclient.ini`, puis redémarrer le service. |
+| « L'agent refuse le mot de passe réglé dans Phare » | Le mot de passe de l'agent ne correspond à aucun de ceux d'*Accès aux équipements* : corriger l'un ou l'autre. |
+
+Après une mise à jour de NSClient++, comptez quelques minutes avant que les mesures reviennent.
+
+### Une alerte paraît fausse
+
+1. Survolez la pastille pour lire la raison.
+2. Si c'est voulu (machine éteinte exprès, intervention en cours) : **Silence** ou **Prendre en charge**.
+3. Si c'est un mauvais classement : **Classer**.
+
+### Phare lui-même
+
+- La version est au pied de chaque page.
+- La santé se lit sur `/api/sante`.
+- Les journaux du conteneur : `docker compose logs phare`.
