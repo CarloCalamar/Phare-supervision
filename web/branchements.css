@@ -1,0 +1,64 @@
+/* (lot 183) la vue « Branchements » du plan d'un site (branchements.js) : l'arbre façon UniFi, sur une toile à déplacer et zoomer */
+.pl-vues { flex: none; display: inline-flex; gap: 0; border: 1px solid var(--bord-fort); border-radius: 10px; overflow: hidden; margin-top: 2px; }
+.pl-vues button { padding: 6px 14px; border: 0; background: var(--fond-carte); color: var(--texte-doux); font: inherit; font-size: 13px; cursor: pointer; }
+.pl-vues button + button { border-left: 1px solid var(--bord-fort); }
+.pl-vues button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, var(--fond-carte)); color: var(--texte); font-weight: 600; }
+.pl-vues button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pl-vues[hidden] { display: none; }
+
+.bc { display: grid; gap: 8px; }
+.bc-barre { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bc-btn { padding: 4px 11px; border-radius: 8px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 12.5px; cursor: pointer; }
+.bc-btn:hover { border-color: var(--accent); }
+.bc-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bc-zoom { min-width: 48px; text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--texte-doux); }
+.bc-resume { margin-left: auto; font-size: 12.5px; color: var(--texte-faible); }
+.bc-aide { margin: 0; font-size: 12px; color: var(--texte-faible); }
+.bc-toile {
+  height: max(480px, calc(100vh - 250px)); overflow: auto; border: 1px solid var(--bord); border-radius: 12px; cursor: grab; touch-action: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--texte-faible) 22%, transparent) 1px, transparent 1.2px) 0 0 / 18px 18px, var(--fond-doux);
+  padding: 18px; user-select: none; overscroll-behavior: contain;
+}
+.bc-toile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bc-toile.bc-glisse { cursor: grabbing; }
+.bc-toile.bc-glisse .bc-n { pointer-events: none; }
+
+/* l'arbre : des listes imbriquées, les traits dessinés par ::before / ::after */
+.bc-arbre { --ligne: color-mix(in srgb, var(--accent) 70%, transparent); --h: 22px; width: max-content; min-width: 100%; }
+.bc-arbre ul { display: flex; justify-content: center; padding: var(--h) 0 0; margin: 0; position: relative; }
+.bc-arbre > ul { padding-top: 0; justify-content: flex-start; gap: 60px; }
+.bc-arbre li { list-style: none; position: relative; padding: var(--h) 5px 0; display: flex; flex-direction: column; align-items: center; }
+.bc-arbre > ul > li { padding-top: 0; }
+.bc-arbre li::before, .bc-arbre li::after { content: ''; position: absolute; top: 0; right: 50%; width: 50%; height: var(--h); border-top: 2px solid var(--ligne); }
+.bc-arbre li::after { right: auto; left: 50%; border-left: 2px solid var(--ligne); }
+.bc-arbre li:only-child::before { display: none; } .bc-arbre li:only-child::after { border-top: 0; border-radius: 0; }
+.bc-arbre li:first-child::before, .bc-arbre li:last-child::after { border: 0 none; }
+.bc-arbre li:last-child::before { border-right: 2px solid var(--ligne); border-radius: 0 6px 0 0; }
+.bc-arbre li:first-child::after { border-radius: 6px 0 0 0; }
+.bc-arbre ul ul::before { content: ''; position: absolute; top: 0; left: 50%; height: var(--h); border-left: 2px solid var(--ligne); }
+.bc-arbre > ul > li::before, .bc-arbre > ul > li::after { display: none; }
+/* un lien supposé (adressage) ou une prise inconnue : en pointillés */
+.bc-arbre li.bc-li-incertain::after { border-left-style: dashed; }
+
+/* une case */
+.bc-n { position: relative; display: grid; justify-items: center; gap: 2px; width: 124px; padding: 4px 3px 6px; border-radius: 10px; cursor: pointer; }
+.bc-n:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.bc-n[data-t="Equipement reseau"], .bc-n[data-t="Routeur"], .bc-n.bc-racine { background: color-mix(in srgb, var(--accent) 10%, var(--fond-carte)); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--bord)); }
+.bc-n[data-pseudo] { border-style: dashed; cursor: default; }
+.bc-groupe, .bc-sans { border: 1px dashed var(--bord-fort); background: var(--fond-carte); }
+.bc-lien { padding: 0 6px; border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--bord)); border-radius: 5px; font-size: 10.5px; color: var(--accent); background: var(--fond-carte); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.bc-lien.bc-wifi { border-color: color-mix(in srgb, var(--texte-faible) 60%, var(--bord)); color: var(--texte-doux); }
+.bc-lien.bc-incertain { border-style: dashed; color: var(--texte-faible); }
+.bc-ic { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--fond-carte); border: 2px solid var(--bord-fort); font-size: 17px; line-height: 1; }
+.bc-n[data-etat="ok"] .bc-ic { border-color: color-mix(in srgb, var(--etat-ok) 70%, var(--bord)); }
+.bc-n[data-etat="alerte"] .bc-ic { border-color: var(--etat-alerte); }
+.bc-n[data-etat="critique"] .bc-ic { border-color: var(--etat-critique); box-shadow: 0 0 0 2px color-mix(in srgb, var(--etat-critique) 25%, transparent); }
+.bc-n[data-etat="eteint"] .bc-ic, .bc-n[data-etat="muet"] .bc-ic { opacity: .55; }
+.bc-nom { font-size: 12px; font-weight: 700; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texte); }
+.bc-sous { font-size: 10.5px; color: var(--texte-faible); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bc-sous[data-sig="bon"] { color: var(--etat-ok); } .bc-sous[data-sig="moyen"] { color: var(--etat-alerte); } .bc-sous[data-sig="faible"] { color: var(--etat-critique); font-weight: 600; }
+.bc-debit { display: flex; gap: 6px; font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bc-bas { color: var(--accent); } .bc-haut { color: var(--texte-doux); }
+.bc-tog { margin-top: 2px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte-doux); font: inherit; font-size: 10.5px; cursor: pointer; }
+.bc-tog:hover { border-color: var(--accent); color: var(--texte); }
+.bc-tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

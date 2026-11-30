@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.28'
+$script:VERSION_PHARE = '2.33'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -72,7 +72,9 @@ $Config = Get-Content -LiteralPath $cheminConfig -Raw | ConvertFrom-Json
 . (Join-Path $Racine 'moteur\Installation.ps1')
 . (Join-Path $Racine 'moteur\Acces.ps1')   # New-IdAcces, Save-Acces : l'assistant écrit les accès
 . (Join-Path $Racine 'moteur\Glpi.ps1')    # (lot 172) Read-ReglagesGlpi, Test-ConnexionGlpi : Réglages › GLPI
+. (Join-Path $Racine 'moteur\WifiConformite.ps1')   # (lot 179) Save-ModeleWifi : le site modèle choisi dans la page
 $dossierDonneesP = Join-Path $Racine 'donnees'
+$cheminWifiModeleP = Join-Path $dossierDonneesP 'wifi-modele.json'
 $Config = Merge-ConfigAssistant -Config $Config -Dossier $dossierDonneesP
 # (en démonstration, jamais — sauf pour l'éprouver : PHARE_ASSISTANT_ESSAI=1, rien ne sort alors de la boucle locale)
 $installationNecessaire = [bool](((-not $Demo) -or $env:PHARE_ASSISTANT_ESSAI -eq '1') -and (Test-InstallationNecessaire -Config $Config -Dossier $dossierDonneesP))
@@ -120,6 +122,11 @@ $Partage.BibliothequesResume = $null
 # (lot 178) les tâches planifiées (hôte Docker, serveurs DHCP, travaux de Phare), servies par /api/taches
 $Partage.Taches = '{"groupes":[]}'
 $Partage.TachesCompte = $null
+# (lot 179) la conformité Wi-Fi des sites UniFi : le détail (/api/wifi-conformite), le site modèle choisi, « Relire maintenant »
+$Partage.WifiConformite = '{}'
+$Partage.WifiModele = Read-ModeleWifi -Chemin $cheminWifiModeleP
+$Partage.WifiSuivis = (@(Read-SuivisWifi -Chemin $cheminWifiModeleP) -join "`n")   # (lot 181) les réseaux suivis, un par ligne
+$Partage.WifiRelire = $false
 $Partage.VersionPhare = [ordered]@{ numero = $script:VERSION_PHARE; date = $script:DATE_VERSION }
 $Partage.Reseaux    = [hashtable]::Synchronized(@{})
 $Partage.Machines   = '[]'
@@ -190,6 +197,7 @@ $collecte = {
         . (Join-Path $Racine 'moteur\Profil.ps1')     # (lot 170) le profil réseau : les conventions d'adressage du parc
         . (Join-Path $Racine 'moteur\Bibliotheques.ps1')   # (lot 175) les bibliothèques des conteneurs (jsDelivr, OSV)
         . (Join-Path $Racine 'moteur\Taches.ps1')          # (lot 178) Réglages › Tâches planifiées
+        . (Join-Path $Racine 'moteur\WifiConformite.ps1')  # (lot 179) la conformité Wi-Fi des sites UniFi
         # les enregistrements sont des OrderedDictionary : sous StrictMode, lire une clé
         # absente par .cle lève une erreur. On coupe StrictMode dans la boucle (les
         # fonctions utilisent .Contains / Test-ChampDefini et restent sûres).
@@ -1555,6 +1563,25 @@ if ($muettes.Count) {
             }
         }
         $reseauxInconnusPub = @(); $reseauxReconnusPub = @(); $dernierCalculInconnus = [datetime]::MinValue
+        # (lot 184, « faut le savoir qu'on doit l'ajouter là, tu peux pas me le remonter sous forme d'alerte ? ») UN NOUVEAU RÉSEAU
+        # hors des sites devient une alerte, une par réseau, jusqu'à ce qu'il soit rangé ou ignoré. Pas d'avalanche : pendant les
+        # 24 premières heures, Phare APPREND en silence les réseaux déjà là (la liste reste dans la vue d'ensemble) ; ensuite seul
+        # un réseau jamais vu sonne, et seulement s'il compte : 2 adresses au moins, ou un équipement réseau (borne ou switch
+        # UniFi, voisin LLDP) — pas le téléphone d'un invité réglé à la main. Ce qui est connu ou signalé est gardé sur disque
+        # (donnees/reseaux-signales.json) : un redémarrage, qui vide la mémoire des réseaux vus, ne fait rien resonner.
+        $cheminReseauxSignales = Join-Path $dossierDonnees 'reseaux-signales.json'
+        $reseauxSignales = @{ debut = (Get-Date).ToString('o'); connus = @{} }
+        $sauverReseauxSignales = {
+            try { [IO.File]::WriteAllText("$cheminReseauxSignales.tmp", (ConvertTo-Json -InputObject $reseauxSignales -Depth 4 -Compress)); [IO.File]::Move("$cheminReseauxSignales.tmp", $cheminReseauxSignales, $true) } catch {}
+        }
+        if ([IO.File]::Exists($cheminReseauxSignales)) {
+            try {
+                $luRS = [IO.File]::ReadAllText($cheminReseauxSignales) | ConvertFrom-Json -AsHashtable
+                if ($luRS.debut) { $reseauxSignales.debut = [string]$luRS.debut }
+                if ($luRS.connus) { foreach ($kRS in @($luRS.connus.Keys)) { $reseauxSignales.connus[[string]$kRS] = $luRS.connus[$kRS] } }
+            } catch {}
+        } else { & $sauverReseauxSignales }
+        $reseauxSignalesActifs = @()
         $dernierImportance = [datetime]::MinValue   # les switchs importants (05/11), chaque minute
         $debutImportance = Get-Date                  # (lot 96 : l'importance attend les prises des bornes, calculées 3 minutes après le démarrage)
         # Le sous-réseau relevé et le site d'une adresse : celui d'un site de
@@ -1569,6 +1596,14 @@ if ($muettes.Count) {
                 if ($sx) { return @{ cidr = [string]$rkP; siteCidr = [string]$sx.cidr; site = [string]$sx.nom; wifi = -not $rattachAutres.ContainsKey([string]$rkP) } }
             }
             return $null
+        }
+        # (lot 184 — essai, copie de démonstration seulement) des réseaux vus hors des sites : un nouveau site (routeur en LLDP,
+        # deux postes) et le téléphone d'un invité réglé à la main (une adresse : ne doit pas sonner)
+        if ($Demo -and $env:PHARE_RESEAUX_ESSAI -eq '1') {
+            & $noterHorsSite '10.10.177.150' 'lldp' '' ''
+            & $noterHorsSite '10.10.177.20' 'unifi-filaire' '' '' 'PC17720'
+            & $noterHorsSite '10.10.177.21' 'unifi-filaire' '' ''
+            & $noterHorsSite '192.168.50.7' 'unifi-wifi' '' ''
         }
         # Le système exact d'un poste et la fin de ses correctifs, d'après GLPI :
         # c'est l'ÉDITION qui décide (Windows 11 Entreprise LTSC 24H2 : 2029 ;
@@ -1900,6 +1935,7 @@ if ($muettes.Count) {
                         vuLe = $ap.vuLe
                         # le câble qui le relie (vitesse négociée / possible), le Wi-Fi d'une borne
                         uplinkVitesse = $ap.uplinkVitesse; uplinkMax = $ap.uplinkMax; uplinkType = $ap.uplinkType; uplinkNom = $ap.uplinkNom
+                        uplinkBas = $ap.uplinkBas; uplinkHaut = $ap.uplinkHaut   # (lot 183) son débit montant, en kb/s (vue « Branchements »)
                         satisfaction = $ap.satisfaction; radios = @($ap.radios); majDisponible = $ap.majDisponible
                     }
                     # ce que le contrôleur en dit : liaison lente, surchauffe, Wi-Fi,
@@ -2009,6 +2045,8 @@ if ($muettes.Count) {
                             }
                             }
                             if ($rc.Contains('wifi')) { $rc.Remove('wifi') }
+                            # (lot 183) son débit vu du switch UniFi (vue « Branchements » du plan d'un site)
+                            if ($null -ne $c.kbpsBas -or $null -ne $c.kbpsHaut) { $rc.debit = [ordered]@{ bas = $c.kbpsBas; haut = $c.kbpsHaut; vu = $maintenantU } }
                             $situes++
                             # Un « switch » que seule la convention d'adressage (.231 à .237)
                             # désigne, et que le contrôleur voit SEUL sur sa prise : rien
@@ -2042,7 +2080,10 @@ if ($muettes.Count) {
                                 borne = [string]$bo.nom; borneIp = [string]$bo.ip
                                 bande = $(switch ([string]$c.radio) { 'ng' { '2,4 GHz' } 'na' { '5 GHz' } '6e' { '6 GHz' } default { '' } })
                                 signal = $c.signal; satisfaction = $c.satisfaction; reseau = [string]$c.reseau; vu = $maintenantU
+                                # (lot 183) le nom du réseau Wi-Fi (SSID) et le débit, en kb/s (vue « Branchements » du plan d'un site)
+                                ssid = [string]$c.ssid; bas = $c.kbpsBas; haut = $c.kbpsHaut
                             }
+                            if ($rc.Contains('debit')) { $rc.Remove('debit') }
                             # une machine passée au Wi-Fi n'est plus sur la prise d'où elle venait
                             if ($rc.Contains('branchement') -and [string]$rc.branchement.source -eq 'unifi') { $rc.Remove('branchement') }
                             $situes++
@@ -2238,6 +2279,17 @@ if ($muettes.Count) {
         # (« Stopped » = arrêté au délai dépassé) ; son erreur se lit là où le travail la range. Les travaux faits dans le tour
         # même (relevé, annuaire, UniFi, conservation) se marquent à la main ($tacheDebut / $tacheFin). Un registre gardé dans
         # donnees/taches-phare.json : la dernière exécution survit à un redémarrage.
+        # (lot 179) LA CONFORMITÉ WI-FI des sites UniFi (WifiConformite.ps1) : le contrôleur lu chaque matin à 06:30 (après la
+        # nuit de Channel AI) par un ouvrier de fond, en lecture seule, secrets retirés ; la lecture gardée dans
+        # donnees/wifi-lecture.json, pour recalculer aussitôt quand le site modèle change (donnees/wifi-modele.json).
+        $cheminWifiLecture = Join-Path $dossierDonnees 'wifi-lecture.json'
+        $wifiLecture = $null; try { if ([IO.File]::Exists($cheminWifiLecture)) { $wifiLecture = [IO.File]::ReadAllText($cheminWifiLecture) | ConvertFrom-Json -Depth 40 -DateKind String } } catch {}
+        $wifiActif = [bool]$unifiActif -or ($Demo -and $env:PHARE_WIFI_ESSAI -eq '1')
+        $wifiModele = [string]$Partage.WifiModele; $wifiSuivis = [string]$Partage.WifiSuivis; $wifiEnVol = $null; $wifiErreur = ''; $wifiConf = $null; $wifiResume = $null; $wifiARefaire = [bool]$wifiLecture
+        $wifiProchain = (Get-Date).Date.AddHours(6).AddMinutes(30); if ($wifiProchain -le (Get-Date)) { $wifiProchain = $wifiProchain.AddDays(1) }
+        $wifiLuLe = if ($wifiLecture) { ConvertTo-DateTache $wifiLecture.lu } else { $null }
+        if (-not $wifiLuLe -or ((Get-Date) - $wifiLuLe).TotalHours -ge 24) { $wifiProchain = (Get-Date).AddMinutes(5) }   # rien de frais : dans cinq minutes
+
         $cheminTachesPhare = Join-Path $dossierDonnees 'taches-phare.json'
         $registreTaches = @{}; try { $registreTaches = Read-RegistreTaches -Chemin $cheminTachesPhare } catch {}
         $etatTaches = @{ aSauver = $false; sauveA = [datetime]::MinValue; demarreLe = (Get-Date).ToString('o'); hote = $null; hoteLuA = [datetime]::MinValue; objets = @{} }
@@ -2271,6 +2323,9 @@ if ($muettes.Count) {
                 erreur = { $empJsErreur }; actif = { [bool]$bibActive -and [bool]$bibLues }; pourquoi = { 'en attente du lecteur du serveur' } }
             [ordered]@{ id = 'osv'; nom = 'Failles des bibliothèques (OSV.dev)'; quoi = 'Failles connues des bibliothèques des conteneurs'; quand = 'chaque jour, et pour tout paquet nouveau'; var = 'osvEnVol'; prochaine = 'osvProchain'
                 erreur = { $osvErreur }; message = { if ($bibResume) { "$([int]$bibResume.nf) bibliothèques avec faille sur $([int]$bibResume.n)" } else { '' } }; actif = { [bool]$bibActive -and [bool]$bibLues }; pourquoi = { 'en attente du lecteur du serveur' } }
+            [ordered]@{ id = 'wifi'; nom = 'Conformité Wi-Fi (UniFi)'; quoi = 'Réseaux Wi-Fi, réglages et largeur des bornes de chaque site, comparés au site modèle'; quand = 'chaque jour à 06:30'
+                var = 'wifiEnVol'; prochaine = 'wifiProchain'; erreur = { $wifiErreur }; message = { if ($wifiConf) { "$([int]$wifiConf.resume.sitesEcarts) sites (sur $([int]$wifiConf.resume.sitesAvecBornes) avec bornes) s'écartent du modèle$(if (@($wifiConf.suivis).Count) { ' pour ' + ((@($wifiConf.suivis) | ForEach-Object { "« $_ »" }) -join ', ') + ' et les réglages du site' })" } else { '' } }
+                actif = { [bool]$wifiActif }; pourquoi = { 'non réglé (unifi dans config.json)' } }
             [ordered]@{ id = 'stockage'; nom = 'Conservation des données'; quoi = 'Place occupée par Phare et par son disque ; cache de la carte sous son plafond'; quand = 'toutes les 10 min'; prochaine = 'stockageProchain'; actif = { $true } }
         )
         $tacheDebut = { param($id) $e = $registreTaches[$id]; if (-not $e) { $e = New-EtatTache; $registreTaches[$id] = $e }; $e.enCours = $true; $e.debut = (Get-Date).ToString('o'); $e.echeance = '' }
@@ -3291,6 +3346,49 @@ if ($muettes.Count) {
                     & $tacheDebut 'unifi'   # (lot 178)
                     & $lireUnifi
                     & $tacheFin 'unifi' $(if ($etatUnifi.ok) { '' } else { [string]$etatUnifi.erreur }) "$([int]$etatUnifi.appareils) appareils, $([int]$etatUnifi.clientsWifi) clients Wi-Fi"
+                }
+                # (lot 179) la conformité Wi-Fi : la lecture du contrôleur (ouvrier de fond) chaque matin, ou sur « Relire
+                # maintenant » ; le calcul quand une lecture arrive ou que le site modèle change
+                if ($wifiActif) {
+                    try {
+                        if ($Partage.WifiRelire) { $Partage.WifiRelire = $false; if ($null -eq $wifiEnVol) { $wifiProchain = $maintenant } }
+                        if ($null -eq $wifiEnVol -and $maintenant -ge $wifiProchain) {
+                            $wifiProchain = $maintenant.Date.AddDays(1).AddHours(6).AddMinutes(30)
+                            $psW = & $nouveauTravail $script:TravailLectureWifi
+                            $null = $psW.AddArgument(@{ url = [string]$sUnifi.url; utilisateur = [string]$sUnifi.utilisateur; motDePasse = [string]$sUnifi.motDePasse })
+                            $wifiEnVol = @{ ps = $psW; async = $psW.BeginInvoke(); echeance = $maintenant.AddMinutes(10) }
+                        }
+                        elseif ($wifiEnVol -and $wifiEnVol.async.IsCompleted) {
+                            $rW = $null
+                            try { $o = $wifiEnVol.ps.EndInvoke($wifiEnVol.async); if ($o -and $o.Count) { $rW = $o[0] } } catch {}
+                            try { $wifiEnVol.ps.Dispose() } catch {}
+                            $wifiEnVol = $null
+                            if ($rW -and -not $rW.erreur -and @($rW.sites).Count) {
+                                $wifiLecture = $rW; $wifiErreur = ''; $wifiARefaire = $true
+                                try { [IO.File]::WriteAllText("$cheminWifiLecture.tmp", (ConvertTo-Json -InputObject $rW -Depth 40 -Compress)); [IO.File]::Move("$cheminWifiLecture.tmp", $cheminWifiLecture, $true) } catch {}
+                            }
+                            else { $wifiErreur = $(if ($rW -and $rW.erreur) { [string]$rW.erreur } else { 'aucune réponse du contrôleur' }); $wifiProchain = $maintenant.AddHours(1); $wifiARefaire = [bool]$wifiLecture }
+                        }
+                        elseif ($wifiEnVol -and $maintenant -gt $wifiEnVol.echeance) { try { $wifiEnVol.ps.Stop(); $wifiEnVol.ps.Dispose() } catch {}; $wifiEnVol = $null; $wifiErreur = 'lecture arrêtée : plus de 10 minutes'; $wifiProchain = $maintenant.AddHours(1) }
+                        if ([string]$Partage.WifiModele -ne $wifiModele) { $wifiModele = [string]$Partage.WifiModele; $wifiARefaire = $true }
+                        if ([string]$Partage.WifiSuivis -cne $wifiSuivis) { $wifiSuivis = [string]$Partage.WifiSuivis; $wifiARefaire = $true }
+                        if ($wifiARefaire -and $wifiLecture) {
+                            $wifiARefaire = $false
+                            $wifiConf = Get-ConformiteWifi -Lecture $wifiLecture -Modele $wifiModele -Suivis @($wifiSuivis -split "`n" | Where-Object { $_ })
+                            # chaque site UniFi ↔ son site dans Phare, d'après l'adresse de ses bornes (l'encart de la carte)
+                            $parSitePhare = [ordered]@{}
+                            foreach ($sw in $wifiConf.sites) {
+                                $nomsP = @(foreach ($ipW in @($sw.ips)) { if ($hotes.Contains([string]$ipW) -and [string]$hotes[[string]$ipW].site) { [string]$hotes[[string]$ipW].site } })
+                                $sw.sitePhare = $(if ($nomsP.Count) { ($nomsP | Group-Object | Sort-Object Count -Descending | Select-Object -First 1).Name } else { '' })
+                                if ($sw.sitePhare -and -not $parSitePhare.Contains($sw.sitePhare)) { $parSitePhare[$sw.sitePhare] = [ordered]@{ desc = $sw.desc; n = [int]$sw.nSuivis } }
+                            }
+                            $wifiConf.erreurLecture = $wifiErreur
+                            $Partage.WifiConformite = ConvertTo-Json -InputObject $wifiConf -Depth 10 -Compress
+                            $wifiResume = [ordered]@{ lu = $wifiConf.lu; modele = $wifiConf.modele; suivis = @($wifiConf.suivis); sites = $wifiConf.resume.sites; sitesAvecBornes = $wifiConf.resume.sitesAvecBornes; sitesEcarts = $wifiConf.resume.sitesEcarts
+                                erreur = $wifiErreur; parSitePhare = $parSitePhare; sig = "$($wifiConf.lu)|$($wifiConf.modele)|$(@($wifiConf.suivis) -join ',')|$wifiErreur" }
+                        }
+                        elseif ($wifiResume -and $wifiResume.erreur -ne $wifiErreur) { $wifiARefaire = $true }   # au tour suivant : le détail dit aussi l'échec
+                    } catch { $Partage.Erreur = "Conformité Wi-Fi : $($_.Exception.Message)" }
                 }
                 # l'inventaire des postes dans GLPI (Glpi.ps1) : un ouvrier de fond toutes les
                 # trois heures, qui ne recharge que les fiches modifiées depuis sa lecture précédente
@@ -4679,6 +4777,23 @@ if ($muettes.Count) {
                     }
                 }
 
+                # (lot 184) un nouveau réseau hors des sites, jamais rangé : une alerte chacun, jusqu'à ce qu'il soit rangé ou ignoré
+                foreach ($riA in @($reseauxSignalesActifs)) {
+                    $cA = [string]$riA.cidr
+                    $srcA = @(@($riA.sources) | ForEach-Object { switch ([string]$_) { 'unifi-appareil' { 'équipement UniFi' } 'unifi-filaire' { 'client filaire UniFi' } 'unifi-wifi' { 'client Wi-Fi' } 'lldp' { 'voisin LLDP' } 'glpi' { 'GLPI' } default { [string]$_ } } } | Select-Object -Unique)
+                    $ouA = @()
+                    if ($riA.siteUnifi) { $ouA += "site UniFi « $($riA.siteUnifi) »" }
+                    if ($riA.indice -and $riA.indice.site) { $ouA += "près de $($riA.indice.site)" }
+                    if ($riA.ssid) { $ouA += "Wi-Fi « $($riA.ssid) »" }
+                    $vuA = ''; try { $vuA = ([datetime]$reseauxSignales.connus[$cA].le).ToString('dd/MM à HH:mm') } catch {}
+                    $controles += [pscustomobject]@{
+                        id = 'RESEAU-' + ($cA -replace '[^0-9]', '-'); categorie = 'Réseau'; libelle = "Nouveau réseau $cA"; hote = $cA
+                        etat = 'alerte'; ms = -1; ports = @(); vu = [string]$riA.dernier
+                        raison = "Nouveau réseau hors des sites : $([int]$riA.adresses) adresse$(if ([int]$riA.adresses -gt 1) { 's' }) vue$(if ([int]$riA.adresses -gt 1) { 's' })$(if ($srcA.Count) { ' (' + ($srcA -join ', ') + ')' })$(if ($ouA.Count) { ', ' + ($ouA -join ', ') })$(if ($vuA) { ", depuis le $vuA" }) — à ranger dans Vue d'ensemble › Réseau › Réseaux hors des sites (nouveau site, Wi-Fi ou réseau d'un site), ou à ignorer"
+                        site = $(if ($riA.indice -and $riA.indice.site) { [string]$riA.indice.site } else { '' })
+                    }
+                }
+
                 # Les SERVICES EN LIGNE (13/11) : leurs pages de statut, toutes les 5 minutes (ouvrier de
                 # fond, 2 minutes au plus) ; la lecture rendue est interprétée ici (Read-StatutService)
                 if ($servicesEnVol -and ($servicesEnVol.async.IsCompleted -or $maintenant -gt $servicesEnVol.echeance)) {
@@ -5221,7 +5336,8 @@ if ($muettes.Count) {
                     # (lot 118) la version d'un conteneur plus suivie, ou visée par un avis : de fond ; une faille exploitée (critique) non
                     $gA = if ($a -is [System.Collections.IDictionary]) { [string]$a['gravite'] } else { [string]$a.gravite }
                     # (lot 164) un agent 0.5, une communauté SNMP par défaut : des failles durables, pas des incidents — pas au mur
-                    $deFond = ($tA -eq 'hors-support') -or ($tA -in @('suspect-agent-ancien', 'suspect-snmp-defaut')) -or ($tA -like 'infra-VERSION*' -and $gA -ne 'critique') -or ($null -ne $jA -and "$jA" -ne '' -and -not ([int]$jA -lt 0 -and [int]$jA -ge -3))
+                    # (lot 184) un nouveau réseau à ranger : pas une panne, pas au mur
+                    $deFond = ($tA -eq 'hors-support') -or ($tA -in @('suspect-agent-ancien', 'suspect-snmp-defaut')) -or ($tA -like 'infra-RESEAU-*') -or ($tA -like 'infra-VERSION*' -and $gA -ne 'critique') -or ($null -ne $jA -and "$jA" -ne '' -and -not ([int]$jA -lt 0 -and [int]$jA -ge -3))
                     if ($a -is [System.Collections.IDictionary]) {
                         if ($deFond) { $a['fond'] = $true } elseif ($a.Contains('fond')) { $a.Remove('fond') }
                     }
@@ -5391,6 +5507,22 @@ if ($muettes.Count) {
                         }
                         $reseauxInconnusPub = @($listeI | Where-Object { -not $_.genre } | Sort-Object { $_.adresses } -Descending | Select-Object -First 30)
                         $reseauxReconnusPub = @($listeI | Where-Object { $_.genre } | Sort-Object { $_.genre }, { $_.adresses } -Descending)
+                        # (lot 184) les nouveaux réseaux à signaler : appris en silence les 24 premières heures, signalés ensuite
+                        $apprendRS = $true; try { $apprendRS = ($maintenant - [datetime]$reseauxSignales.debut).TotalHours -lt 24 } catch {}
+                        $neufRS = $false
+                        foreach ($riS in @($listeI | Where-Object { -not $_.genre -and [int]$_.adresses -gt 0 })) {
+                            $cRS = [string]$riS.cidr
+                            if ($reseauxSignales.connus.ContainsKey($cRS)) { continue }
+                            $compteRS = [int]$riS.adresses -ge 2 -or @(@($riS.sources) | Where-Object { $_ -in @('unifi-appareil', 'lldp') }).Count
+                            if ($apprendRS) { $reseauxSignales.connus[$cRS] = @{ le = $maintenant.ToString('o'); base = $true }; $neufRS = $true }
+                            elseif ($compteRS) {
+                                $reseauxSignales.connus[$cRS] = @{ le = $maintenant.ToString('o'); signale = $true }; $neufRS = $true
+                                & $ajouter ([pscustomobject]@{ date = $maintenant.ToString('o'); libelle = "Nouveau réseau hors des sites : $cRS ($([int]$riS.adresses) adresse$(if ([int]$riS.adresses -gt 1) { 's' }))"; categorie = 'Réseau'; cible = $cRS; de = $null; vers = 'alerte' })
+                            }
+                        }
+                        if ($neufRS) { & $sauverReseauxSignales }
+                        # ceux qui restent à ranger, pour les alertes (hors de la liste publiée, limitée aux 30 plus gros)
+                        $reseauxSignalesActifs = @($listeI | Where-Object { -not $_.genre -and [int]$_.adresses -gt 0 -and $reseauxSignales.connus.ContainsKey([string]$_.cidr) -and $reseauxSignales.connus[[string]$_.cidr].signale })
                     } catch { $Partage.Erreur = "Réseaux hors des sites : $($_.Exception.Message)" }
                 }
 
@@ -5590,6 +5722,8 @@ if ($muettes.Count) {
                     conteneurs   = $(if ($conteneursEtat -and -not $conteneursEtat.erreur) { [ordered]@{ ip = [string]$ipLocale; lu = [string]$conteneursEtat.lu; liste = @($conteneursEtat.liste); versions = $versionsBilan; bibliotheques = $bibResume } } else { $null })
                     # (lot 178) le compte des tâches planifiées par résultat (le menu des Réglages ; le détail : /api/taches)
                     tachesCompte = $Partage.TachesCompte
+                    # (lot 179) la conformité Wi-Fi : le résumé (onglet Sécurité › Wi-Fi, encart de la carte ; le détail : /api/wifi-conformite)
+                    wifi = $(if ($wifiActif) { $(if ($wifiResume) { $wifiResume } else { [ordered]@{ lu = ''; modele = $wifiModele; erreur = $wifiErreur; enAttente = $true; sig = "attente|$wifiErreur" } }) } else { $null })
                     # le résumé du matin : son réglage et son dernier envoi (l'aperçu : /api/resume-matin)
                     resumeMatin  = [ordered]@{
                         actif = [bool]($sResume -and $sResume.actif); heure = $heureResume.ToString('hh\:mm'); jours = @($joursResume)
@@ -6941,6 +7075,48 @@ try {
                 $ipQ = [string]$ctx.Request.QueryString['ip']
                 $j = if ($ipQ -and $Partage.Switchs.ContainsKey($ipQ)) { $Partage.Switchs[$ipQ] } else { '{}' }
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes($j)) -Type $typesMime['.json']
+            }
+            elseif ($chemin -eq '/api/wifi-conformite') {
+                # (lot 179) la conformité Wi-Fi des sites UniFi : le détail en GET ; en POST (compte connecté), le site modèle
+                # ({ "modele": "01-DG" }, '' = la valeur la plus répandue) ou une relecture ({ "relire": true })
+                $codeW = 200; $repW = $null
+                if ($ctx.Request.HttpMethod -eq 'POST') {
+                    if ($authActive -and -not $session) { $codeW = 401; $repW = [ordered]@{ ok = $false; erreur = 'connexion requise' } }
+                    else {
+                        $lW = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8); $qW = $null
+                        try { $qW = $lW.ReadToEnd() | ConvertFrom-Json } catch {} finally { $lW.Close() }
+                        $parW = if ($session) { [string]$session.nom } else { "la page ($ipReq)" }
+                        if ($null -eq $qW) { $codeW = 400; $repW = [ordered]@{ ok = $false; erreur = 'envoi illisible' } }
+                        elseif ([bool](Get-ValeurConfig $qW 'relire' $false)) { $Partage.WifiRelire = $true; $repW = [ordered]@{ ok = $true }; Add-JournalHttp "Conformité Wi-Fi : relecture du contrôleur demandée (par $parW)" }
+                        elseif ($qW.PSObject.Properties.Name -contains 'suivis') {
+                            # (lot 181) les réseaux Wi-Fi suivis ({ "suivis": ["FMT-WIFIINTERNE"] } ; [] = tous) : des réseaux que le contrôleur a
+                            $sW = @(@($qW.suivis) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
+                            $ssidsW = @(); try { $ssidsW = @(([string]$Partage.WifiConformite | ConvertFrom-Json).ssids) } catch {}
+                            $mauvais = @($sW | Where-Object { $_.Length -gt 64 -or $_ -match '[\x00-\x1f"\\<>]' -or ($ssidsW.Count -and $ssidsW -cnotcontains $_) })
+                            if ($sW.Count -gt 40 -or $mauvais.Count) { $codeW = 400; $repW = [ordered]@{ ok = $false; erreur = 'réseau Wi-Fi inconnu du contrôleur' } }
+                            else {
+                                Save-ModeleWifi -Chemin $cheminWifiModeleP -Site ([string]$Partage.WifiModele) -Par $parW -Suivis $sW
+                                $Partage.WifiSuivis = ($sW -join "`n")
+                                Add-JournalHttp "Conformité Wi-Fi : réseaux suivis $(if ($sW.Count) { ($sW | ForEach-Object { "« $_ »" }) -join ', ' } else { '« tous »' }) (par $parW)"
+                                $repW = [ordered]@{ ok = $true; suivis = $sW }
+                            }
+                        }
+                        else {
+                            $mW = ([string](Get-ValeurConfig $qW 'modele' '')).Trim()
+                            $choixW = @(); try { $choixW = @(([string]$Partage.WifiConformite | ConvertFrom-Json).choix) } catch {}
+                            if ($mW.Length -gt 80 -or $mW -match '[\x00-\x1f"\\<>]') { $codeW = 400; $repW = [ordered]@{ ok = $false; erreur = 'site modèle illisible' } }
+                            elseif ($mW -and $choixW.Count -and $mW -cnotin $choixW) { $codeW = 400; $repW = [ordered]@{ ok = $false; erreur = "site « $mW » inconnu du contrôleur" } }
+                            else {
+                                Save-ModeleWifi -Chemin $cheminWifiModeleP -Site $mW -Par $parW -Suivis @(([string]$Partage.WifiSuivis) -split "`n" | Where-Object { $_ })
+                                $Partage.WifiModele = $mW
+                                Add-JournalHttp "Conformité Wi-Fi : site modèle « $(if ($mW) { $mW } else { 'valeur la plus répandue' }) » (par $parW)"
+                                $repW = [ordered]@{ ok = $true; modele = $mW }
+                            }
+                        }
+                    }
+                    Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repW | ConvertTo-Json -Compress))) -Type $typesMime['.json'] -Code $codeW
+                }
+                else { Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes([string]$Partage.WifiConformite)) -Type $typesMime['.json'] }
             }
             elseif ($chemin -eq '/api/taches') {
                 # (lot 178) Réglages › Tâches planifiées : l'hôte Docker (crontab, services), les serveurs DHCP, les travaux de Phare

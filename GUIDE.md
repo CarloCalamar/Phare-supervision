@@ -27,7 +27,7 @@ oublier ou changer un réglage.
 | **Surveillance** | Ping des machines surveillées : serveurs, équipements importants, machines épinglées. Phare ne lance l'alerte qu'après deux échecs confirmés, pas au premier ping raté. | toutes les 30 s |
 | **Agent NSClient++** | Serveurs Windows : processeur, mémoire, disques, services. Port 12489, chiffré. | toutes les 5 min |
 | **SNMP** | Switchs, routeurs, imprimantes, onduleurs : ports, débits, erreurs, consommables, batterie. | en continu |
-| **UniFi** | Switchs et bornes UniFi, clients Wi-Fi, et sur quel port ou quelle borne se trouve chaque machine. | toutes les 2 min |
+| **UniFi** | Switchs et bornes UniFi, clients Wi-Fi, et sur quel port ou quelle borne se trouve chaque machine ; le SSID et les débits ↓/↑ de chaque client, le débit des bornes et des switchs (vue « Branchements »). Chaque matin, les réglages Wi-Fi de chaque site (Sécurité › Wi-Fi). | toutes les 2 min ; réglages Wi-Fi : chaque jour à 06:30 |
 | **GLPI** | Fiche des postes : système, numéro de série, logiciels, dernier utilisateur (champ « Contact »). | toutes les 3 h |
 | **Annuaire (LDAPS)** | Sites et sous-réseaux, noms des machines, connexion à la page. | au démarrage, puis régulièrement |
 | **DHCP** | Baux du serveur DHCP, si le petit script `outils/dhcp` y est installé. | à chaque envoi du script |
@@ -78,6 +78,11 @@ dans l'ordre du menu.
 - **Derniers événements**.
 - **Le parc**, plus bas : conformité des postes, fins de support, consommables à commander, logiciel des switchs,
   certificats, disques qui se remplissent, machines connues de GLPI mais jamais vues sur le réseau.
+- **Onglet Réseau › Réseaux hors des sites** : les réseaux que le contrôleur UniFi, GLPI ou les voisins LLDP voient
+  et qu'aucun site ne couvre (un nouveau sous-réseau, le Wi-Fi d'un site, la téléphonie…). **Ranger ce réseau…** dit
+  ce qu'il est — un nouveau site (mis sur la carte et relevé), le Wi-Fi ou un autre réseau d'un site, un réseau
+  usagers, la téléphonie — ou **Ignorer**. Un **nouveau** réseau donne aussi une alerte (voir Alertes) : pas besoin
+  de venir vérifier ici.
 
 ### Alertes (2)
 
@@ -87,6 +92,12 @@ dans l'ordre du menu.
 | Revient souvent | Ce qui tombe et remonte en boucle. L'onglet n'apparaît que s'il y a quelque chose. |
 | Historique et disponibilité | Les incidents passés et le taux de disponibilité. |
 | Réglages | Tous les réglages faits depuis la page (voir § 6). |
+
+**Nouveau réseau hors des sites** : quand un réseau qu'aucun site ne couvre apparaît (2 adresses au moins, ou un
+équipement réseau — borne, switch, voisin LLDP), une alerte orange le signale, avec ce qui l'a vu et où le ranger.
+Elle disparaît d'elle-même quand le réseau est rangé ou ignoré (Vue d'ensemble › Réseau). Elle ne passe pas sur la
+télé. À la mise en service, Phare apprend pendant 24 heures, en silence, les réseaux déjà présents : seuls les
+nouveaux sonnent ensuite (les anciens restent dans la liste de la vue d'ensemble).
 
 ### Machines (3)
 
@@ -118,8 +129,9 @@ dans l'ordre du menu.
 | Avis du CERT-FR | Seulement ceux qui touchent un logiciel ou un matériel présent sur le parc. |
 | Mises à jour et hygiène | Logiciels à mettre à jour (la pastille de l'onglet les compte), SMBv1, FTP en clair, communautés SNMP par défaut, agents NSClient++ anciens. Pour chaque point : **comment corriger**. |
 | Infrastructure et sites | Versions vulnérables (iLO, ESXi, switchs…) et exposition par site. |
-| Conteneurs | Images Docker à mettre à jour, avec la marche à suivre. En bas de chaque carte, **Bibliothèques** : le compte, puis, déplié, celles qui ont une faille connue (gravité, version qui corrige, lien vers l'avis) et la liste complète. C'est une information, pas une alerte. |
+| Conteneurs | Images Docker à mettre à jour, avec la marche à suivre. En bas de chaque carte, **Bibliothèques** : le compte, puis, avec le bouton **Voir le détail**, celles qui ont une faille connue (gravité, version qui corrige, lien vers l'avis) et la liste complète. C'est une information, pas une alerte. |
 | BPDU Guard | Les prises des switchs et des bornes Wi-Fi, site par site : où activer sans risque cette protection contre les boucles. |
+| Wi-Fi | Les réglages Wi-Fi de chaque site UniFi comparés à un **site modèle** choisi en haut de l'onglet : réseaux diffusés (absents ou en plus), paramètres de chaque réseau (802.11r, Multicast to Unicast, bandes, sécurité…), réglages du site (Channel AI, DFS, largeurs par défaut, Link Debounce…), et la largeur réelle des bornes face au défaut du site, le tout écrit en clair (« activé, chaque jour à 05:00, sur 2,4 + 5 GHz », « WPA2/WPA3 Personnel »…). **Réseaux suivis** : cochez le ou les réseaux qui comptent (par exemple le Wi-Fi interne) ; les autres réseaux Wi-Fi ne comptent plus et sont repliés dessous ; les réglages du site et la largeur des bornes, communs à tous les réseaux, restent toujours affichés. Lu chaque matin à 06:30 ; « Relire maintenant » pour une relecture. Les sites sans borne sont masqués par défaut. Le plan d'un site (Carte) reprend ses écarts dans un encart. Une information : rien n'est changé dans UniFi, aucun secret n'est lu. |
 
 Un défaut répandu sur tout le parc (par exemple une communauté SNMP « public ») est **signalé ici, en information**.
 Il ne déclenche pas d'alertes en rafale.
@@ -133,6 +145,11 @@ de chez nous ou de chez eux.
 
 - Les sites et leurs liaisons.
 - Un clic sur un site ouvre **son plan** : routeur, switchs, bornes, et les machines branchées sur chaque port.
+- En haut du plan, **Plan | Branchements** : « Branchements » montre qui est branché où, en arbre comme dans UniFi — le
+  routeur, chaque switch et ses ports, les bornes et leurs clients Wi-Fi (SSID, signal), avec les débits ↓ reçu / ↑ envoyé
+  lus au contrôleur UniFi. Glisser pour se déplacer, molette pour zoomer, ▾ pour replier ; un clic sur un appareil ouvre
+  sa fiche. « port ? » : le contrôleur le voit derrière ce switch sans connaître la prise ; plusieurs appareils sur une même
+  prise sont regroupés (un petit switch est derrière). Le choix de la vue est gardé pour votre compte.
 - Plusieurs sous-réseaux d'un même bâtiment sont regroupés sous ce bâtiment.
 
 ### Relevé réseau (7)
@@ -167,6 +184,7 @@ Les gestes se font dans la fiche d'une machine (barre du haut) ou dans la liste 
 | **Classer** | Corriger à la main la catégorie que Phare a devinée. |
 | **Voir le bâtiment** | Ouvre le plan du site, la machine en évidence. |
 | **Oublier** | Retire une machine qui n'existe plus. Si elle répond encore, elle reviendra au prochain relevé de son sous-réseau. |
+| **Ranger un réseau** (Vue d'ensemble › Réseau) | Un réseau hors des sites devient un site, le Wi-Fi ou un réseau d'un site, un réseau usagers ou la téléphonie ; « Ignorer » le fait taire. Son alerte « nouveau réseau » s'efface aussitôt. |
 
 Pour un silence qui revient chaque semaine (redémarrages du dimanche, sauvegarde de nuit…), mieux vaut une
 **fenêtre de maintenance** (voir § 6) : on la pose une fois, et on n'a plus à y penser.
@@ -181,7 +199,7 @@ Réservés aux comptes connectés. Ils s'appliquent tout de suite, sans redémar
 
 | Réglage | Ce qu'on y règle |
 |---|---|
-| **Notifications** | Ce qui part sur Teams et par courriel, et quand. Bouton « Essayer », vers une adresse ou un Teams de test. |
+| **Notifications** | Ce qui part sur Teams et par courriel, et quand, sorte d'alerte par sorte d'alerte (par exemple « Nouveau réseau hors des sites », avec la gravité « toutes »). Bouton « Essayer », vers une adresse ou un Teams de test. |
 | **Canal d'envoi** | Relais de courriel (SMTP), destinataires, webhooks Teams. Le mot de passe SMTP n'est jamais réaffiché. |
 | **Résumé du matin** | Ce qui s'est passé depuis la veille au soir, chaque matin par courriel ou dans Teams. Aperçu et essai d'envoi. |
 | **Fenêtres de maintenance** | Silences récurrents : des jours, une plage horaire, des cibles (sous-réseau, adresse, `site:Nom`, ou `*` pour tout). Pendant la fenêtre, les alertes restent visibles mais ne déclenchent ni courriel, ni Teams, ni ticket. |

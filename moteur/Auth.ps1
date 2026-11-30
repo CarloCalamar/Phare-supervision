@@ -216,7 +216,7 @@ function Get-RondsPropres {
 
 # (lot 178) la PRÉSENTATION choisie pour une page (« taches » : « machine » groupée par machine, ou « tableau ») —
 # les clés et valeurs permises seulement
-$script:PREF_VUES = @{ taches = @('machine', 'tableau') }
+$script:PREF_VUES = @{ taches = @('machine', 'tableau'); plan = @('plan', 'branchements') }   # (lot 183) le plan d'un site : la vue d'origine ou « Branchements »
 function Get-VuesPropres {
     param($Vues)
     Set-StrictMode -Off

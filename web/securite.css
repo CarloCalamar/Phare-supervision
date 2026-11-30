@@ -246,16 +246,28 @@
 
 /* (lot 175) les bibliothèques d'un conteneur : une ligne repliée (le compte), dépliée : celles qui ont une faille, puis toutes */
 .sec-ct-bib { border-top: 1px solid var(--bord); padding-top: 6px; font-size: 13px; min-width: 0; }
-.sec-ct-bib > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; cursor: pointer; list-style: none; padding: 2px 0; border-radius: 6px; }
+/* (30/11) le texte à gauche (il se replie), le bouton « Voir le détail » à droite (jamais seul sur sa ligne) */
+.sec-ct-bib > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; cursor: pointer; list-style: none; padding: 4px 6px; margin: 0 -6px; border-radius: 8px; }
 .sec-ct-bib > summary::-webkit-details-marker { display: none; }
+.sec-ct-bib > summary:hover { background: var(--fond-doux); }
 .sec-ct-bib > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sec-ct-bib-txt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
 .sec-ct-bib > summary strong { min-width: 96px; font-weight: 600; }
 .sec-ct-bib-n { min-width: 70px; color: var(--texte-doux); font-variant-numeric: tabular-nums; }
 .sec-ct-bib-f { flex: 1 1 180px; min-width: 0; color: var(--texte-doux); overflow-wrap: anywhere; }
 .sec-ct-bib[data-niveau="critique"] .sec-ct-bib-f { color: var(--etat-critique); font-weight: 700; }
 .sec-ct-bib[data-niveau="alerte"] .sec-ct-bib-f { color: var(--etat-alerte); font-weight: 600; }
-.sec-ct-bib-plus { color: var(--texte-faible); transition: transform .15s; }
-.sec-ct-bib[open] > summary .sec-ct-bib-plus { transform: rotate(180deg); }
+.sec-ct-bib-plus {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; padding: 2px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--bord));
+  background: color-mix(in srgb, var(--accent) 8%, var(--fond-carte));
+}
+.sec-ct-bib > summary:hover .sec-ct-bib-plus { background: color-mix(in srgb, var(--accent) 16%, var(--fond-carte)); }
+.sec-ct-bib-chev { display: inline-block; transition: transform .15s; }
+.sec-ct-bib-replier { display: none; }
+.sec-ct-bib[open] > summary .sec-ct-bib-voir { display: none; }
+.sec-ct-bib[open] > summary .sec-ct-bib-replier { display: inline; }
+.sec-ct-bib[open] > summary .sec-ct-bib-chev { transform: rotate(180deg); }
 .sec-bib-failles { list-style: none; margin: 6px 0 0; padding: 0 4px 0 0; display: grid; gap: 6px; max-height: 420px; overflow: auto; }
 .sec-bib-failles li { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--bord); border-left: 3px solid var(--etiq-info-bord); background: var(--fond-carte); min-width: 0; }
 .sec-bib-failles li[data-niveau="alerte"] { border-left-color: var(--etat-alerte); }
@@ -290,6 +302,9 @@
 @container (max-width: 440px) {
   .sec-bib-eco, .sec-bib-ch { display: none; }
   .sec-bib-nom { width: 50%; } .sec-bib-v { width: 24%; } .sec-bib-src { width: 26%; }
+  /* le bouton sous le texte, aligné à gauche : le texte garde toute la largeur */
+  .sec-ct-bib > summary { grid-template-columns: minmax(0, 1fr); }
+  .sec-ct-bib-plus { justify-self: start; }
 }
 
 /* (lot 166) NSClient++ : une nouvelle version disponible SANS risque connu — une information, avec la marche à suivre dépliable */

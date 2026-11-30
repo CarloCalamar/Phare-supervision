@@ -393,6 +393,9 @@ function ConvertTo-AppareilsUnifi {
                 uplinkMax = $(if ($ul -and $ul.max_speed) { [int]$ul.max_speed } else { $null })
                 uplinkType = $(if ($ul -and $ul.type) { [string]$ul.type } else { '' })
                 uplinkNom = $(if ($ul -and $ul.uplink_device_name) { [string]$ul.uplink_device_name } else { '' })
+                # (lot 183) le débit de ce câble montant, en kb/s : ce qui DESCEND vers l'appareil (reçu de l'amont) et ce qui MONTE
+                uplinkBas = $(if ($ul -and $null -ne $ul.'rx_bytes-r' -and "$($ul.'rx_bytes-r')" -match '^[\d.]+$') { [int][math]::Round([double]$ul.'rx_bytes-r' * 8 / 1000) } else { $null })
+                uplinkHaut = $(if ($ul -and $null -ne $ul.'tx_bytes-r' -and "$($ul.'tx_bytes-r')" -match '^[\d.]+$') { [int][math]::Round([double]$ul.'tx_bytes-r' * 8 / 1000) } else { $null })
                 # satisfaction des clients (bornes) : -1 sans client
                 satisfaction = $(if ($null -ne $d.satisfaction -and [int]$d.satisfaction -ge 0) { [int]$d.satisfaction } else { $null })
                 radios = $radios
@@ -403,6 +406,17 @@ function ConvertTo-AppareilsUnifi {
             })
     }
     return $sortie
+}
+
+# (lot 183) un débit du contrôleur (octets par seconde) en kb/s ; le premier champ présent, sinon $null
+function Get-DebitUnifi {
+    param($Objet, [string]$Champ, [string]$Secours = '')
+    foreach ($k in @($Champ, $Secours)) {
+        if (-not $k) { continue }
+        $v = $Objet.$k
+        if ($null -ne $v -and "$v" -match '^\d+(\.\d+)?$') { return [int][math]::Round([double]$v * 8 / 1000) }
+    }
+    return $null
 }
 
 # Les clients du contrôleur (stat/sta) : sur quel port de switch UniFi, ou sur
@@ -432,6 +446,10 @@ function Get-ClientsUnifi {
                     # nom de ce SSID : c'est le réseau qui se nomme, pas l'appareil
                     vlan = $(if ("$($c.vlan)" -match '^\d+$' -and [int]$c.vlan -gt 0) { [int]$c.vlan } else { $null })
                     ssid = $(if (-not $c.is_wired) { [string]$c.essid } else { '' })
+                    # (lot 183) son débit en kb/s, vu de la borne ou du switch : « bas » = ce qui lui est envoyé (son
+                    # téléchargement, tx de la borne), « haut » = ce qu'il envoie (rx). Un client filaire : les compteurs « wired- ».
+                    kbpsBas = $(Get-DebitUnifi $c $(if ($c.is_wired) { 'wired-tx_bytes-r' } else { 'tx_bytes-r' }) 'tx_bytes-r')
+                    kbpsHaut = $(Get-DebitUnifi $c $(if ($c.is_wired) { 'wired-rx_bytes-r' } else { 'rx_bytes-r' }) 'rx_bytes-r')
                 })
         }
     }

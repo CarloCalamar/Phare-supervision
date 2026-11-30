@@ -21,6 +21,8 @@
 <link rel="stylesheet" href="colonnes.css">
 <link rel="stylesheet" href="assistant.css">
 <link rel="stylesheet" href="taches.css">
+<link rel="stylesheet" href="wifi.css">
+<link rel="stylesheet" href="branchements.css">
 </head>
 <body>
 <!-- Menu à gauche plutôt que bandeau d'onglets : la place d'y nommer chaque vue,
@@ -498,6 +500,11 @@
         <h2 id="planNom">Site</h2>
         <p class="pl-meta" id="planMeta"></p>
       </div>
+      <!-- (lot 183) la vue d'origine, ou « Branchements » : qui est branché où, en arbre (branchements.js) ; gardé par compte -->
+      <div class="pl-vues" id="planVues" role="group" aria-label="Présentation du site">
+        <button type="button" data-vue="plan" aria-pressed="true">Plan</button>
+        <button type="button" data-vue="branchements" aria-pressed="false" title="Qui est branché où : chaque switch, ses ports, ses bornes et leurs clients Wi-Fi">Branchements</button>
+      </div>
       <div class="pl-actions">
         <button type="button" class="au-voir" id="planRenommer">Renommer</button>
         <button type="button" class="au-voir" id="planAdresse">Donner l’adresse</button>
@@ -612,6 +619,7 @@
       <button type="button" role="tab" id="secOngletInfra" data-onglet="infra" aria-selected="false" aria-controls="secPanInfra" tabindex="-1">Infrastructure et sites</button>
       <button type="button" role="tab" id="secOngletConteneurs" data-onglet="conteneurs" aria-selected="false" aria-controls="secPanConteneurs" tabindex="-1">Conteneurs <span class="a-o-n" id="secContCompte"></span></button>
       <button type="button" role="tab" id="secOngletBpdu" data-onglet="bpdu" aria-selected="false" aria-controls="secPanBpdu" tabindex="-1">BPDU Guard</button>
+      <button type="button" role="tab" id="secOngletWifi" data-onglet="wifi" aria-selected="false" aria-controls="secPanWifi" tabindex="-1">Wi-Fi <span class="a-o-n" id="secWifiCompte"></span></button>
     </div>
     <div class="sec-panneau" id="secPanVeille" data-onglet="veille" role="tabpanel" aria-labelledby="secOngletVeille">
       <section class="carte sec-carte sec-veille" aria-labelledby="secTVeille">
@@ -669,6 +677,15 @@
         </div>
         <p class="sec-sous">Sans risque : rien de branché, ou un seul appareil identifié (poste, imprimante, téléphone, borne seule…). À éviter : liaison montante, switch ou routeur derrière, port SFP, ou libellé qui le dit. À vérifier : appareil que Phare n’identifie pas — ce peut être le lien vers le routeur —, petit switch caché probable. Activez-le d’abord sur une prise d’un switch de chaque modèle, et vérifiez que tout reste en ligne.</p>
         <div id="secPorts"></div>
+      </section>
+    </div>
+    <!-- (lot 179, 30/11) les réglages Wi-Fi des sites UniFi comparés à un site modèle choisi — une information
+         (wifi.js ; /api/wifi-conformite ; moteur/WifiConformite.ps1) -->
+    <div class="sec-panneau" id="secPanWifi" data-onglet="wifi" role="tabpanel" aria-labelledby="secOngletWifi" hidden>
+      <section class="carte sec-carte sec-veille" aria-labelledby="secTWifi">
+        <h3 id="secTWifi">Réglages Wi-Fi des sites UniFi</h3>
+        <p class="sec-sous" id="wifiSous"></p>
+        <div id="wifiCorps"></div>
       </section>
     </div>
   </section>
@@ -1132,6 +1149,8 @@ window.addEventListener('error', function (ev) {
 <script src="assistant.js"></script>
 <script src="reglages-glpi.js"></script>
 <script src="taches.js"></script>
+<script src="wifi.js"></script>
+<script src="branchements.js"></script>
 <script src="services.js"></script>
 </body>
 </html>

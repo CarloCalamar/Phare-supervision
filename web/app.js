@@ -4031,6 +4031,17 @@ function ouvrirPlanSite(site, o) {
 let planRetourVers = 'carte';
 let planSwitchVise = null;   // { ip, jusqua, defile } : le switch qu'on est venu voir, entouré quelques secondes
 const LIBELLE_RETOUR = { carte: 'Carte', machines: 'Machines', alertes: 'Alertes', ensemble: 'Vue d’ensemble', securite: 'Sécurité', services: 'Services en ligne', releve: 'Relevé réseau', plan: 'Plan du site' };
+/* (lot 183) la bascule « Plan | Branchements » en haut du plan d'un site : l'état des boutons, et le choix gardé pour le compte */
+function majBasculePlan(vue, visible) {
+  const g = $('#planVues'); if (!g) return;
+  g.hidden = !visible;
+  for (const b of g.querySelectorAll('button[data-vue]')) b.setAttribute('aria-pressed', b.dataset.vue === vue ? 'true' : 'false');
+}
+if ($('#planVues')) $('#planVues').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-vue]'); if (!b || b.getAttribute('aria-pressed') === 'true') return;
+  vuePrefs('plan', b.dataset.vue);
+  if (sitePlanOrigine) rendrePlanSite();
+});
 function majBoutonRetourPlan() {
   const b = $('#planRetour'); if (!b) return;
   b.textContent = '← ' + (LIBELLE_RETOUR[planRetourVers] || 'Carte');
@@ -5634,6 +5645,8 @@ function construirePlanSite(s, eqs, opts) {
       const pw = ch.querySelector('[data-wifi]');
       if (pw) { pw.classList.add('clic'); pw.title = 'Voir le Wi-Fi du site : canaux, puissance, signal des appareils'; pw.onclick = () => w.scrollIntoView({ behavior: 'smooth', block: 'start' }); rendreActivable(pw, pw.onclick); }
     }
+    // (lot 179) ses réglages Wi-Fi face au site modèle (wifi.js) : le site UniFi dont les bornes sont celles du plan
+    if (window.PhareWifi) { try { const c = window.PhareWifi.encartSite(s, eqs); if (c) racine.append(c); } catch (e) { console.error('Wi-Fi :', e); } }
   }
   return racine;
 }
@@ -6017,6 +6030,20 @@ function rendrePlanSite() {
   const corps = $('#planCorps');
   // les voisins LLDP des switchs déjà lus : de quoi dire qui est branché sur qui
   const details = new Map(); for (const [ip, c] of detailsSwitchCache) if (c && c.d) details.set(ip, c.d);
+  // (lot 183) « Branchements » : qui est branché où, en arbre (branchements.js) — la vue d'origine reste celle par défaut
+  const vueBr = !s.dc && !!window.PhareBranchements && vuePrefs('plan') === 'branchements';
+  majBasculePlan(vueBr ? 'branchements' : 'plan', !s.dc && !!window.PhareBranchements);
+  if (vueBr) {
+    fermerBullePort(false);
+    const v = window.PhareBranchements.vue(s, eqs, { details, tous: machinesCache, ouvrir: (ip) => ouvrirMachineIp(ip) });
+    if (corps.firstElementChild !== v || corps.childElementCount !== 1) corps.replaceChildren(v);
+    // la lecture LLDP des switchs du site, comme pour le plan : de quoi relier ceux que rien d'autre ne relie
+    const lus = eqs.filter(m => (m.type === 'Routeur' || m.type === 'Equipement reseau') && m.snmp && m.snmp.atteignable && m.snmp.nbPorts);
+    Promise.all(lus.map(sw => lireDetailSwitch(sw.ip).then(d => ({ sw, d })))).then(rs => {
+      if (rs.some(({ sw, d }) => d && !details.has(sw.ip)) && !$('#vuePlan').hidden && sitePlanOrigine) rendrePlanSite();
+    });
+    return;
+  }
   corps.replaceChildren(construirePlanSite(s, eqs, { interactif: true, alertes: dernierEtat ? dernierEtat.alertes : [], details, batiment: bat,
     reseauxReconnus: (dernierEtat && dernierEtat.reseauxReconnus) || [], telephonie: (dernierEtat && dernierEtat.telephonie) || [] }));
   appliquerSwitchVise();   // (lot 95) le switch qu'on est venu voir depuis la liste ou la fiche
@@ -9109,6 +9136,7 @@ const SORTES_NOTIF = [
   { cle: 'telephonie', groupe: 'Infrastructure', nom: 'Téléphonie', sortes: ['infra-TEL'] },
   { cle: 'datacenters', groupe: 'Infrastructure', nom: 'Datacenters', sortes: ['infra-DC'] },
   { cle: 'stockage', groupe: 'Infrastructure', nom: 'Disque de Phare presque plein', sortes: ['infra-STOCKAGE'] },   // (lot 151)
+  { cle: 'reseaux', groupe: 'Infrastructure', nom: 'Nouveau réseau hors des sites (à ranger)', sortes: ['infra-RESEAU'] },   // (lot 184)
   { cle: 'tout', groupe: 'Tout', nom: 'Toutes les alertes', sortes: ['*'], machine: true },
 ];
 // proposées tant que rien n'est enregistré : les pannes, critiques seulement
@@ -10232,6 +10260,7 @@ function rendre(etat) {
   if (window.PhareServices) { try { window.PhareServices.rendre(etat); } catch (e) { console.error('Services en ligne :', e); } }
   // (lot 178) Réglages › Tâches planifiées (taches.js) : l'état du menu toujours, la page si elle est ouverte
   if (window.PhareTaches) { try { window.PhareTaches.rendre(etat); } catch (e) { console.error('Tâches planifiées :', e); } }
+  if (window.PhareWifi) { try { window.PhareWifi.rendre(etat); } catch (e) { console.error('Wi-Fi :', e); } }
 }
 
 /* ---- boucle de rafraîchissement ---- */

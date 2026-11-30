@@ -70,7 +70,7 @@
      logiciels, l'infrastructure et les sites, le BPDU Guard. Tout s'empilait sur une seule
      page (12,7 écrans à 1920 × 1000). Le dernier onglet ouvert est retenu dans cet onglet
      du navigateur ; « ?sec=bpdu » ouvre directement celui-là. ---- */
-  const ONGLETS = ['veille', 'postes', 'infra', 'conteneurs', 'bpdu'];
+  const ONGLETS = ['veille', 'postes', 'infra', 'conteneurs', 'bpdu', 'wifi'];
   const boutonOnglet = (k) => vue.querySelector('.sec-onglets [data-onglet="' + k + '"]');
   const panneauOnglet = (k) => vue.querySelector('.sec-panneau[data-onglet="' + k + '"]');
   function montrerOnglet(cle, retenir) {
@@ -354,9 +354,14 @@
     if (ouverts.has(d.dataset.cle)) d.open = true;
     const sm = el('summary');
     const nJs = det ? det.nNpm : null, nPhp = det ? det.nPhp : null;
-    sm.append(el('strong', null, 'Bibliothèques'),
+    // (30/11, « on a du mal à voir qu'on puisse dérouler ») le texte à gauche, un vrai bouton à droite qui ne passe plus à la ligne
+    const txt = el('span', 'sec-ct-bib-txt');
+    txt.append(el('strong', null, 'Bibliothèques'),
       el('span', 'sec-ct-bib-n', nb(r.n) + (det && nJs && nPhp ? ' (' + nb(nJs) + ' JavaScript, ' + nb(nPhp) + ' PHP)' : (det && nPhp && !nJs ? ' PHP' : ''))),
-      el('span', 'sec-ct-bib-f', texteCompteBib(r) + (r.partiel ? ' · lecture partielle' : '')), el('span', 'sec-ct-bib-plus', '▾'));
+      el('span', 'sec-ct-bib-f', texteCompteBib(r) + (r.partiel ? ' · lecture partielle' : '')));
+    const plus = el('span', 'sec-ct-bib-plus');
+    plus.append(el('span', 'sec-ct-bib-voir', 'Voir le détail'), el('span', 'sec-ct-bib-replier', 'Replier'), el('span', 'sec-ct-bib-chev', '▾'));
+    sm.append(txt, plus);
     d.append(sm);
     if (!det) { d.append(el('p', 'sec-ct-rien', 'Lecture du détail…')); return d; }
     if ((det.failles || []).length) {

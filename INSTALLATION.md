@@ -202,7 +202,11 @@ qui tournent, alertes en grand, fenêtre « hors service » ; la nuit, l'écran 
 
 - **Courriel, Teams, résumé du matin** : Réglages › Canal (relais SMTP, webhooks, destinataires, essais).
 - **GLPI** (`glpi` : `url`, `appToken`, `userToken`) : postes, logiciels à mettre à jour, BitLocker.
-- **UniFi** (`unifi`) : bornes, switchs, clients, branchements.
+- **UniFi** (`unifi`) : bornes, switchs, clients, branchements, et le SSID et les débits de chaque client (vue
+  « Branchements » du plan d'un site) — rien d'autre à installer. Le même compte (lecture seule suffit) sert à la
+  **conformité Wi-Fi** (Sécurité › Wi-Fi) : chaque matin à 06:30, les réseaux Wi-Fi, réglages et radios de tous les
+  sites du contrôleur, sans aucun champ secret (`donnees/wifi-lecture.json`) ; le site modèle se choisit dans la page
+  (`donnees/wifi-modele.json`).
 - **Baux DHCP** (serveur DHCP Windows) : `outils/dhcp/Installer-Phare-Baux-DHCP.ps1` sur le serveur DHCP pousse ses
   baux vers Phare (`dhcp.jeton` dans `config.json`, le même jeton dans le script ; `-Phare https://votre-phare`).
 - **Conteneurs Docker** (onglet Sécurité › Conteneurs, tuile Docker de l'accueil) : sur l'hôte Docker, depuis
@@ -236,7 +240,11 @@ commandes de version seulement) et n'écrivent que dans `donnees/` de Phare.
 
 ## 13. Sauvegarder, mettre à jour
 
-- **Sauvegarder** `config.json` et `donnees/` : c'est tout l'état de Phare.
+- **Sauvegarder** `config.json` et `donnees/` : c'est tout l'état de Phare (y compris les choix faits dans la page :
+  site modèle et réseaux suivis du Wi-Fi `wifi-modele.json`, réseaux rangés `sites-ajoutes.json` ou ignorés
+  `reseaux-ignores.json`, réseaux déjà signalés `reseaux-signales.json`, préférences des comptes).
+- **Première mise en service** : pendant 24 heures, Phare apprend en silence les réseaux hors des sites déjà
+  présents ; ensuite, seul un nouveau réseau donne une alerte.
 - **Mettre à jour** : `git pull`, puis `docker compose restart phare` (ou relancer `pwsh`). `donnees/` et
   `config.json` ne sont jamais touchés par une mise à jour du code.
 - Santé et réglages : `/api/sante` (collecte, durée des tours, mémoire), bas de page (version), Réglages.

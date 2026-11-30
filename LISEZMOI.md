@@ -310,6 +310,39 @@ métriques »** du tableau de bord — un reste à déployer, pas une panne.
 En revanche, une machine qui **remontait** ses métriques et ne les remonte plus
 déclenche bien une alerte, avec la date de la dernière mesure réussie.
 
+### Un nouveau réseau, une alerte — mais pas d'avalanche
+
+Un sous-réseau qu'aucun site ne couvre (un établissement qui ouvre, un VLAN ajouté)
+est vu par le contrôleur UniFi, GLPI ou les voisins LLDP bien avant qu'on pense à le
+déclarer. Phare le liste (Vue d'ensemble › Réseau › Réseaux hors des sites) et,
+s'il est **nouveau**, en fait une alerte : il ne faut pas avoir à savoir où regarder.
+Deux gardes contre le bruit : à la mise en service, Phare **apprend 24 heures en
+silence** les réseaux déjà là (sinon chacun aurait sonné d'un coup) ; et un réseau
+ne compte qu'avec 2 adresses au moins ou un équipement réseau — pas le téléphone
+d'un invité réglé à la main. Ce qui a été signalé est gardé sur disque : un
+redémarrage ne fait rien resonner. L'alerte s'efface dès que le réseau est rangé.
+
+### Conformité Wi-Fi : comparer à un site modèle
+
+Trouver « le réglage qui diffère » à la main dans 41 sites UniFi est impossible.
+Chaque matin, Phare lit les réglages Wi-Fi de tous les sites (sans aucun secret)
+et les compare à un **site modèle** choisi dans la page. Les codes du contrôleur
+sont écrits en clair (« activé, chaque jour à 05:00, sur 2,4 + 5 GHz »). On coche
+les **réseaux suivis** (le Wi-Fi interne) : eux seuls comptent, avec les réglages
+du site, qui valent pour tous ses réseaux ; les autres SSID sont repliés. C'est
+une information, pas une alerte : rien n'est changé dans UniFi.
+
+### Branchements : qui est branché où
+
+Le plan d'un site garde sa présentation, et un bouton **Branchements** montre le
+même site en arbre, comme la topologie UniFi : routeur, switchs et leurs ports,
+bornes et leurs clients Wi-Fi, avec le SSID, le signal et les débits. L'arbre
+réutilise les liaisons que le plan connaît déjà (LLDP, contrôleur, tables
+d'adresses, convention d'adressage). Ce qui n'est pas sûr le dit : « port ? »
+quand le contrôleur voit un appareil derrière un switch qu'il ne connaît pas,
+plusieurs appareils sur une même prise regroupés (un petit switch est derrière),
+et « Sans port connu » pour le reste.
+
 ## Mettre Phare en conteneur (Docker Compose)
 
 Les fichiers sont fournis : `Dockerfile`, `docker-compose.yml`, `config.exemple.json`.
