@@ -33,9 +33,15 @@ $script:BANDEAUX_NPM = @{
     'chart.js' = 'chart.js'; 'video.js' = 'video.js'; 'pdf.js' = 'pdfjs-dist'; 'three.js' = 'three'; 'moment.js' = 'moment'; 'require.js' = 'requirejs'
     'clipboard.js' = 'clipboard'; 'popper.js' = 'popper.js'; 'mark.js' = 'mark.js'; 'list.js' = 'list.js'; 'hammer.js' = 'hammerjs'; 'howler.js' = 'howler'
     'anime.js' = 'animejs'; 'd3.js' = 'd3'; 'sortable' = 'sortablejs'; 'sortable.js' = 'sortablejs'; 'socket.io' = 'socket.io-client'; 'swiper' = 'swiper'
+    # (lot 177) « @license Angular v21.2.17 » : Angular 2 et plus, paquet @angular/core ; le paquet npm « angular » est AngularJS 1.x
+    'angular' = '@angular/core'; 'angularjs' = 'angular'
 }
 $script:BANDEAUX_REJETES = @('@since', '@version', '@license', '@author', '@preserve', '@copyright', '@see', '@param', '@returns', '@module',
-    'v', 'version', 'license', 'licence', 'copyright', 'build', 'release', 'released', 'author', 'the', 'this', 'see', 'based', 'mit')
+    'v', 'version', 'license', 'licence', 'copyright', 'build', 'release', 'released', 'author', 'the', 'this', 'see', 'based', 'mit',
+    # (lot 177) « lodash 3.1.1 (Custom Build) » : le numéro est celui d'un MODULE lodash d'une seule fonction (lodash.debounce…),
+    # pas de lodash entier — les failles de lodash (template, merge…) n'y sont pas. Lodash 4 entier n'écrit pas son numéro dans
+    # son bandeau : un lodash daté par un bandeau n'est donc jamais sûr. Les lodash installés ou verrouillés restent comptés.
+    'lodash')
 
 # Une version : « 1.2.3 », « 1.2.3-beta.1 » — comparées nombre à nombre ; une préversion passe avant la version finale
 function Compare-VersionLache {
@@ -98,6 +104,8 @@ function Read-BibliothequesConteneurs {
                 $a = @($p); if ($a.Count -lt 5 -or (& $outil $a[4])) { continue }
                 $e = [string]$a[0]; $n = [string]$a[1]; $v = [string]$a[2]
                 if ($e -notin @('npm', 'Packagist') -or $n -notmatch '^(@[\w.~-]{1,101}/)?[\w.~-]{1,101}(/[\w.~-]{1,101})?$' -or $v -notmatch '^[0-9][0-9A-Za-z.+~-]{0,63}$') { continue }
+                # (lot 177) une licence de Nextcloud cite aussi l'application elle-même (« files_pdfviewer 7.0.0-dev.0 ») : pas un paquet npm
+                if ([string]$a[3] -eq 'licence' -and $v -match '-dev(\.|$)') { continue }
                 $pq.Add([ordered]@{ e = $e; n = $n; v = $v; src = $(if ([string]$a[3] -in @('installe', 'verrou', 'composer', 'licence')) { [string]$a[3] } else { 'installe' }); ch = (& $ch $a[4]) })
             }
             $bd = [System.Collections.Generic.List[object]]::new()
@@ -218,6 +226,9 @@ function Get-FaillesBibliotheque {
     foreach ($id in @($q.ids)) {
         $d = $Osv.details[[string]$id]
         if ($d -and $d.w) { continue }
+        # (lot 177) « MAL-… » : un paquet npm MALVEILLANT qui a pris ce nom (typosquat). Il ne vaut que pour un paquet venu de npm
+        # (installé, verrouillé, reconnu à son empreinte) ; un nom lu dans un bandeau ou une licence n'est pas un paquet npm.
+        if ([string]$id -like 'MAL-*' -and [string]$Lib.src -in @('code', 'licence')) { continue }
         $cles = @([string]$id) + @($d.a | ForEach-Object { [string]$_ })
         $gr = $null; foreach ($c in $cles) { if ($deQui.ContainsKey($c)) { $gr = $deQui[$c]; break } }
         if (-not $gr) { $gr = [ordered]@{ ids = [System.Collections.Generic.List[string]]::new(); d = $null }; $groupes.Add($gr) }
