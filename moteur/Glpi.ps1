@@ -218,6 +218,8 @@ function ConvertTo-FicheGlpi {
         id = [int]$c.id; nom = [string]$c.name; serie = [string]$c.serial; modele = [string]$c.computermodels_id
         fabricant = [string]$c.manufacturers_id; typeGlpi = [string]$c.computertypes_id
         inventaire = [string]$c.last_inventory_update; demarrage = [string]$c.last_boot
+        # (lot 173) la session ouverte quand l'agent a fait son inventaire (champ « contact » de GLPI)
+        utilisateur = $(if ([string]$c.contact -and [string]$c.contact -ne '&nbsp;') { ([string]$c.contact).Trim() } else { '' })
         ramMo = $(if ($ram) { [int]$ram } else { $null })
         cpu = $(if ($proc) { [string]$proc.deviceprocessors_id } else { $null })
         coeurs = $(if ($proc -and $proc.nbcores) { [int]$proc.nbcores } else { $null })
@@ -256,7 +258,7 @@ function Update-InventaireGlpi {
         if ($f) {
             $rec.glpi = [ordered]@{
                 id = $f.id; serie = $f.serie; modele = $f.modele; fabricant = $f.fabricant; typeGlpi = $f.typeGlpi
-                inventaire = $f.inventaire; demarrage = $f.demarrage; ramMo = $f.ramMo; cpu = $f.cpu; coeurs = $f.coeurs
+                inventaire = $f.inventaire; demarrage = $f.demarrage; utilisateur = [string]$f.utilisateur; ramMo = $f.ramMo; cpu = $f.cpu; coeurs = $f.coeurs
                 disques = @($f.disques); bitlocker = $f.bitlocker; vu = $Maintenant
                 os = $f.os; osVersion = $f.osVersion; build = $f.build; ips = @($f.ips)
                 # logiciels à risque (règles de Securite.ps1) : [{ r ; l ; v ; g }]
@@ -331,4 +333,67 @@ function Get-AbsentsGlpi {
         calcule = $Maintenant.ToString('o'); ordinateurs = $Fiches.Count; total = $liste.Count; doublons = $doublons
         ages = $ages; ou = $ou; liste = $triee
     }
+}
+
+# (lot 172, 30/11, sa demande : « pour GLPI aussi avec l'API c'est bon ? et rajouter l'option de réglage dans l'interface
+# web ») LES RÉGLAGES DE GLPI DEPUIS LA PAGE (Réglages › GLPI) : donnees/glpi.json, par-dessus la section glpi de
+# config.json, lisible par son seul propriétaire (les jetons : Save-Acces) ; le collecteur les relit à chaud
+# ($Partage.Glpi). L'autorité de certification (glpi.ca, un fichier du serveur) reste dans config.json.
+$script:CHAMPS_GLPI = @('actif', 'inventaire', 'url', 'appToken', 'userToken', 'entite', 'categorie')
+function Read-ReglagesGlpi {
+    param([string]$Chemin, $Config)
+    Set-StrictMode -Off
+    $r = [ordered]@{ actif = $false; inventaire = $false; url = ''; appToken = ''; userToken = ''; entite = 0; categorie = 0; ca = ''; modifie = $null; source = 'config.json' }
+    $c = if ($Config -and ($Config.PSObject.Properties.Name -contains 'glpi')) { $Config.glpi } else { $null }
+    if ($c) { foreach ($p in $c.PSObject.Properties) { $r[$p.Name] = $p.Value } }
+    if ($Chemin -and [IO.File]::Exists($Chemin)) {
+        try {
+            $j = [IO.File]::ReadAllText($Chemin) | ConvertFrom-Json -DateKind String
+            foreach ($p in $j.PSObject.Properties) { if ($p.Name -in $script:CHAMPS_GLPI -or $p.Name -eq 'modifie') { $r[$p.Name] = $p.Value } }
+            $r.source = 'page'
+        } catch {}
+    }
+    return $r
+}
+
+# un essai : la session s'ouvre-t-elle, combien d'ordinateurs l'API voit-elle ? (rien n'est modifié dans GLPI)
+function Test-ConnexionGlpi {
+    param($P)
+    Set-StrictMode -Off
+    $base = ([string]$P.url).Trim().TrimEnd('/')
+    if (-not $base) { return [ordered]@{ ok = $false; motif = "Indiquez l'adresse de GLPI" } }
+    if ($base -notmatch '(?i)apirest\.php$') { $base += '/apirest.php' }
+    $gest = [System.Net.Http.HttpClientHandler]::new(); $h = [System.Net.Http.HttpClient]::new($gest); $h.Timeout = [TimeSpan]::FromSeconds(15)
+    $jeton = $null
+    $appel = {
+        param($chemin)
+        $rq = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, "$base/$chemin")
+        [void]$rq.Headers.TryAddWithoutValidation('App-Token', [string]$P.appToken)
+        if ($jeton) { [void]$rq.Headers.TryAddWithoutValidation('Session-Token', $jeton) } else { [void]$rq.Headers.TryAddWithoutValidation('Authorization', "user_token $($P.userToken)") }
+        $r = $h.SendAsync($rq).GetAwaiter().GetResult()
+        $plage = $null; $vals = $null
+        if ($r.Content.Headers.TryGetValues('Content-Range', [ref]$vals)) { $plage = @($vals)[0] } elseif ($r.Headers.TryGetValues('Content-Range', [ref]$vals)) { $plage = @($vals)[0] }
+        return @{ code = [int]$r.StatusCode; texte = $r.Content.ReadAsStringAsync().GetAwaiter().GetResult(); plage = $plage }
+    }
+    try {
+        if ($P.caChemin) { $gest.ServerCertificateCustomValidationCallback = [PhareTls]::Validateur([System.Security.Cryptography.X509Certificates.X509Certificate2]::new([string]$P.caChemin)) }
+        $i = & $appel 'initSession'
+        if ($i.code -ge 300) {
+            $m = ([string]$i.texte -replace '\s+', ' '); if ($m.Length -gt 160) { $m = $m.Substring(0, 160) + '…' }
+            return [ordered]@{ ok = $false; motif = "GLPI refuse la session (HTTP $($i.code)) : $m — vérifiez le jeton d'application, le jeton de l'utilisateur et que l'API est activée (Configuration › Générale › API)" }
+        }
+        $jeton = [string](($i.texte | ConvertFrom-Json).session_token)
+        if (-not $jeton) { return [ordered]@{ ok = $false; motif = 'GLPI ne rend pas de jeton de session' } }
+        $c = & $appel 'Computer?range=0-0&is_deleted=0'
+        $n = if ([string]$c.plage -match '/(\d+)$') { [int]$Matches[1] } else { $null }
+        try { $null = & $appel 'killSession' } catch {}
+        return [ordered]@{ ok = $true; ordinateurs = $n }
+    }
+    catch {
+        $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+        $m = [string]$e.Message
+        if ($m -match '(?i)certificate|SSL|remote certificate') { $m += " — le certificat de GLPI n'est pas reconnu : indiquez son autorité dans config.json (glpi.ca)" }
+        return [ordered]@{ ok = $false; motif = $m }
+    }
+    finally { $h.Dispose() }
 }

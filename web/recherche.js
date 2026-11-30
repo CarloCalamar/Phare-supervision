@@ -305,6 +305,8 @@
     if (m.epingle) ajouterChamp(ch, 'contexte', 'épinglée', B_DETAIL);
     if (m.silenceJusqua) ajouterChamp(ch, 'contexte', 'en silence', B_DETAIL);
     if (m.maintenance) ajouterChamp(ch, 'contexte', 'maintenance ' + m.maintenance, B_DETAIL);
+    // (lot 173) la personne connectée au dernier inventaire GLPI : son identifiant retrouve son poste
+    if (m.glpi && m.glpi.utilisateur) ajouterChamp(ch, 'contexte', 'utilisateur ' + m.glpi.utilisateur, B_ANNEXE);
     return { genre: 'machine', cle: 'm:' + m.ip, objet: m, champs: ch, ipNum: ipNum(m.ip), tri: normaliser(court || '') };
   }
 

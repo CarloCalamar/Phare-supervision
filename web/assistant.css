@@ -74,6 +74,24 @@ html.as-ouvert, html.as-ouvert body { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .as-attente { animation: none; } }
 @media (max-width: 820px) { .as-cadre { grid-template-columns: 1fr; } .as-rail { display: none; } .as-corps, .as-pied { padding-left: 18px; padding-right: 18px; } .as-ligne { grid-template-columns: 1fr 1fr; } }
 
+/* (lot 172) Réglages › GLPI (reglages-glpi.js) */
+.gl-etat { margin: 0 0 12px; padding: 8px 12px; border-radius: 9px; background: var(--fond-doux); border: 1px solid var(--bord); border-left: 3px solid var(--texte-faible); font-size: 13px; max-width: 640px; }
+.gl-etat[data-etat="ok"] { border-left-color: var(--etat-ok); }
+.gl-etat[data-etat="critique"] { border-left-color: var(--etat-critique); color: var(--etat-critique); }
+.gl-form { display: grid; gap: 12px; max-width: 640px; }
+.gl-champ { display: grid; gap: 4px; }
+.gl-lib { font-size: 12.5px; font-weight: 600; }
+.gl-aide { font-size: 11.5px; color: var(--texte-faible); }
+.gl-champ input, .tl-ac-ajout input { min-width: 0; padding: 7px 9px; border: 1px solid var(--bord-fort); border-radius: 7px; background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 13px; }
+.gl-champ input:focus, .tl-ac-ajout input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.gl-champ input:disabled { opacity: .55; }
+.gl-jeton { display: flex; gap: 6px; } .gl-jeton input { flex: 1; font-family: Consolas, "Cascadia Mono", monospace; }
+.gl-oeil { border: 1px solid var(--bord); background: var(--fond-doux); border-radius: 8px; padding: 0 10px; cursor: pointer; }
+.gl-case { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; }
+.gl-case small { flex-basis: 100%; margin-left: 26px; }
+.gl-btns { display: flex; gap: 8px; justify-content: flex-end; }
+.gl-msg { margin: 0; font-size: 13px; color: var(--texte-doux); } .gl-msg[data-etat="ok"] { color: var(--etat-ok); } .gl-msg[data-etat="critique"] { color: var(--etat-critique); }
+
 /* (lot 171) Réglages › Télé */
 .tl-ac-liste { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 6px; max-width: 640px; }
 .tl-ac-liste li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--bord); border-radius: 9px; background: var(--fond-carte); }

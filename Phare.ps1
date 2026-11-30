@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.24'
+$script:VERSION_PHARE = '2.26'
 $script:DATE_VERSION = '2026-11-27'
 $Racine = $PSScriptRoot
 
@@ -71,6 +71,7 @@ $Config = Get-Content -LiteralPath $cheminConfig -Raw | ConvertFrom-Json
 # la console SEULEMENT (docker compose logs phare), ouvre l'assistant dans la page
 . (Join-Path $Racine 'moteur\Installation.ps1')
 . (Join-Path $Racine 'moteur\Acces.ps1')   # New-IdAcces, Save-Acces : l'assistant écrit les accès
+. (Join-Path $Racine 'moteur\Glpi.ps1')    # (lot 172) Read-ReglagesGlpi, Test-ConnexionGlpi : Réglages › GLPI
 $dossierDonneesP = Join-Path $Racine 'donnees'
 $Config = Merge-ConfigAssistant -Config $Config -Dossier $dossierDonneesP
 # (en démonstration, jamais — sauf pour l'éprouver : PHARE_ASSISTANT_ESSAI=1, rien ne sort alors de la boucle locale)
@@ -91,6 +92,9 @@ $Partage.NotifEssai = ''    # (lot 148) le dernier essai des notifications, lu p
 $Partage.TeamsEssai = ''    # (lot 149) le dernier essai du canal Teams, idem
 $Partage.Canal = ''         # (lot 149) le canal effectif (avec ses secrets), posé par le serveur web, relu par le collecteur
 $Partage.Acces = ''         # (lot 155) les accès SNMP / agent (avec leurs secrets), posés par le serveur web, relus par le collecteur
+# (lot 172) les réglages de GLPI (avec ses jetons : jamais servis tels quels) — donnees/glpi.json, sinon config.json —,
+# posés AVANT la collecte, relus par elle à chaud quand la page les change
+$Partage.Glpi = (Read-ReglagesGlpi -Chemin (Join-Path $dossierDonneesP 'glpi.json') -Config $Config) | ConvertTo-Json -Depth 5 -Compress
 $Partage.Conservation = ''  # (lot 151) la conservation effective (journal, courbes, cache de carte), idem
 $Partage.Arret      = $false
 $Partage.Version    = 0
@@ -474,8 +478,28 @@ if ($muettes.Count) {
         $fileTeams = [System.Collections.Generic.List[object]]::new()
         $hookFileTeams = ''   # (lot 157) le webhook pour lequel la file attend : changé (essai ↔ actif), la file est vidée
         $dernierTeams = [datetime]::MinValue
-        $sGlpi = & $section 'glpi'
-        $glpiActif = [bool]($sGlpi -and $sGlpi.actif -and $sGlpi.url -and $sGlpi.userToken)
+        # (lot 172) LES RÉGLAGES DE GLPI : depuis la page (Réglages › GLPI : donnees/glpi.json, posé par le serveur web dans
+        # $Partage.Glpi), sinon config.json — recalculés sans redémarrer. Dot-sourcé : il réaffecte $sGlpi, $glpiActif
+        # (les tickets) et $glpiInventaire (la lecture des postes).
+        $glpiTexte = [string]$Partage.Glpi
+        $appliquerGlpi = {
+            $sGlpi = $null
+            if ($glpiTexte) { try { $sGlpi = $glpiTexte | ConvertFrom-Json -DateKind String } catch {} }
+            if (-not $sGlpi) { $sGlpi = & $section 'glpi' }
+            $glpiActif = [bool]($sGlpi -and $sGlpi.actif -and $sGlpi.url -and $sGlpi.userToken)
+            # l'autorité interne qui signe le certificat de GLPI (glpi.ca, relatif à Phare) : les ouvriers (tickets,
+            # inventaire) la reçoivent en chemin absolu
+            if ($sGlpi -and ($sGlpi.PSObject.Properties.Name -contains 'ca') -and $sGlpi.ca) {
+                $caG = [string]$sGlpi.ca; if (-not [IO.Path]::IsPathRooted($caG)) { $caG = Join-Path $Racine $caG }
+                if ([IO.File]::Exists($caG)) { $sGlpi | Add-Member -NotePropertyName caChemin -NotePropertyValue $caG -Force }
+            }
+            # L'inventaire des postes lu dans GLPI (Glpi.ps1), toutes les trois heures : mémoire, processeur, disques,
+            # BitLocker. Les tickets (glpi.actif) n'y sont pour rien.
+            $glpiInventaire = [bool]($sGlpi -and ($sGlpi.PSObject.Properties.Name -contains 'inventaire') -and $sGlpi.inventaire -and $sGlpi.url -and $sGlpi.appToken -and $sGlpi.userToken -and -not $Demo)
+            # les logiciels que visent les règles de sécurité (Securite.ps1) : l'ouvrier GLPI en lit les versions et les postes
+            if ($sGlpi) { $sGlpi | Add-Member -NotePropertyName reglesLogiciels -NotePropertyValue @($script:REGLES_LOGICIELS | ForEach-Object { @{ motif = $_.motif } }) -Force }
+        }
+        . $appliquerGlpi
         $notifEnVol = [System.Collections.Generic.List[object]]::new()
         # Le résumé du matin (05/11) : config.json « resumeMatin » { actif, heure, jours,
         # canaux }, réglé par ~/phare-notifications.sh. Il passe par le relais de la
@@ -516,23 +540,12 @@ if ($muettes.Count) {
                 if ('teams' -in $voulusR -and $sTeams -and $sTeams.webhook) { $canauxResume += 'teams' }
             }
         }
-        # l'autorité interne qui signe le certificat de GLPI (glpi.ca, relatif à Phare) :
-        # les ouvriers (tickets, inventaire) la reçoivent en chemin absolu
-        if ($sGlpi -and ($sGlpi.PSObject.Properties.Name -contains 'ca') -and $sGlpi.ca) {
-            $caG = [string]$sGlpi.ca; if (-not [IO.Path]::IsPathRooted($caG)) { $caG = Join-Path $Racine $caG }
-            if ([IO.File]::Exists($caG)) { $sGlpi | Add-Member -NotePropertyName caChemin -NotePropertyValue $caG -Force }
-        }
-        # L'inventaire des postes lu dans GLPI (Glpi.ps1), toutes les trois heures :
-        # mémoire, processeur, disques, BitLocker. Les tickets (glpi.actif) n'y sont pour rien.
-        $glpiInventaire = [bool]($sGlpi -and ($sGlpi.PSObject.Properties.Name -contains 'inventaire') -and $sGlpi.inventaire -and $sGlpi.url -and $sGlpi.appToken -and $sGlpi.userToken -and -not $Demo)
+        # (lot 172 : l'autorité de GLPI et $glpiInventaire sont posés par $appliquerGlpi, plus haut)
         $glpiInvEnVol = $null
         $glpiInvProchain = (Get-Date).AddMinutes(2)
         $glpiFiches = @{}   # id -> @{ sig; fiche }
         $etatGlpi = [ordered]@{ actif = $glpiInventaire; url = $(if ($sGlpi) { [string]$sGlpi.url } else { '' }); ok = $false; erreur = $null; lu = $null; ordinateurs = 0; rapproches = 0; chiffres = 0; nonChiffres = 0; partiels = 0; absents = $null }
         $dernierDoublons = [datetime]::MinValue   # postes vus à plusieurs adresses (Merge-DoublonsPostes)
-        # les logiciels que visent les règles de sécurité (Securite.ps1) : l'ouvrier
-        # GLPI en lit les versions et les postes
-        if ($sGlpi) { $sGlpi | Add-Member -NotePropertyName reglesLogiciels -NotePropertyValue @($script:REGLES_LOGICIELS | ForEach-Object { @{ motif = $_.motif } }) -Force }
 
         # --- sécurité (03/11) : logiciels à risque, veille du CERT-FR, versions de
         # l'infrastructure, SMBv1 — onglet « Sécurité » ---
@@ -2746,6 +2759,12 @@ if ($muettes.Count) {
                 $commandesDebut = $nbCommandes
                 # (lot 149) le canal changé depuis la page : pris en compte dès ce tour
                 if ([string]$Partage.Canal -ne [string]$canalTexte) { $canalTexte = [string]$Partage.Canal; . $appliquerCanal }
+                # (lot 172) les réglages de GLPI changés depuis la page : appliqués dès ce tour, et l'inventaire relu bientôt
+                if ([string]$Partage.Glpi -ne [string]$glpiTexte) {
+                    $glpiTexte = [string]$Partage.Glpi; . $appliquerGlpi
+                    $etatGlpi.actif = $glpiInventaire; $etatGlpi.url = $(if ($sGlpi) { [string]$sGlpi.url } else { '' })
+                    if ($glpiInventaire) { $glpiInvProchain = (Get-Date).AddSeconds(20); $glpiFiches = @{} }
+                }
                 if ([string]$Partage.Acces -ne [string]$accesTexte) { $accesTexte = [string]$Partage.Acces; . $appliquerAcces }   # (lot 155)
                 # (lot 151) la conservation changée depuis la page : un journal raccourci est élagué tout de suite
                 if ([string]$Partage.Conservation -and [string]$Partage.Conservation -ne [string]$conservationTexte) {
@@ -6449,6 +6468,60 @@ try {
                         vues = @(@($Partage.TeleVue.Keys) | ForEach-Object { [ordered]@{ ip = [string]$_; le = ([datetime]$Partage.TeleVue[$_]).ToString('o') } }) }
                 }
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repT | ConvertTo-Json -Depth 4 -Compress))) -Type $typesMime['.json'] -Code $codeT
+            }
+            elseif ($chemin -like '/api/glpi*') {
+                # (lot 172) Réglages › GLPI : l'API (adresse, jetons), la lecture des postes, les tickets des alertes. Les jetons
+                # ne sont jamais renvoyés, sauf à l'œil (connecté, noté au journal) ; un jeton laissé vide garde l'ancien.
+                $codeG = 200; $repG = $null
+                $cheminGlpi = Join-Path (Join-Path $Racine 'donnees') 'glpi.json'
+                if ($authActive -and -not $session) { $codeG = 401; $repG = [ordered]@{ ok = $false; erreur = 'connexion requise' } }
+                else {
+                    $parG = if ($session) { [string]$session.nom } else { "la page ($ipReq)" }
+                    $courG = Read-ReglagesGlpi -Chemin $cheminGlpi -Config $Config
+                    $lireG = { $lG = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8); try { $tG = $lG.ReadToEnd(); if ($tG) { $tG | ConvertFrom-Json } else { $null } } catch { $null } finally { $lG.Close() } }
+                    $publicG = { param($g) [ordered]@{ ok = $true; actif = [bool]$g.actif; inventaire = [bool]$g.inventaire; url = [string]$g.url; entite = [int]$g.entite; categorie = [int]$g.categorie
+                            appTokenDefini = [bool]$g.appToken; userTokenDefini = [bool]$g.userToken; ca = [string]$g.ca; source = [string]$g.source; modifie = $g.modifie } }
+                    if ($chemin -eq '/api/glpi' -and $ctx.Request.HttpMethod -eq 'GET') { $repG = & $publicG $courG }
+                    elseif ($ctx.Request.HttpMethod -ne 'POST') { $codeG = 405; $repG = [ordered]@{ ok = $false; erreur = 'méthode refusée' } }
+                    elseif ($chemin -eq '/api/glpi') {
+                        $qG = & $lireG
+                        $urlG = ([string](Get-ValeurConfig $qG 'url' '')).Trim()
+                        if ($urlG -and $urlG -notmatch '^https?://[^\s/]+') { $codeG = 400; $repG = [ordered]@{ ok = $false; erreur = "Adresse de GLPI illisible : attendu https://glpi.exemple.local" } }
+                        else {
+                            $entG = 0; [void][int]::TryParse([string](Get-ValeurConfig $qG 'entite' '0'), [ref]$entG)
+                            $catG = 0; [void][int]::TryParse([string](Get-ValeurConfig $qG 'categorie' '0'), [ref]$catG)
+                            $appG = [string](Get-ValeurConfig $qG 'appToken' ''); $usrG = [string](Get-ValeurConfig $qG 'userToken' '')
+                            $nouvG = [ordered]@{ actif = [bool](Get-ValeurConfig $qG 'actif' $false); inventaire = [bool](Get-ValeurConfig $qG 'inventaire' $false); url = $urlG
+                                appToken = $(if ($appG.Trim()) { $appG.Trim() } else { [string]$courG.appToken }); userToken = $(if ($usrG.Trim()) { $usrG.Trim() } else { [string]$courG.userToken })
+                                entite = $entG; categorie = $catG; modifie = [ordered]@{ par = $parG; le = (Get-Date).ToString('o') } }
+                            if (Save-Acces -Acces $nouvG -Chemin $cheminGlpi) {
+                                $courG = Read-ReglagesGlpi -Chemin $cheminGlpi -Config $Config
+                                $Partage.Glpi = $courG | ConvertTo-Json -Depth 5 -Compress
+                                Add-JournalHttp "Réglages de GLPI enregistrés par $parG : inventaire $(if ($nouvG.inventaire) { 'lu' } else { 'non lu' }), tickets $(if ($nouvG.actif) { 'ouverts' } else { 'non' })$(if ($appG.Trim() -or $usrG.Trim()) { ', jeton(s) changé(s)' })"
+                                $repG = & $publicG $courG
+                            } else { $codeG = 500; $repG = [ordered]@{ ok = $false; erreur = "Enregistrement impossible (donnees/glpi.json)" } }
+                        }
+                    }
+                    elseif ($chemin -eq '/api/glpi/voir') {
+                        $champG = [string](Get-ValeurConfig (& $lireG) 'champ' '')
+                        if ($champG -notin @('appToken', 'userToken')) { $codeG = 400; $repG = [ordered]@{ ok = $false; erreur = 'champ inconnu' } }
+                        else {
+                            Add-JournalHttp "$parG a affiché le jeton $(if ($champG -eq 'appToken') { "d'application" } else { "de l'utilisateur" }) de GLPI"
+                            $repG = [ordered]@{ ok = $true; valeur = [string]$courG[$champG] }
+                        }
+                    }
+                    elseif ($chemin -eq '/api/glpi/essai') {
+                        # l'essai avec ce qui est saisi (un jeton vide : celui qui est enregistré) ; rien n'est modifié dans GLPI
+                        $qG = & $lireG
+                        $pG = [pscustomobject]@{ url = $(if ([string](Get-ValeurConfig $qG 'url' '')) { [string]$qG.url } else { [string]$courG.url })
+                            appToken = $(if ([string](Get-ValeurConfig $qG 'appToken' '')) { [string]$qG.appToken } else { [string]$courG.appToken })
+                            userToken = $(if ([string](Get-ValeurConfig $qG 'userToken' '')) { [string]$qG.userToken } else { [string]$courG.userToken }); caChemin = '' }
+                        if ($courG.ca) { $caE = [string]$courG.ca; if (-not [IO.Path]::IsPathRooted($caE)) { $caE = Join-Path $Racine $caE }; if ([IO.File]::Exists($caE)) { $pG.caChemin = $caE } }
+                        $repG = Test-ConnexionGlpi -P $pG
+                    }
+                    else { $codeG = 404; $repG = [ordered]@{ ok = $false; erreur = 'inconnu' } }
+                }
+                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repG | ConvertTo-Json -Depth 4 -Compress))) -Type $typesMime['.json'] -Code $codeG
             }
             elseif ($authActive -and -not $session -and ($chemin -eq '/api/commande' -or ($lectureProtegee -and -not ($libreIci -and $pourTele) -and $chemin -like '/api/*' -and $chemin -ne '/api/sante'))) {
                 # sans session : les actions sont refusées, et la lecture aussi si

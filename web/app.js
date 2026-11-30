@@ -2736,7 +2736,7 @@ function exporterMachinesCsv(liste) {
     ['État', m => m.etat === 'ok' ? 'en ligne' : (m.etat || '')], ['Dernière réponse', m => m.dernierVu ? new Date(m.dernierVu).toLocaleString('fr-FR') : ''],
     ['Système', m => m.systeme || m.systemeSmb || ''], ['Fin des correctifs', m => m.finSupport ? dateFr(m.finSupport) : ''],
     ['BitLocker', m => (m.glpi && BL[m.glpi.bitlocker]) || ''], ['Modèle', m => m.glpi ? [m.glpi.fabricant, m.glpi.modele].filter(Boolean).join(' ') : ''],
-    ['N° de série', m => (m.glpi && m.glpi.serie) || ''], ['Inventaire GLPI', m => (m.glpi && m.glpi.inventaire) || ''],
+    ['N° de série', m => (m.glpi && m.glpi.serie) || ''], ['Inventaire GLPI', m => (m.glpi && m.glpi.inventaire) || ''], ['Utilisateur (inventaire GLPI)', m => (m.glpi && m.glpi.utilisateur) || ''],
     ['Fabricant de la carte', m => m.fabricant || ''], ['Équipement précis', m => (m.identite && m.identite.produit) || ''], ['Services', m => (m.services || []).map(s => s.nom || s.port).join(', ')]];
   const esc = (v) => { const s = String(v == null ? '' : v); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const texte = [col.map(c => c[0]).join(';')].concat(liste.map(m => col.map(c => esc(c[1](m))).join(';'))).join('\r\n');
@@ -8117,6 +8117,13 @@ function cartePoste(m, corps) {
   const bl = BITLOCKER[g.bitlocker];
   tuile('BitLocker', bl ? bl.t : '—', bl ? 'disque système ' + (sys ? sys.lecteur : '') : 'pas d’information', bl ? bl.n : null,
     g.bitlocker === 'non' && sys && sys.outil ? sys.outil + ' présent sur le poste, pas activé' : '');
+  // (lot 173, « les sessions Windows connectées sur les PC » → d'abord par GLPI) la personne connectée quand l'agent GLPI
+  // a fait son inventaire (champ « contact ») : pas du direct — l'heure de l'inventaire est dite dessous
+  if (g.utilisateur) {
+    const di = g.inventaire ? new Date(String(g.inventaire).replace(' ', 'T')) : null;
+    tuile('Utilisateur', g.utilisateur, di && !isNaN(di) ? 'connecté à l’inventaire du ' + di.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'au dernier inventaire',
+      null, 'La session ouverte quand l’agent GLPI a fait son inventaire — ce n’est pas une mesure en direct');
+  }
   s.append(tuiles);
   // les logiciels à risque du poste (onglet Sécurité, 03/11)
   if ((g.logiciels || []).length) {

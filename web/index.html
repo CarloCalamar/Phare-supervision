@@ -764,6 +764,7 @@
         <button type="button" class="rg-item" data-rg="acces" aria-controls="rgPage-acces"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M18 5l2 2"/></svg><b>Accès aux équipements</b><small class="rg-etat"></small></button>
         <button type="button" class="rg-item" data-rg="cons" aria-controls="rgPage-cons"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg><b>Conservation des données</b><small class="rg-etat"></small></button>
         <button type="button" class="rg-item" data-rg="tele" aria-controls="rgPage-tele"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><b>Télé</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="glpi" aria-controls="rgPage-glpi"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20M7 8h6M7 12h10"/></svg><b>GLPI</b><small class="rg-etat"></small></button>
       </nav>
       <div class="rg-pages">
       <div class="rg-page" id="rgPage-notif" data-rg="notif">
@@ -854,6 +855,16 @@
       <h3 id="teleAccesTitre">Télé</h3>
       <p class="maint-aide">Les télés voient Phare sans se connecter, en lecture seule, depuis leur adresse. Si une télé change d’adresse, autorisez la nouvelle ici : c’est pris en compte tout de suite. Une télé en mode télé qui tombe sur l’écran de connexion est proposée ci-dessous. Une réservation DHCP évite qu’elle change d’adresse.</p>
       <div id="teleAcces"></div>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-glpi" data-rg="glpi" hidden>
+    <!-- (lot 172, « GLPI avec l'API, et l'option de réglage dans l'interface web ») l'API REST de GLPI : adresse, jetons,
+         lecture des postes, tickets des alertes ; essai de connexion (reglages-glpi.js ; /api/glpi ; donnees/glpi.json) -->
+    <section class="maint" id="glpiBloc" aria-labelledby="glpiTitre">
+      <h3 id="glpiTitre">GLPI</h3>
+      <p class="maint-aide">Phare lit GLPI par son API REST : les postes, leurs logiciels et leur chiffrement, et peut y ouvrir un ticket pour chaque alerte. Appliqué tout de suite, sans redémarrer. Les jetons ne quittent le serveur qu’à l’œil, et chaque affichage est noté au journal.</p>
+      <div id="glpiReglages"></div>
     </section>
       </div>
 
@@ -1106,6 +1117,7 @@ window.addEventListener('error', function (ev) {
 <script src="tele.js"></script>
 <script src="securite.js"></script>
 <script src="assistant.js"></script>
+<script src="reglages-glpi.js"></script>
 <script src="services.js"></script>
 </body>
 </html>
