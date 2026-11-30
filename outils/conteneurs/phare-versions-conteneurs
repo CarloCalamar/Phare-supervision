@@ -23,13 +23,21 @@ Un verrou empêche deux passages en même temps.
     hors développement), les noms et versions écrits dans les bandeaux de licence des fichiers JavaScript (« /*! jQuery
     v3.7.1 »), et l'EMPREINTE (SHA-256) des fichiers JavaScript sans bandeau — que Phare fait reconnaître ensuite. Rien
     d'autre : ni contenu de fichier, ni donnée. Les dossiers de données (bases, données Nextcloud…) ne sont pas parcourus.
+
+(lot 178, 30/11) « Dans les réglages, voir les scripts et la crontab, avec la dernière fois exécutée. » À chaque passage,
+    son compte rendu (donnees/tache-phare-versions-conteneurs.json : début, fin, durée, code, message, pour le passage
+    complet et pour le « si-change ») et l'inventaire de ce qui concerne Phare sur l'hôte (donnees/taches-hote.json : les
+    lignes de crontab /etc/cron.d/phare-* et celles qui citent « phare » dans les crontabs d'utilisateur, les services
+    phare-*.service, les scripts lancés). Rien d'autre de l'hôte n'est lu.
 """
 import fcntl
+import glob
 import hashlib
 import io
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import stat
@@ -492,15 +500,123 @@ def passe_bibliotheques(lignes, si_change, maintenant):
         r.update(nom=nom, id=identifiant, lu=maintenant)
         conteneurs.append(r)
     if si_change and not relus and not (set(avant) - {c['id'] for c in conteneurs}):
-        return
+        return 0
     if not os.path.isdir(os.path.dirname(SORTIE_BIB)):
-        return
+        return 0
     ecrire(SORTIE_BIB, {'lu': maintenant, 'hote': socket.gethostname(), 'version': 1, 'conteneurs': conteneurs})
     print('bibliothèques : %d conteneurs, écrit dans %s' % (len(conteneurs), SORTIE_BIB))
     for c in conteneurs:
         print('  %-28s %5d paquets, %4d bandeaux, %5d empreintes, %7d entrées, %5.1f s%s%s' % (
             c['nom'], len(c['paquets']), len(c['bandeaux']), len(c['empreintes']), c['fichiers'], c['duree'],
             ' PARTIEL' if c['partiel'] else '', ' — ' + c['erreur'] if c['erreur'] else ''))
+    return relus
+
+
+# ------------------------------------------------------- (lot 178) compte rendu et inventaire des tâches de l'hôte ---
+# Réglages › Tâches planifiées de Phare : Phare, dans son conteneur, ne voit ni la crontab ni systemd. Ce lecteur, root et
+# lancé toutes les deux minutes, les lui décrit — SEULEMENT ce qui concerne Phare : les fichiers /etc/cron.d/phare-*, les
+# lignes qui citent « phare » dans les crontabs d'utilisateur, les services /etc/systemd/system/phare-*.service, et les
+# scripts que ces lignes lancent (taille, date). Et il écrit son propre compte rendu à chaque passage.
+CRON_D = '/etc/cron.d'
+CRONTABS = ('/var/spool/cron/crontabs', '/var/spool/cron')
+SYSTEMD = '/etc/systemd/system'
+RE_CRON_SYS = re.compile(r'^(@\w+|\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(\S+)\s+(.+)$')     # avec l'utilisateur (cron.d)
+RE_CRON_UTIL = re.compile(r'^(@\w+|\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(.+)$')            # crontab d'un utilisateur
+
+
+def maintenant_iso():
+    return datetime.datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def _lignes(chemin):
+    try:
+        if os.path.islink(chemin) or not os.path.isfile(chemin) or os.path.getsize(chemin) > 262144:
+            return []
+        with open(chemin, encoding='utf-8', errors='replace') as f:
+            return [x.strip() for x in f.read().splitlines()]
+    except OSError:
+        return []
+
+
+def _systemctl(*arguments):
+    outil = shutil.which('systemctl') or '/bin/systemctl'
+    try:
+        r = subprocess.run([outil] + list(arguments), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
+        return r.stdout.decode('utf-8', 'replace').strip()
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def _depuis_systemd(nom):
+    """L'heure où le service est devenu actif, en ISO (systemd récent : « @1764496761 » ; sinon le texte, sans fuseau)."""
+    t = _systemctl('show', '-p', 'ActiveEnterTimestamp', '--value', '--timestamp=unix', nom)
+    if t.startswith('@') and t[1:].isdigit():
+        return datetime.datetime.fromtimestamp(int(t[1:])).astimezone().isoformat(timespec='seconds')
+    t = _systemctl('show', '-p', 'ActiveEnterTimestamp', '--value', nom)
+    m = re.match(r'^\w{3} (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)', t)
+    if m:
+        return datetime.datetime.strptime(m.group(1), '%Y-%m-%d %H:%M:%S').astimezone().isoformat(timespec='seconds')
+    return ''
+
+
+def inventaire_hote():
+    taches = []
+    for f in sorted(glob.glob(os.path.join(CRON_D, 'phare-*'))):
+        for l in _lignes(f):
+            if not l or l.startswith('#') or re.match(r'^[A-Za-z_][A-Za-z0-9_]*=', l):
+                continue
+            m = RE_CRON_SYS.match(l)
+            if m:
+                taches.append({'source': f, 'utilisateur': m.group(2)[:40], 'planif': m.group(1)[:60], 'commande': m.group(3)[:300]})
+    for d in CRONTABS:
+        if not os.path.isdir(d):
+            continue
+        for u in sorted(os.listdir(d)):
+            if not re.match(r'^[A-Za-z0-9_.-]{1,40}$', u):
+                continue
+            for l in _lignes(os.path.join(d, u)):
+                if not l or l.startswith('#') or 'phare' not in l.lower():
+                    continue
+                m = RE_CRON_UTIL.match(l)
+                if m:
+                    taches.append({'source': 'crontab de ' + u, 'utilisateur': u, 'planif': m.group(1)[:60], 'commande': m.group(2)[:300]})
+    services = []
+    for f in sorted(glob.glob(os.path.join(SYSTEMD, 'phare-*.service'))):
+        nom = os.path.basename(f)
+        desc = next((l.split('=', 1)[1].strip() for l in _lignes(f) if l.startswith('Description=')), '')
+        services.append({'nom': nom, 'description': desc[:160], 'actif': _systemctl('is-active', nom)[:20],
+                         'demarrage': _systemctl('is-enabled', nom)[:20], 'depuis': _depuis_systemd(nom)})
+    scripts, vus = [], set()
+    for t in taches:
+        for p in re.findall(r'(/[\w./-]+)', t['commande']):
+            if p in vus or len(scripts) >= 20:
+                continue
+            vus.add(p)
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                scripts.append({'chemin': p, 'taille': st.st_size,
+                                'modifie': datetime.datetime.fromtimestamp(st.st_mtime).astimezone().isoformat(timespec='seconds')})
+    return {'lu': maintenant_iso(), 'hote': socket.gethostname(), 'taches': taches, 'services': services, 'scripts': scripts}
+
+
+def ecrire_compte_rendu(mode, debut, debut_iso, code, message):
+    """Le compte rendu de CE passage, à côté de celui de l'autre mode (complet / si-change)."""
+    chemin = os.path.join(os.path.dirname(SORTIE), 'tache-phare-versions-conteneurs.json')
+    try:
+        with open(chemin, encoding='utf-8') as f:
+            doc = json.load(f)
+        if not isinstance(doc, dict):
+            doc = {}
+    except (OSError, ValueError):
+        doc = {}
+    doc['id'] = 'phare-versions-conteneurs'
+    doc['hote'] = socket.gethostname()
+    doc['complet' if mode == 'complet' else 'siChange'] = {'debut': debut_iso, 'fin': maintenant_iso(), 'dureeMs': int((time.time() - debut) * 1000),
+                                                            'code': int(code), 'message': str(message)[:300]}
+    ecrire(chemin, doc)
 
 
 RE_DEMARRE = re.compile(r'^Up (\d+) seconds?\b')
@@ -525,18 +641,41 @@ def main():
     if os.geteuid() != 0:
         print('à lancer en root (sudo)', file=sys.stderr)
         return 1
-    si_change = '--si-change' in sys.argv[1:]
     # (lot 150) un seul passage à la fois (le passage complet des six heures et ceux des deux minutes peuvent se croiser)
     verrou = open(VERROU, 'w')
     try:
         fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return 0
+    # (lot 178) chaque passage laisse son compte rendu et l'inventaire des tâches de l'hôte, même en échec
+    mode = 'si-change' if '--si-change' in sys.argv[1:] else 'complet'
+    debut, debut_iso, compte, code = time.time(), maintenant_iso(), {'message': ''}, 1
+    try:
+        code = passage(compte)
+    except Exception as e:                       # l'imprévu : dit dans le compte rendu, puis relevé tel quel
+        compte['message'] = 'erreur imprévue : ' + e.__class__.__name__
+        raise
+    finally:
+        if os.path.isdir(os.path.dirname(SORTIE)):
+            try:
+                ecrire_compte_rendu(mode, debut, debut_iso, code, compte['message'])
+            except OSError:
+                pass
+            try:
+                ecrire(os.path.join(os.path.dirname(SORTIE), 'taches-hote.json'), inventaire_hote())
+            except OSError:
+                pass
+    return code
+
+
+def passage(compte):
+    si_change = '--si-change' in sys.argv[1:]
     code, brut = lancer(['ps', '--format', '{{.ID}}\t{{.Names}}\t{{.Status}}'], delai=20, maxi=65536)
     lignes = [x.split('\t') for x in brut.decode('utf-8', 'replace').splitlines() if x.count('\t') >= 2]
     if code != 0 or not lignes:
         # Docker ne répond pas : on n'écrit rien, l'ancien fichier vieillit et Phare le dit
         print('docker ps ne répond pas : rien écrit', file=sys.stderr)
+        compte['message'] = 'docker ps ne répond pas : rien lu'
         return 1
     avant = ancienne_lecture() if si_change else None
     if si_change and avant is None:
@@ -569,6 +708,7 @@ def main():
         dossier = os.path.dirname(SORTIE)
         if not os.path.isdir(dossier):
             print('dossier absent : ' + dossier, file=sys.stderr)
+            compte['message'] = 'dossier de données de Phare absent'
             return 1
         ecrire(SORTIE, doc)
         avec = sum(1 for c in conteneurs if c['logiciels'] or c['os'])
@@ -576,8 +716,14 @@ def main():
         for c in conteneurs:
             print('  %-28s %s %s  %s' % (c['nom'], c['os'] or '-', c['osv'], ', '.join(k + ' ' + x + (' [' + c['distro'][k] + ']' if k in c['distro'] else '') for k, x in c['logiciels'].items()) or c['erreur'] or 'rien de connu'))
     # (lot 175) puis les bibliothèques (leur propre fichier, leur propre « si-change »)
+    relus_bib = 0
     if '--sans-bibliotheques' not in sys.argv[1:]:
-        passe_bibliotheques(lignes, '--si-change' in sys.argv[1:], maintenant)
+        relus_bib = passe_bibliotheques(lignes, '--si-change' in sys.argv[1:], maintenant) or 0
+    if rien_de_neuf and not relus_bib:
+        compte['message'] = 'rien de neuf (%d conteneurs en marche)' % len(lignes)
+    else:
+        compte['message'] = '%d conteneur%s relu%s sur %d%s' % (relus, 's' if relus > 1 else '', 's' if relus > 1 else '', len(lignes),
+                                                              (', bibliothèques de %d' % relus_bib) if relus_bib else '')
     return 0
 
 

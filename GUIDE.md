@@ -189,6 +189,7 @@ Réservés aux comptes connectés. Ils s'appliquent tout de suite, sans redémar
 | **Conservation des données** | Combien de temps Phare garde son journal et ses courbes ; la place qu'il occupe sur son disque. |
 | **Télé** | Adresses des télés, qui voient Phare sans se connecter, en lecture seule. Si une télé change d'adresse, on autorise la nouvelle ici. Une télé tombée sur l'écran de connexion y est proposée : bouton « Autoriser ». |
 | **GLPI** | Adresse de l'API et jetons. Phare y lit les postes et peut ouvrir un ticket pour chaque alerte. Bouton d'essai de connexion. |
+| **Tâches planifiées** | Tout ce qui tourne pour Phare : la crontab et les services du serveur Docker, l'envoi des baux DHCP, les travaux de Phare (relevé, surveillance, GLPI, CERT-FR…). Pour chacun : quand il passe, la dernière fois, sa durée, son résultat, la prochaine. Deux présentations, « Par machine » ou « Tableau », gardées pour votre compte. L'entrée du menu dit d'un coup d'œil s'il y a une tâche en erreur ou en retard. |
 
 ### Sur le serveur (administrateur)
 

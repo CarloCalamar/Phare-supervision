@@ -226,8 +226,12 @@ facultatif : chaque élément ajoute une source d'information. Tout est dans le 
 | Serveur DHCP Windows | **Baux DHCP** poussés vers Phare — tâche planifiée | toutes les 15 min | noms des appareils sans DNS moins bien reconnus | § 11, `outils/dhcp/Installer-Phare-Baux-DHCP.ps1` |
 | Serveurs Windows (GPO) | **Agent NSClient++** | au démarrage (installation, mise à jour) | pas de mémoire, disques, services des serveurs | § 7, `outils/nsclient/Installer-NSClient.ps1` |
 
-Pour voir ce qui est en place sur l'hôte Docker : `ls /etc/cron.d/phare-* /usr/local/sbin/phare-*` et
-`systemctl status phare-port-8777`. Les tâches lisent Docker sans rien y changer (`docker ps`, et `docker exec` de
+Tout cela se voit dans la page : **Réglages › Tâches planifiées** — la crontab et les services de l'hôte (relus toutes
+les deux minutes par le lecteur du serveur), l'envoi des baux DHCP, les travaux de Phare, avec la dernière exécution, sa
+durée, son résultat et la prochaine. Chaque tâche de l'hôte y dépose son compte rendu (`donnees/tache-*.json`), et le
+lecteur l'inventaire de ce qui concerne Phare (`donnees/taches-hote.json` : les seuls `/etc/cron.d/phare-*`, les lignes
+« phare » des crontabs, les services `phare-*`). En ligne de commande : `ls /etc/cron.d/phare-* /usr/local/sbin/phare-*`
+et `systemctl status phare-port-8777`. Les tâches lisent Docker sans rien y changer (`docker ps`, et `docker exec` de
 commandes de version seulement) et n'écrivent que dans `donnees/` de Phare.
 
 ## 13. Sauvegarder, mettre à jour

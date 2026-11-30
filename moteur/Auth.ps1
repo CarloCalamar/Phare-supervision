@@ -214,12 +214,45 @@ function Get-RondsPropres {
     return , [string[]]$l.ToArray()
 }
 
+# (lot 178) la PRÉSENTATION choisie pour une page (« taches » : « machine » groupée par machine, ou « tableau ») —
+# les clés et valeurs permises seulement
+$script:PREF_VUES = @{ taches = @('machine', 'tableau') }
+function Get-VuesPropres {
+    param($Vues)
+    Set-StrictMode -Off
+    $propre = [ordered]@{}
+    foreach ($p in (Get-PairesObjet $Vues)) {
+        if ($script:PREF_VUES.ContainsKey($p[0]) -and $p[1] -is [string] -and $script:PREF_VUES[$p[0]] -ccontains $p[1]) { $propre[$p[0]] = $p[1] }
+    }
+    return $propre
+}
+
 # un compte qui n'a plus rien de choisi est oublié
 function Remove-CompteSansPreferences {
     param([hashtable]$Comptes, [string]$Cle)
     if (-not $Comptes.ContainsKey($Cle)) { return }
     $p = $Comptes[$Cle]
-    if (-not $p['graphes'].Count -and -not @($p['ronds'] | Where-Object { $_ }).Count) { $Comptes.Remove($Cle) }
+    if (-not $p['graphes'].Count -and -not @($p['ronds'] | Where-Object { $_ }).Count -and -not ($p.Contains('vues') -and $p['vues'].Count)) { $Comptes.Remove($Cle) }
+}
+
+function Get-PreferencesVues {
+    param([hashtable]$Comptes, [string]$Identifiant)
+    $c = Get-ClePreferences $Identifiant
+    if ($c -and $Comptes.ContainsKey($c) -and $Comptes[$c].Contains('vues')) { return $Comptes[$c]['vues'] }
+    return [ordered]@{}
+}
+
+# fusion : chaque page envoyée prend sa nouvelle présentation, les autres ne bougent pas
+function Set-PreferencesVues {
+    param([hashtable]$Comptes, [string]$Identifiant, $Vues)
+    $c = Get-ClePreferences $Identifiant
+    if (-not $c) { return $false }
+    if (-not $Comptes.ContainsKey($c)) { $Comptes[$c] = [ordered]@{ graphes = [ordered]@{}; ronds = [string[]]@(); vues = [ordered]@{} } }
+    if (-not $Comptes[$c].Contains('vues')) { $Comptes[$c]['vues'] = [ordered]@{} }
+    $nv = Get-VuesPropres $Vues
+    foreach ($k in @($nv.Keys)) { $Comptes[$c]['vues'][$k] = $nv[$k] }
+    Remove-CompteSansPreferences -Comptes $Comptes -Cle $c
+    return $true
 }
 
 function Get-PreferencesRonds {
@@ -248,7 +281,7 @@ function Read-PreferencesComptes {
         $lu = [IO.File]::ReadAllText($Chemin) | ConvertFrom-Json
         foreach ($p in (Get-PairesObjet $lu)) {
             $c = Get-ClePreferences $p[0]; if (-not $c) { continue }
-            $t[$c] = [ordered]@{ graphes = (Get-GraphesPropres (Get-ValeurConfig $p[1] 'graphes' $null)); ronds = (Get-RondsPropres (Get-ValeurConfig $p[1] 'ronds' $null)) }
+            $t[$c] = [ordered]@{ graphes = (Get-GraphesPropres (Get-ValeurConfig $p[1] 'graphes' $null)); ronds = (Get-RondsPropres (Get-ValeurConfig $p[1] 'ronds' $null)); vues = (Get-VuesPropres (Get-ValeurConfig $p[1] 'vues' $null)) }
         }
     } catch {}
     return $t

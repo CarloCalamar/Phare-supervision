@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.27'
+$script:VERSION_PHARE = '2.28'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -117,6 +117,9 @@ $Partage.VersionsConteneurs = $null
 # (lot 175) les bibliothèques des conteneurs : le détail (servi par /api/bibliotheques) et son résumé (/api/sante)
 $Partage.Bibliotheques = '{"conteneurs":[]}'
 $Partage.BibliothequesResume = $null
+# (lot 178) les tâches planifiées (hôte Docker, serveurs DHCP, travaux de Phare), servies par /api/taches
+$Partage.Taches = '{"groupes":[]}'
+$Partage.TachesCompte = $null
 $Partage.VersionPhare = [ordered]@{ numero = $script:VERSION_PHARE; date = $script:DATE_VERSION }
 $Partage.Reseaux    = [hashtable]::Synchronized(@{})
 $Partage.Machines   = '[]'
@@ -186,6 +189,7 @@ $collecte = {
         . (Join-Path $Racine 'moteur\Acces.ps1')      # (lot 155) communautés SNMP et mots de passe d'agent réglés dans la page
         . (Join-Path $Racine 'moteur\Profil.ps1')     # (lot 170) le profil réseau : les conventions d'adressage du parc
         . (Join-Path $Racine 'moteur\Bibliotheques.ps1')   # (lot 175) les bibliothèques des conteneurs (jsDelivr, OSV)
+        . (Join-Path $Racine 'moteur\Taches.ps1')          # (lot 178) Réglages › Tâches planifiées
         # les enregistrements sont des OrderedDictionary : sous StrictMode, lire une clé
         # absente par .cle lève une erreur. On coupe StrictMode dans la boucle (les
         # fonctions utilisent .Contains / Test-ChampDefini et restent sûres).
@@ -2228,6 +2232,89 @@ if ($muettes.Count) {
             if (-not $lente -or $msC -ge [int]$lente.ms -or ((Get-Date) - [datetime]$lente.le).TotalMinutes -ge 10) { $Partage.CommandeLente = $nC }
         }
 
+        # (lot 178, « dans les réglages, voir les scripts que tu fais tourner et la crontab, avec la dernière fois exécutée et
+        # tout ») LES TÂCHES PLANIFIÉES (Taches.ps1). Les travaux de fond de Phare sont suivis par un OBSERVATEUR en fin de tour
+        # ($suivreTaches) : quand la variable « …EnVol » d'un travail se remplit, il démarre ; quand elle se vide, il a fini
+        # (« Stopped » = arrêté au délai dépassé) ; son erreur se lit là où le travail la range. Les travaux faits dans le tour
+        # même (relevé, annuaire, UniFi, conservation) se marquent à la main ($tacheDebut / $tacheFin). Un registre gardé dans
+        # donnees/taches-phare.json : la dernière exécution survit à un redémarrage.
+        $cheminTachesPhare = Join-Path $dossierDonnees 'taches-phare.json'
+        $registreTaches = @{}; try { $registreTaches = Read-RegistreTaches -Chemin $cheminTachesPhare } catch {}
+        $etatTaches = @{ aSauver = $false; sauveA = [datetime]::MinValue; demarreLe = (Get-Date).ToString('o'); hote = $null; hoteLuA = [datetime]::MinValue; objets = @{} }
+        $defsTaches = @(
+            [ordered]@{ id = 'releve'; nom = 'Relevé réseau planifié'; quoi = 'Balaye les sous-réseaux des sites : qui répond, ports ouverts, noms, fabricants'; quand = $(if ([int]$planif.toutesLesMinutes % 60) { "toutes les $([int]$planif.toutesLesMinutes) min" } else { "toutes les $([int]$planif.toutesLesMinutes / 60) h" })
+                prochaine = 'prochainScanAuto'; actif = { [bool]$planif.actif -and -not $pauseDecouverte }; pourquoi = { if ($pauseDecouverte) { 'découverte en pause (bouton du menu)' } else { 'désactivé (decouverte.planification)' } } }
+            [ordered]@{ id = 'surveillance'; nom = 'Surveillance (ping)'; quoi = 'Les machines surveillées, double contrôle : l''alerte part si l''une ne répond plus'; quand = "toutes les $([int]$sSurv.cadenceSec) s"
+                prochaineCalc = { $dernierMonitor.AddSeconds([int]$sSurv.cadenceSec) }; actif = { $true } }   # (marqué à la main : il part après l'observateur, et revient avant lui)
+            [ordered]@{ id = 'metriques'; nom = 'Mesures des serveurs'; quoi = 'Processeur, mémoire, disques, services : agents NSClient++ et WMI'; quand = "chaque serveur toutes les $([math]::Round([int]$sMet.cadenceSec / 60)) min"
+                var = 'mesuresEnVol'; liste = $true; actif = { [bool]$sMet.actif }; pourquoi = { 'désactivé (metriques.actif)' } }
+            [ordered]@{ id = 'unifi'; nom = 'Contrôleur UniFi'; quoi = 'Switchs, bornes, clients Wi-Fi et branchements'; quand = $(if ($unifiCadence % 60) { "toutes les $unifiCadence s" } else { "toutes les $($unifiCadence / 60) min" })
+                prochaineCalc = { $derniereUnifi.AddSeconds([int]$unifiCadence) }; actif = { [bool]$unifiActif }; pourquoi = { 'non réglé (unifi dans config.json)' } }
+            [ordered]@{ id = 'annuaire'; nom = 'Annuaire (LDAPS)'; quoi = 'Sites, sous-réseaux et ordinateurs de l''annuaire'; quand = 'toutes les 30 min'
+                prochaineCalc = { $dernierInv.AddMinutes(30) }; actif = { $true } }
+            [ordered]@{ id = 'glpi'; nom = 'Inventaire GLPI'; quoi = 'Postes, logiciels, chiffrement, utilisateur'; quand = 'toutes les 3 h (30 min après une erreur)'
+                var = 'glpiInvEnVol'; prochaine = 'glpiInvProchain'; erreur = { $etatGlpi.erreur }; message = { "$([int]$etatGlpi.ordinateurs) ordinateurs, $([int]$etatGlpi.rapproches) rapprochés" }; actif = { [bool]$glpiInventaire }; pourquoi = { 'non réglé (Réglages › GLPI)' } }
+            [ordered]@{ id = 'topologie'; nom = 'Switchs (SNMP)'; quoi = 'Ports, voisins, VLAN et branchements de chaque switch'; quand = 'chaque switch toutes les 15 min'; var = 'topoEnVol'; liste = $true; actif = { $true } }
+            [ordered]@{ id = 'imprimantes'; nom = 'Imprimantes (consommables)'; quoi = 'Niveaux d''encre et de toner, compteurs'; quand = "chaque imprimante toutes les $imprCadenceMin min"; var = 'imprEnVol'; liste = $true; actif = { $true } }
+            [ordered]@{ id = 'certificats'; nom = 'Certificats'; quoi = 'Dates d''expiration des certificats des sites web suivis'; quand = 'toutes les 6 h'; var = 'certEnVol'; liste = $true
+                prochaineCalc = { $dernierCertifs.AddHours(6) }; actif = { -not $Demo } }
+            [ordered]@{ id = 'services'; nom = 'Services en ligne'; quoi = 'Pages de statut de Microsoft 365 et des autres services suivis'; quand = 'toutes les 5 min'; var = 'servicesEnVol'; prochaine = 'prochainServices'; actif = { -not $Demo } }
+            [ordered]@{ id = 'veille'; nom = 'Veille CERT-FR'; quoi = 'Avis et alertes du CERT-FR, failles exploitées (CISA), rapprochés du parc'; quand = 'toutes les heures'; var = 'veilleEnVol'; prochaine = 'veilleProchain'
+                erreur = { $etatSecurite.veille.erreur }; actif = { [bool]$veilleActive } }
+            [ordered]@{ id = 'fins'; nom = 'Fins de support (endoflife.date)'; quoi = 'Dates de fin de support des logiciels des conteneurs'; quand = 'chaque jour'; var = 'finsEnVol'; prochaine = 'finsProchain'; actif = { [bool]$veilleActive } }
+            [ordered]@{ id = 'infra'; nom = 'Versions de l''infrastructure'; quoi = 'iLO, ESXi, vCenter, FortiGate : versions et failles'; quand = 'chaque jour'; var = 'infraEnVol'; prochaine = 'infraProchain'; actif = { [bool]$veilleActive } }
+            [ordered]@{ id = 'smb1'; nom = 'Test SMBv1'; quoi = 'Machines qui acceptent encore SMBv1'; quand = 'chaque jour'; var = 'smb1EnVol'; prochaine = 'smb1Prochain'; actif = { [bool]$veilleActive } }
+            [ordered]@{ id = 'snmpdef'; nom = 'Communautés SNMP par défaut'; quoi = '« public » et « private » encore acceptées (lecture seule, sans les onduleurs)'; quand = 'chaque semaine'; var = 'snmpDefEnVol'; prochaine = 'snmpDefProchain'
+                debutMsg = { param($c) "$([int]$c.n) équipements testés" }; actif = { [bool]$veilleActive } }
+            [ordered]@{ id = 'nscp'; nom = 'Versions de NSClient++ (GitHub)'; quoi = 'Dernière version publiée de l''agent, et versions de sécurité'; quand = 'chaque jour'; var = 'nscpEnVol'; prochaine = 'nscpProchain'; actif = { [bool]$veilleActive } }
+            [ordered]@{ id = 'empjs'; nom = 'Fichiers JavaScript (jsDelivr)'; quoi = 'Reconnaît les bibliothèques des conteneurs d''après l''empreinte de leurs fichiers'; quand = 'toutes les 10 min tant qu''il en reste'; var = 'empJsEnVol'; prochaine = 'empJsProchain'
+                erreur = { $empJsErreur }; actif = { [bool]$bibActive -and [bool]$bibLues }; pourquoi = { 'en attente du lecteur du serveur' } }
+            [ordered]@{ id = 'osv'; nom = 'Failles des bibliothèques (OSV.dev)'; quoi = 'Failles connues des bibliothèques des conteneurs'; quand = 'chaque jour, et pour tout paquet nouveau'; var = 'osvEnVol'; prochaine = 'osvProchain'
+                erreur = { $osvErreur }; message = { if ($bibResume) { "$([int]$bibResume.nf) bibliothèques avec faille sur $([int]$bibResume.n)" } else { '' } }; actif = { [bool]$bibActive -and [bool]$bibLues }; pourquoi = { 'en attente du lecteur du serveur' } }
+            [ordered]@{ id = 'stockage'; nom = 'Conservation des données'; quoi = 'Place occupée par Phare et par son disque ; cache de la carte sous son plafond'; quand = 'toutes les 10 min'; prochaine = 'stockageProchain'; actif = { $true } }
+        )
+        $tacheDebut = { param($id) $e = $registreTaches[$id]; if (-not $e) { $e = New-EtatTache; $registreTaches[$id] = $e }; $e.enCours = $true; $e.debut = (Get-Date).ToString('o'); $e.echeance = '' }
+        $tacheFin = {
+            param($id, $erreur = '', $message = '')
+            $e = $registreTaches[$id]
+            if ($e -and $e.enCours) { Complete-EtatTache -Etat $e -Erreur ([string]$erreur) -Message ([string]$message); $etatTaches.aSauver = $true }
+        }
+        $suivreTaches = {
+            $mT = Get-Date
+            foreach ($d in $defsTaches) {
+                $e = $registreTaches[$d.id]; if (-not $e) { $e = New-EtatTache; $registreTaches[$d.id] = $e }
+                if ($d.Contains('var')) {
+                    $cur = Get-Variable -Name $d.var -ValueOnly -ErrorAction SilentlyContinue
+                    $enVol = if ($d.Contains('liste')) { [bool]($null -ne $cur -and $cur.Count -gt 0) } else { $null -ne $cur }
+                    $prec = $etatTaches.objets[$d.id]
+                    $finir = {
+                        param($p)
+                        $err = ''; $st = ''
+                        if ($p -is [hashtable] -and $p.ps) { try { $st = [string]$p.ps.InvocationStateInfo.State } catch {} }
+                        if ($st -eq 'Stopped') { $err = 'arrêté : délai dépassé' }
+                        elseif ($st -eq 'Failed') { $err = 'échec du travail' }
+                        else { if ($st -eq 'Completed') { $e.echeance = '' }; if ($d.Contains('erreur')) { try { $err = [string](& $d.erreur) } catch {} } }
+                        $msg = ''; if ($d.Contains('message')) { try { $msg = [string](& $d.message) } catch {} }; if (-not $msg) { $msg = [string]$e.messageDebut }
+                        Complete-EtatTache -Etat $e -Fin $mT -Erreur $err -Message $msg
+                        $etatTaches.aSauver = $true
+                    }
+                    if ($enVol -and $null -ne $prec -and -not $d.Contains('liste') -and -not [object]::ReferenceEquals($prec, $cur)) { & $finir $prec; $prec = $null }
+                    if ($enVol -and $null -eq $prec) {
+                        $etatTaches.objets[$d.id] = $(if ($d.Contains('liste')) { $true } else { $cur })
+                        $e.enCours = $true
+                        $e.debut = $(if ($cur -is [hashtable] -and $cur.ContainsKey('debut') -and $cur.debut) { ([datetime]$cur.debut).ToString('o') } else { $mT.ToString('o') })
+                        $e.echeance = $(if ($cur -is [hashtable] -and $cur.ContainsKey('echeance') -and $cur.echeance) { ([datetime]$cur.echeance).ToString('o') } else { '' })
+                        $e.messageDebut = $(if ($d.Contains('debutMsg')) { try { [string](& $d.debutMsg $cur) } catch { '' } } else { '' })
+                    }
+                    elseif (-not $enVol -and $null -ne $prec) { $etatTaches.objets.Remove($d.id); & $finir $prec }
+                }
+                $pv = $null
+                if ($d.Contains('prochaine')) { $pv = Get-Variable -Name $d.prochaine -ValueOnly -ErrorAction SilentlyContinue }
+                elseif ($d.Contains('prochaineCalc')) { try { $pv = & $d.prochaineCalc } catch {} }
+                $e.prochaine = $(if ($pv -is [datetime] -and $pv.Year -gt 2000) { $pv.ToString('o') } else { '' })
+            }
+        }
+
         while (-not $Partage.Arret) {
             $maintenant = Get-Date
             # un tour qui démarre pendant que le ping de surveillance vole (une commande,
@@ -2817,6 +2904,7 @@ if ($muettes.Count) {
                     }
                     $nbp = 0; foreach ($cp in $ciblesPlan) { $filePlan.Enqueue([string]$cp); $nbp++ }
                     if ($nbp) {
+                        & $tacheDebut 'releve'   # (lot 178)
                         $tourDebut = $maintenant; $tourReseaux = 0; $tourHotes = 0
                         & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); libelle = "Tour de relevé lancé sur $nbp sous-réseau(x)"; categorie = 'Relevé'; de = $null; vers = 'info' })
                     }
@@ -2991,6 +3079,7 @@ if ($muettes.Count) {
                         if ($scanAuto -and $filePlan.Count -eq 0 -and $tourReseaux -gt 0) {
                             $duree = if ($tourDebut) { ' en ' + (Format-Duree $tourDebut $maintenant) } else { '' }
                             & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); libelle = "Tour de relevé terminé$duree : $tourReseaux sous-réseau(x), $tourHotes hôte(s) joignable(s)"; categorie = 'Relevé'; de = $null; vers = 'info' })
+                            & $tacheFin 'releve' '' "$tourReseaux sous-réseaux, $tourHotes hôtes joignables"   # (lot 178)
                             $tourReseaux = 0; $tourHotes = 0; $tourDebut = $null
                         }
                     }
@@ -3001,6 +3090,7 @@ if ($muettes.Count) {
                 . $traiterCommandes
                 if ($nbCommandes) { & $jalon 'commandes (pendant le relevé)' }
                 if (-not $inventaire -or ($maintenant - $dernierInv).TotalMinutes -ge 30) {
+                    & $tacheDebut 'annuaire'; $errAnnuaire = ''   # (lot 178)
                     # L'annuaire par LDAPS dès qu'un compte de service est configuré :
                     # c'est la seule voie dans le conteneur, où l'ADSI de Windows
                     # n'existe pas. La liste des ordinateurs sert trois fois : le
@@ -3009,7 +3099,7 @@ if ($muettes.Count) {
                     if ($ldapActif -and -not $Demo) {
                         $nbEmp = $Partage.Empreintes.Count
                         try { $ordinateursAD = @(Get-OrdinateursAnnuaire -Parametres $sAnn -Empreintes $Partage.Empreintes) }
-                        catch { $Partage.Erreur = "Annuaire (LDAPS) : $($_.Exception.Message)" }
+                        catch { $Partage.Erreur = "Annuaire (LDAPS) : $($_.Exception.Message)"; $errAnnuaire = "LDAPS : $($_.Exception.Message)" }
                         $inventaire = Get-InventaireLdap -Parametres $sAnn -Empreintes $Partage.Empreintes -Ordinateurs $ordinateursAD
                         Save-EmpreintesAnnuaire -Partage $Partage -Avant $nbEmp
                     }
@@ -3019,6 +3109,7 @@ if ($muettes.Count) {
                     }
                     if ($ordinateursAD.Count) { $cycleVie = Get-CycleVie -Ordinateurs $ordinateursAD -Maintenant $maintenant }
                     $dernierInv = $maintenant
+                    & $tacheFin 'annuaire' $errAnnuaire "$(@($inventaire.sites).Count) sites, $(@($ordinateursAD).Count) ordinateurs"   # (lot 178)
                     # Les sites de config.json COMPLÈTENT l'annuaire (le DHCP connaît des
                     # établissements absents de l'AD), et le remplacent s'il est injoignable.
                     if (($Config.PSObject.Properties.Name -contains 'sites') -and @($Config.sites).Count) {
@@ -3197,7 +3288,9 @@ if ($muettes.Count) {
                 & $jalon 'annuaire'
                 if ($unifiActif -and ($maintenant - $derniereUnifi).TotalSeconds -ge $unifiCadence) {
                     $derniereUnifi = $maintenant
+                    & $tacheDebut 'unifi'   # (lot 178)
                     & $lireUnifi
+                    & $tacheFin 'unifi' $(if ($etatUnifi.ok) { '' } else { [string]$etatUnifi.erreur }) "$([int]$etatUnifi.appareils) appareils, $([int]$etatUnifi.clientsWifi) clients Wi-Fi"
                 }
                 # l'inventaire des postes dans GLPI (Glpi.ps1) : un ouvrier de fond toutes les
                 # trois heures, qui ne recharge que les fiches modifiées depuis sa lecture précédente
@@ -3606,6 +3699,8 @@ if ($muettes.Count) {
                     }
                     else { try { $pingEnVol.ps.Stop() } catch {}; $Partage.Erreur = 'Ping de surveillance : la tâche de fond n''a pas rendu en 90 s — ping direct' }
                     try { $pingEnVol.ps.Dispose() } catch {}
+                    # (lot 178) la fin, pour Réglages › Tâches planifiées
+                    & $tacheFin 'surveillance' $(if ($resP -and $null -ne $resP.pings) { '' } elseif ($pingEnVol.async.IsCompleted) { 'rien rendu : ping direct au tour suivant' } else { 'pas de réponse en 90 s : ping direct' }) "$(@($pingEnVol.ips).Count) machine$(if (@($pingEnVol.ips).Count -gt 1) { 's' })"
                     if ($resP -and $null -ne $resP.pings) {
                         # (10/11) « dérangée » : un tour a démarré pendant qu'elle volait —
                         # ses temps d'aller-retour ont pu gonfler, ils ne comptent pas
@@ -4878,7 +4973,9 @@ if ($muettes.Count) {
                 try {
                     if ($maintenant -ge $stockageProchain) {
                         $stockageProchain = $maintenant.AddMinutes(10)
+                        & $tacheDebut 'stockage'   # (lot 178)
                         $mesureStockage = Get-MesureStockage -Dossier $dossierDonnees -Maintenant $maintenant
+                        & $tacheFin 'stockage' '' $(if ($mesureStockage -and $mesureStockage.disque) { "disque libre : $($mesureStockage.disque.pctLibre) %" } else { '' })
                     }
                     if ($maintenant -ge $tuilesProchain) {
                         $tuilesProchain = $maintenant.AddHours(1)
@@ -5491,6 +5588,8 @@ if ($muettes.Count) {
                     }
                     # (lot 75) les conteneurs Docker du serveur qui héberge Phare, pour la fiche de cette machine
                     conteneurs   = $(if ($conteneursEtat -and -not $conteneursEtat.erreur) { [ordered]@{ ip = [string]$ipLocale; lu = [string]$conteneursEtat.lu; liste = @($conteneursEtat.liste); versions = $versionsBilan; bibliotheques = $bibResume } } else { $null })
+                    # (lot 178) le compte des tâches planifiées par résultat (le menu des Réglages ; le détail : /api/taches)
+                    tachesCompte = $Partage.TachesCompte
                     # le résumé du matin : son réglage et son dernier envoi (l'aperçu : /api/resume-matin)
                     resumeMatin  = [ordered]@{
                         actif = [bool]($sResume -and $sResume.actif); heure = $heureResume.ToString('hh\:mm'); jours = @($joursResume)
@@ -5961,6 +6060,17 @@ if ($muettes.Count) {
                 $lent = $Partage.TourLent
                 if (-not $lent -or $msTour -ge [int]$lent.ms -or ((Get-Date) - [datetime]$lent.le).TotalMinutes -ge 10) { $Partage.TourLent = $infoTour }
             } catch {}
+            # (lot 178) les tâches planifiées : l'observateur, l'hôte relu toutes les 30 s, la page publiée ; le registre gardé
+            # au plus une fois par minute quand un travail a fini
+            try {
+                & $suivreTaches
+                if (((Get-Date) - $etatTaches.hoteLuA).TotalSeconds -ge 30) { $etatTaches.hoteLuA = Get-Date; $etatTaches.hote = Read-TachesHote -Dossier $dossierDonnees }
+                $defsEval = @(foreach ($d in $defsTaches) { [ordered]@{ id = $d.id; nom = $d.nom; quoi = $d.quoi; quand = $d.quand; actif = [bool](& $d.actif); pourquoi = $(if ($d.Contains('pourquoi')) { [string](& $d.pourquoi) } else { '' }) } })
+                $bilanT = Get-BilanTaches -Hote $etatTaches.hote -Dhcp (Get-TachesDhcp -Baux $bauxDhcp -FraicheurMinutes $fraicheurDhcp) -Phare (Get-TachesPhare -Definitions $defsEval -Registre $registreTaches -DemarreLe $etatTaches.demarreLe)
+                $Partage.Taches = ConvertTo-Json -InputObject $bilanT -Depth 8 -Compress
+                $Partage.TachesCompte = $bilanT.compte
+                if ($etatTaches.aSauver -and ((Get-Date) - $etatTaches.sauveA).TotalSeconds -ge 60) { $etatTaches.aSauver = $false; $etatTaches.sauveA = Get-Date; Save-RegistreTaches -Chemin $cheminTachesPhare -Registre $registreTaches }
+            } catch { $Partage.Erreur = "Tâches planifiées : $($_.Exception.Message)" }
             $Partage.Battement = Get-Date
             # --- surveillance continue : le ping des machines surveillées, toutes les
             # 30 s, part ICI, en fin de tour : la collecte se tait pendant qu'il vole
@@ -6015,10 +6125,13 @@ if ($muettes.Count) {
                             $psP = & $nouveauTravail $travailPing
                             $null = $psP.AddArgument($ipsP).AddArgument([int]$sSurv.delaiPingMs).AddArgument([int]$sSurv.delaiConfirmationMs).AddArgument($recsP).AddArgument(@($zonesServeurs)).AddArgument($script:REQUETE_NBSTAT).AddArgument(@($script:PORTS_FANTOMES_SITES))
                             $pingEnVol = @{ ps = $psP; async = $psP.BeginInvoke(); ips = $ipsP; debut = Get-Date; echeance = (Get-Date).AddSeconds(90); derange = $false }
+                            & $tacheDebut 'surveillance'   # (lot 178)
                         }
                         else {
                             # repli : le ping direct — la collecte l'attend, comme avant le 06/11
+                            & $tacheDebut 'surveillance'   # (lot 178)
                             $pingsD = Test-PingConfirme -Hotes $ipsP -DelaiMs ([int]$sSurv.delaiPingMs) -DelaiConfirmationMs ([int]$sSurv.delaiConfirmationMs)
+                            & $tacheFin 'surveillance' '' "$(@($ipsP).Count) machine$(if (@($ipsP).Count -gt 1) { 's' }) (ping direct)"
                             $presentsD = @{}
                             $sansPingD = @($aVerifier | Where-Object { -not ($pingsD[[string]$_.ip] -ge 0) })
                             if ($sansPingD.Count) { try { $presentsD = Find-PresentsSansPing -Recs $sansPingD -EstDistant $horsZone } catch {} }
@@ -6648,11 +6761,12 @@ try {
                             $nomsP = @($qP.PSObject.Properties.Name)
                             if ($nomsP -contains 'graphes') { $null = Merge-PreferencesGraphes -Comptes $prefsComptes -Identifiant $idP -Envoi (Get-ValeurConfig $qP 'graphes' $null) }
                             if ($nomsP -contains 'ronds') { $null = Set-PreferencesRonds -Comptes $prefsComptes -Identifiant $idP -Ronds $qP.ronds }
+                            if ($nomsP -contains 'vues') { $null = Set-PreferencesVues -Comptes $prefsComptes -Identifiant $idP -Vues $qP.vues }   # (lot 178)
                             $repP = [ordered]@{ ok = $true; enregistre = (Save-PreferencesComptes -Comptes $prefsComptes -Chemin $cheminPrefs) }
                         }
                     }
                 }
-                else { $repP = [ordered]@{ compte = [string]$session.nom; graphes = (Get-PreferencesGraphes -Comptes $prefsComptes -Identifiant $idP); ronds = (Get-PreferencesRonds -Comptes $prefsComptes -Identifiant $idP) } }
+                else { $repP = [ordered]@{ compte = [string]$session.nom; graphes = (Get-PreferencesGraphes -Comptes $prefsComptes -Identifiant $idP); ronds = (Get-PreferencesRonds -Comptes $prefsComptes -Identifiant $idP); vues = (Get-PreferencesVues -Comptes $prefsComptes -Identifiant $idP) } }
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repP | ConvertTo-Json -Depth 6 -Compress))) -Type $typesMime['.json'] -Code $codeP
             }
             elseif ($chemin -eq '/api/notifications') {
@@ -6827,6 +6941,10 @@ try {
                 $ipQ = [string]$ctx.Request.QueryString['ip']
                 $j = if ($ipQ -and $Partage.Switchs.ContainsKey($ipQ)) { $Partage.Switchs[$ipQ] } else { '{}' }
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes($j)) -Type $typesMime['.json']
+            }
+            elseif ($chemin -eq '/api/taches') {
+                # (lot 178) Réglages › Tâches planifiées : l'hôte Docker (crontab, services), les serveurs DHCP, les travaux de Phare
+                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes([string]$Partage.Taches)) -Type $typesMime['.json']
             }
             elseif ($chemin -eq '/api/bibliotheques') {
                 # (lot 175) les bibliothèques de chaque conteneur et leurs failles connues (onglet Sécurité › Conteneurs)

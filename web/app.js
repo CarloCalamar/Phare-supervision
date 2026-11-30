@@ -6718,7 +6718,7 @@ function chargerPrefsCompte() {
       if (!r.ok) return null;
       const d = await r.json();
       if (!d || !d.compte || !d.graphes || typeof d.graphes !== 'object') return null;
-      prefsCompte = { graphes: d.graphes, ronds: Array.isArray(d.ronds) ? d.ronds.filter(x => typeof x === 'string') : [] };
+      prefsCompte = { graphes: d.graphes, ronds: Array.isArray(d.ronds) ? d.ronds.filter(x => typeof x === 'string') : [], vues: (d.vues && typeof d.vues === 'object' && !Array.isArray(d.vues)) ? d.vues : {} };
       const local = prefsLocales(), aVerser = {};
       for (const ip of Object.keys(local)) if (!(ip in prefsCompte.graphes) && local[ip] && Object.keys(local[ip]).length) aVerser[ip] = local[ip];
       if (Object.keys(aVerser).length) {
@@ -6747,6 +6747,18 @@ function graphesPrefs(ip, valeur) {
   }
   if (valeur === undefined) return Object.assign({}, prefsLocales()[ip] || {});
   ecrirePrefsLocales(ip, valeur);
+  return valeur;
+}
+/* (lot 178) la présentation choisie pour une page (« taches » : « machine » ou « tableau ») : au nom du compte, comme les
+   graphes ; sans compte, dans ce navigateur (« phare-vues »). vuePrefs(page) la lit, vuePrefs(page, valeur) la change. */
+function vuesLocales() { try { const v = JSON.parse(localStorage.getItem('phare-vues') || '{}'); return (v && typeof v === 'object') ? v : {}; } catch (e) { return {}; } }
+function vuePrefs(page, valeur) {
+  if (valeur === undefined) return prefsCompte ? (prefsCompte.vues || {})[page] : vuesLocales()[page];
+  const local = () => { try { const v = vuesLocales(); v[page] = valeur; localStorage.setItem('phare-vues', JSON.stringify(v)); } catch (e) { /* tant pis : le choix vaut pour cette page */ } };
+  if (prefsCompte) {
+    prefsCompte.vues = prefsCompte.vues || {}; prefsCompte.vues[page] = valeur;
+    envoyerPrefs({ vues: { [page]: valeur } }).then(ok => { if (!ok) local(); });
+  } else local();
   return valeur;
 }
 /* (lot 143) les ronds de la vue d'ensemble, dans l'ordre (accueil.js) : [] = ceux par défaut. Au nom du compte, comme les
@@ -10218,6 +10230,8 @@ function rendre(etat) {
   if (window.PhareSecurite) { try { window.PhareSecurite.rendre(etat); } catch (e) { console.error('Sécurité :', e); } }
   // les services en ligne (services.js, 13/11) : le badge du menu toujours, la vue si elle est ouverte
   if (window.PhareServices) { try { window.PhareServices.rendre(etat); } catch (e) { console.error('Services en ligne :', e); } }
+  // (lot 178) Réglages › Tâches planifiées (taches.js) : l'état du menu toujours, la page si elle est ouverte
+  if (window.PhareTaches) { try { window.PhareTaches.rendre(etat); } catch (e) { console.error('Tâches planifiées :', e); } }
 }
 
 /* ---- boucle de rafraîchissement ---- */

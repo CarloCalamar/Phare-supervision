@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="services.css">
 <link rel="stylesheet" href="colonnes.css">
 <link rel="stylesheet" href="assistant.css">
+<link rel="stylesheet" href="taches.css">
 </head>
 <body>
 <!-- Menu à gauche plutôt que bandeau d'onglets : la place d'y nommer chaque vue,
@@ -765,6 +766,7 @@
         <button type="button" class="rg-item" data-rg="cons" aria-controls="rgPage-cons"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg><b>Conservation des données</b><small class="rg-etat"></small></button>
         <button type="button" class="rg-item" data-rg="tele" aria-controls="rgPage-tele"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><b>Télé</b><small class="rg-etat"></small></button>
         <button type="button" class="rg-item" data-rg="glpi" aria-controls="rgPage-glpi"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20M7 8h6M7 12h10"/></svg><b>GLPI</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="taches" aria-controls="rgPage-taches"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b>Tâches planifiées</b><small class="rg-etat"></small></button>
       </nav>
       <div class="rg-pages">
       <div class="rg-page" id="rgPage-notif" data-rg="notif">
@@ -865,6 +867,17 @@
       <h3 id="glpiTitre">GLPI</h3>
       <p class="maint-aide">Phare lit GLPI par son API REST : les postes, leurs logiciels et leur chiffrement, et peut y ouvrir un ticket pour chaque alerte. Appliqué tout de suite, sans redémarrer. Les jetons ne quittent le serveur qu’à l’œil, et chaque affichage est noté au journal.</p>
       <div id="glpiReglages"></div>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-taches" data-rg="taches" hidden>
+    <!-- (lot 178, « voir les scripts que tu fais tourner et la crontab, avec la dernière fois exécutée et tout ») les tâches
+         de l'hôte Docker (crontab, services), des serveurs DHCP et les travaux de fond de Phare ; deux présentations au
+         choix du compte (taches.js ; /api/taches ; moteur/Taches.ps1) -->
+    <section class="maint taches" id="tachesBloc" aria-labelledby="tachesTitre">
+      <h3 id="tachesTitre">Tâches planifiées</h3>
+      <p class="maint-aide">Ce qui tourne pour Phare : sur le serveur Docker (sa crontab et ses services, lus par le lecteur du serveur), sur les serveurs DHCP, et dans Phare lui-même. Pour chacune : quand elle passe, la dernière fois, sa durée, son résultat, et la prochaine.</p>
+      <div id="tachesCorps"><p class="maint-aide">Lecture…</p></div>
     </section>
       </div>
 
@@ -1118,6 +1131,7 @@ window.addEventListener('error', function (ev) {
 <script src="securite.js"></script>
 <script src="assistant.js"></script>
 <script src="reglages-glpi.js"></script>
+<script src="taches.js"></script>
 <script src="services.js"></script>
 </body>
 </html>
