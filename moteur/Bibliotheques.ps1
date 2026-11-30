@@ -84,6 +84,9 @@ function Read-BibliothequesConteneurs {
     if (-not [IO.File]::Exists($Chemin)) { return $null }
     $r = [ordered]@{ lu = ''; erreur = ''; parNom = [ordered]@{} }
     $ch = { param($x) $t = [string]$x; if ($t.Length -gt 200) { $t = $t.Substring(0, 200) }; $t -replace '[\x00-\x1f\x7f]', '?' }
+    # (lot 176) les outils livrés avec l'image Node (Yarn 1 dans /opt/yarn-v…, npm, corepack) ne sont pas l'application : jamais
+    # lancés par elle. Écartés ici aussi, pour un lecteur plus ancien qui les lisait encore.
+    $outil = { param($x) [string]$x -match '^/opt/yarn-v[\d.]+/|^/usr/(local/)?lib/node_modules/(npm|corepack|yarn)/' }
     try {
         $j = [IO.File]::ReadAllText($Chemin) | ConvertFrom-Json -DateKind String -Depth 8 -ErrorAction Stop
         $r.lu = [string]$j.lu
@@ -92,21 +95,21 @@ function Read-BibliothequesConteneurs {
             if ($nom -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$') { continue }
             $pq = [System.Collections.Generic.List[object]]::new()
             foreach ($p in @($c.paquets)) {
-                $a = @($p); if ($a.Count -lt 5) { continue }
+                $a = @($p); if ($a.Count -lt 5 -or (& $outil $a[4])) { continue }
                 $e = [string]$a[0]; $n = [string]$a[1]; $v = [string]$a[2]
                 if ($e -notin @('npm', 'Packagist') -or $n -notmatch '^(@[\w.~-]{1,101}/)?[\w.~-]{1,101}(/[\w.~-]{1,101})?$' -or $v -notmatch '^[0-9][0-9A-Za-z.+~-]{0,63}$') { continue }
                 $pq.Add([ordered]@{ e = $e; n = $n; v = $v; src = $(if ([string]$a[3] -in @('installe', 'verrou', 'composer', 'licence')) { [string]$a[3] } else { 'installe' }); ch = (& $ch $a[4]) })
             }
             $bd = [System.Collections.Generic.List[object]]::new()
             foreach ($p in @($c.bandeaux)) {
-                $a = @($p); if ($a.Count -lt 3) { continue }
+                $a = @($p); if ($a.Count -lt 3 -or (& $outil $a[2])) { continue }
                 $n = ConvertTo-NomBibliotheque ([string]$a[0]); $v = [string]$a[1]
                 if (-not $n -or $v -notmatch '^[0-9][0-9A-Za-z.+~-]{0,63}$') { continue }
                 $bd.Add([ordered]@{ b = (& $ch $a[0]); n = $n; v = $v; ch = (& $ch $a[2]) })
             }
             $em = [System.Collections.Generic.List[object]]::new()
             foreach ($p in @($c.empreintes)) {
-                $a = @($p); if ($a.Count -lt 3 -or [string]$a[0] -notmatch '^[0-9a-f]{64}$') { continue }
+                $a = @($p); if ($a.Count -lt 3 -or [string]$a[0] -notmatch '^[0-9a-f]{64}$' -or (& $outil $a[2])) { continue }
                 $em.Add([ordered]@{ h = [string]$a[0]; t = [long]$a[1]; ch = (& $ch $a[2]) })
             }
             $r.parNom[$nom] = [ordered]@{ id = $(if ([string]$c.id -match '^[0-9a-f]{6,64}$') { [string]$c.id } else { '' }); lu = [string]$c.lu
@@ -147,7 +150,9 @@ function Get-EmpreintesADemander {
         if (-not $vu.Add($e.h)) { continue }
         $x = $Cache[$e.h]
         if ($x) {
-            if ([string]$x[0]) { continue }
+            # (lot 176) reconnue ET vérifiée (datable ou non) : rien à redemander ; reconnue sans vérification (avant le lot 176) : redemandée
+            if ([string]$x[0] -and @($x).Count -ge 5 -and [string]$x[4]) { continue }
+            if ([string]$x[0]) { $out.Add($e.h); if ($out.Count -ge $Max) { break }; continue }
             $le = [datetime]::MinValue; [void][datetime]::TryParse([string]$x[2], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind, [ref]$le)
             if (($Maintenant - $le).TotalDays -lt 60) { continue }
         }
@@ -172,6 +177,9 @@ function Get-BibliothequesDe {
     foreach ($e in @($Conteneur.empreintes)) {
         $x = if ($Empreintes) { $Empreintes[$e.h] } else { $null }
         if (-not $x -or -not [string]$x[0]) { continue }
+        # (lot 176) un fichier IDENTIQUE dans la dernière version publiée ne date rien (jsDelivr rend la première version qui le
+        # contient : « quickjs-eval.js » de pdf.js passait pour la 6.1.200 dans une 6.4.299) : il ne compte pas
+        if (@($x).Count -ge 5 -and [string]$x[4] -eq 'stable') { continue }
         $dos = ([string]$e.ch -replace '/[^/]*$', '') -replace '(?i)/(langs?|locales?|i18n|l10n|translations?|lang)(/.*)?$', ''
         $k = [string]$x[0] + '|' + $dos
         if (-not $parDossier.ContainsKey($k) -or (Compare-VersionLache ([string]$x[1]) $parDossier[$k].v) -gt 0) { $parDossier[$k] = @{ n = [string]$x[0]; v = [string]$x[1]; ch = [string]$e.ch } }
@@ -324,8 +332,10 @@ function Get-RequetesOsv {
 function Merge-EmpreintesJs {
     param([hashtable]$Cache, $Res, [datetime]$Maintenant = (Get-Date))
     Set-StrictMode -Off
+    # une entrée : @(paquet, version, quand, fichier dans le paquet, vérification) — vérification : « stable » (identique dans la
+    # dernière version : ne date rien), « change » (différent dans la dernière : la version tient), « derniere » (c'est la dernière)
     $n = 0
-    if ($Res) { foreach ($h in @($Res.Keys)) { $x = @($Res[$h]); $Cache[[string]$h] = @([string]$x[0], [string]$x[1], $Maintenant.ToString('o')); $n++ } }
+    if ($Res) { foreach ($h in @($Res.Keys)) { $x = @($Res[$h]); $Cache[[string]$h] = @([string]$x[0], [string]$x[1], $Maintenant.ToString('o'), [string]$x[2], [string]$x[3]); $n++ } }
     return $n
 }
 function Merge-FaillesOsv {
@@ -338,25 +348,48 @@ function Merge-FaillesOsv {
     if (-not $Res.erreur) { $Cache.lu = $le }
 }
 
-# OUVRIER DE FOND : jsDelivr reconnaît des empreintes. Rend @{ res = @{ sha -> @(nom, version) ('' si inconnu) } ; erreur }.
-# Une erreur (réseau, limite) arrête le tour : ce qui n'a pas été demandé le sera au suivant.
+# OUVRIER DE FOND : jsDelivr reconnaît des empreintes. Rend @{ res = @{ sha -> @(nom, version, fichier, vérification) ('' si
+# inconnu) } ; erreur }. Une erreur (réseau, limite) arrête le tour : ce qui n'a pas été demandé le sera au suivant.
+# (lot 176) jsDelivr rend la PREMIÈRE version qui contient ce fichier ; un fichier resté identique (traduction, petit module
+# annexe) daterait donc la bibliothèque à tort. Chaque fichier reconnu est comparé à celui de la dernière version publiée du
+# paquet (liste des fichiers et de leurs empreintes, data.jsdelivr.com/v1/packages/npm/<nom>@<version>?structure=flat).
 $script:TravailEmpreintesJs = {
     param($Empreintes, $PauseMs = 120)
     Set-StrictMode -Off
     $res = @{}; $erreur = ''
-    $h = [System.Net.Http.HttpClient]::new(); $h.Timeout = [TimeSpan]::FromSeconds(20)
+    $h = [System.Net.Http.HttpClient]::new(); $h.Timeout = [TimeSpan]::FromSeconds(30)
     $h.DefaultRequestHeaders.UserAgent.ParseAdd('Phare-supervision/1.0')
+    $dernieres = @{}; $listes = @{}
+    $lire = { param($u) $r = $h.GetAsync($u).GetAwaiter().GetResult(); if (-not $r.IsSuccessStatusCode) { throw "HTTP $([int]$r.StatusCode)" }; $r.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json -Depth 8 }
     try {
         foreach ($e in @($Empreintes)) {
             if ([string]$e -notmatch '^[0-9a-f]{64}$') { continue }
             try {
                 $r = $h.GetAsync('https://data.jsdelivr.com/v1/lookup/hash/' + $e).GetAwaiter().GetResult()
-                if ([int]$r.StatusCode -eq 404) { $res[$e] = @('', '') }
+                if ([int]$r.StatusCode -eq 404) { $res[$e] = @('', '', '', '') }
                 elseif ($r.IsSuccessStatusCode) {
                     $j = $r.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
                     # « npm » seulement : « gh » désigne un dépôt GitHub (souvent l'application elle-même), pas une bibliothèque publiée
-                    if ([string]$j.type -eq 'npm' -and [string]$j.name -match '^(@[\w.~-]{1,101}/)?[\w.~-]{1,101}$' -and [string]$j.version -match '^[0-9][0-9A-Za-z.+~-]{0,63}$') { $res[$e] = @([string]$j.name, [string]$j.version) }
-                    else { $res[$e] = @('', '') }
+                    if ([string]$j.type -eq 'npm' -and [string]$j.name -match '^(@[\w.~-]{1,101}/)?[\w.~-]{1,101}$' -and [string]$j.version -match '^[0-9][0-9A-Za-z.+~-]{0,63}$') {
+                        $nom = [string]$j.name; $ver = [string]$j.version; $fic = [string]$j.file; $verif = ''
+                        try {
+                            if (-not $dernieres.ContainsKey($nom)) { $dernieres[$nom] = [string](& $lire ('https://data.jsdelivr.com/v1/packages/npm/' + $nom)).tags.latest }
+                            $der = $dernieres[$nom]
+                            if ($der -and $der -eq $ver) { $verif = 'derniere' }
+                            elseif ($der -and $fic) {
+                                $k = "$nom@$der"
+                                if (-not $listes.ContainsKey($k)) {
+                                    $l = @{}; foreach ($f in @((& $lire ('https://data.jsdelivr.com/v1/packages/npm/' + $k + '?structure=flat')).files)) { $l[[string]$f.name] = [string]$f.hash }
+                                    $listes[$k] = $l
+                                }
+                                # même fichier, même empreinte (base64 du SHA-256) dans la dernière version : il ne date rien
+                                $b64 = [Convert]::ToBase64String([Convert]::FromHexString($e))
+                                $verif = if ($listes[$k][$fic] -eq $b64) { 'stable' } else { 'change' }
+                            }
+                        } catch { $verif = '' }   # vérification impossible ce tour-ci : redemandée au suivant
+                        $res[$e] = @($nom, $ver, $fic, $verif)
+                    }
+                    else { $res[$e] = @('', '', '', '') }
                 }
                 else { $erreur = "jsDelivr : HTTP $([int]$r.StatusCode)"; break }
             }

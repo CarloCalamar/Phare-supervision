@@ -205,9 +205,12 @@ BIB_EXCLUS = {
     'var/lib/apk', 'var/lib/mysql', 'var/lib/postgresql', 'var/lib/redis', 'var/lib/valkey', 'var/lib/mongodb', 'var/lib/docker',
     'usr/share/doc', 'usr/share/man', 'usr/share/info', 'usr/share/locale', 'usr/share/i18n', 'usr/share/zoneinfo', 'usr/include',
     'usr/lib/locale', 'usr/share/nodejs',
-    # les outils de Node.js lui-même (npm, corepack) : livrés avec Node.js, ils ne sont pas l'application
+    # les outils de Node.js lui-même (npm, corepack, yarn) : livrés avec Node.js ou son image, ils ne sont pas l'application
     'usr/local/lib/node_modules/npm', 'usr/local/lib/node_modules/corepack', 'usr/lib/node_modules/npm', 'usr/lib/node_modules/corepack',
+    'usr/local/lib/node_modules/yarn', 'usr/lib/node_modules/yarn',
 }
+# (lot 176) l'image officielle « node » livre Yarn 1 dans /opt/yarn-v<version> : un outil de l'image, jamais lancé par l'application
+RE_EXCLUS_NOM = {'opt': re.compile(r'^yarn-v[0-9.]+$')}
 BIB_NOMS_EXCLUS = {'.git', '.svn', '.hg', '.cache', '.npm', '.yarn', '.pnpm-store', '__pycache__'}
 RE_NOM_PAQUET = re.compile(r'^(?:@[a-z0-9][\w.~-]{0,100}/)?[a-z0-9][\w.~-]{0,100}$', re.I)
 RE_NOM_PHP = re.compile(r'^[a-z0-9][\w.-]{0,100}/[a-z0-9][\w.-]{0,100}$', re.I)
@@ -215,7 +218,10 @@ RE_VERSION_BIB = re.compile(r'^v?([0-9][0-9A-Za-z.+~-]{0,63})$')
 # un commentaire « /*! … », « /** @license … » ou « //! » : un nom, puis sa version dans les 160 premiers caractères
 RE_BANDEAU = re.compile(rb'(?:/\*[*!]|//!)[ \t\r\n*]*(?:@license[ \t]+)?([A-Za-z@][\w@./+-]{1,40}(?:[ \t]+[A-Z][\w.-]{1,20})?)[ \t]*(?:[-:,|]|version[ \t]*:?)?[ \t]*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\b')
 BANDEAUX_SPECIAUX = (
-    (re.compile(rb'pdfjsVersion\s*=\s*["\'](\d+\.\d+\.\d+)'), 'pdfjs-dist'),
+    # (lot 176) pdf.js l'écrit aussi en commentaire, sans guillemets : « * pdfjsVersion = 6.4.299 »
+    (re.compile(rb'pdfjsVersion\s*=\s*["\']?(\d+\.\d+\.\d+)'), 'pdfjs-dist'),
+    # (lot 176) SheetJS : « function make_xlsx_lib(e){e.version="0.20.3" »
+    (re.compile(rb'make_xlsx_lib\(\w+\)\{\w+\.version\s*=\s*["\'](\d+\.\d+\.\d+)'), 'xlsx'),
     (re.compile(rb'TinyMCE version (\d+\.\d+\.\d+)'), 'tinymce'),
     (re.compile(rb'//! moment\.js\s*//! version : (\d+\.\d+\.\d+)'), 'moment'),
     (re.compile(rb'XLSX\.version\s*=\s*["\'](\d+\.\d+\.\d+)'), 'xlsx'),
@@ -368,7 +374,8 @@ def inventorier(racine_fd, delai=BIB_DELAI_S):
         if '.ocdata' in fichiers:
             dossiers[:] = []
             continue
-        dossiers[:] = [d for d in dossiers if d not in BIB_NOMS_EXCLUS and (r + '/' + d if r else d) not in BIB_EXCLUS]
+        dossiers[:] = [d for d in dossiers if d not in BIB_NOMS_EXCLUS and (r + '/' + d if r else d) not in BIB_EXCLUS
+                       and not (r in RE_EXCLUS_NOM and RE_EXCLUS_NOM[r].match(d))]
         morceaux = r.split('/') if r else []
         if 'node_modules' in morceaux:
             i = len(morceaux) - 1 - morceaux[::-1].index('node_modules')
