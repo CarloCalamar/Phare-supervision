@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="securite.css">
 <link rel="stylesheet" href="services.css">
 <link rel="stylesheet" href="colonnes.css">
+<link rel="stylesheet" href="assistant.css">
 </head>
 <body>
 <!-- Menu à gauche plutôt que bandeau d'onglets : la place d'y nommer chaque vue,
@@ -762,6 +763,7 @@
         <button type="button" class="rg-item" data-rg="maint" aria-controls="rgPage-maint"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg><b>Fenêtres de maintenance</b><small class="rg-etat"></small></button>
         <button type="button" class="rg-item" data-rg="acces" aria-controls="rgPage-acces"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M18 5l2 2"/></svg><b>Accès aux équipements</b><small class="rg-etat"></small></button>
         <button type="button" class="rg-item" data-rg="cons" aria-controls="rgPage-cons"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg><b>Conservation des données</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="tele" aria-controls="rgPage-tele"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><b>Télé</b><small class="rg-etat"></small></button>
       </nav>
       <div class="rg-pages">
       <div class="rg-page" id="rgPage-notif" data-rg="notif">
@@ -841,6 +843,17 @@
       <p class="maint-aide">Phare efface tout seul ce qui dépasse ces durées. Les alertes passées vivent dans le journal : c’est lui qui fait l’historique et la disponibilité, d’où ses 90 jours au moins. Les sauvegardes de chaque mise à jour, sur le serveur, sont limitées aux 30 dernières.</p>
       <ul class="cons-postes" id="consPostes"><li class="maint-aide">Mesure en cours…</li></ul>
       <form id="consForm" class="cons-form" autocomplete="off"></form>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-tele" data-rg="tele" hidden>
+    <!-- (lot 171, « si la télé change d'IP, je peux le régler depuis l'interface web ? ») les adresses des télés en lecture
+         libre (donnees/tele.json, en plus de config.json), appliquées à chaud ; les télés tombées sur l'écran de connexion
+         (assistant.js, rendreTeleAcces ; /api/tele-acces) -->
+    <section class="maint" id="teleAccesBloc" aria-labelledby="teleAccesTitre">
+      <h3 id="teleAccesTitre">Télé</h3>
+      <p class="maint-aide">Les télés voient Phare sans se connecter, en lecture seule, depuis leur adresse. Si une télé change d’adresse, autorisez la nouvelle ici : c’est pris en compte tout de suite. Une télé en mode télé qui tombe sur l’écran de connexion est proposée ci-dessous. Une réservation DHCP évite qu’elle change d’adresse.</p>
+      <div id="teleAcces"></div>
     </section>
       </div>
 
@@ -1092,6 +1105,7 @@ window.addEventListener('error', function (ev) {
 <script src="carte-geo.js"></script>
 <script src="tele.js"></script>
 <script src="securite.js"></script>
+<script src="assistant.js"></script>
 <script src="services.js"></script>
 </body>
 </html>

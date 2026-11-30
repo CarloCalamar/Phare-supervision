@@ -34,6 +34,27 @@ cp config.exemple.json config.json                         # À FAIRE AVANT « d
 mkdir -p donnees && cp profil-reseau.exemple.json donnees/profil-reseau.json
 ```
 
+## 2 bis. Le plus simple : l'assistant de premier démarrage
+
+Démarrez Phare tel quel (avec le `config.json` copié du modèle, sans rien y changer) puis ouvrez
+`http://<serveur>:8777`. Tant que Phare n'est pas configuré, un **assistant** s'ouvre à la place de l'interface :
+
+1. **Code d'installation** — affiché seulement dans la console de Phare (`docker compose logs phare`) : personne
+   d'autre que l'administrateur du serveur ne peut le lire. 5 codes faux bloquent l'adresse quelques minutes ; un
+   redémarrage en tire un nouveau ; il ne sert plus une fois l'assistant terminé.
+2. **Organisation et réseaux** — ce que le serveur détecte (son réseau, sa passerelle, ses DNS, son domaine) est
+   repris ; un site par réseau, avec un nom de **bâtiment** facultatif (les réseaux d'un même bâtiment sont réunis).
+3. **SNMP et agents** — les communautés, avec un essai sur la passerelle ; le mot de passe des agents NSClient++.
+4. **Annuaire et connexion** — domaine, contrôleurs, compte de service, groupe ; un essai avec **votre** compte,
+   obligatoire avant d'exiger la connexion.
+5. **Conventions du réseau** — routeur en .x, switchs, équipements connus, téléphonie, VLAN, zones des serveurs.
+6. **Télé** — son adresse et son lieu.
+7. **Premier relevé** — Phare enregistre tout dans `donnees/`, redémarre et relève aussitôt vos réseaux.
+
+Chaque étape a « Je ne sais pas, plus tard ». Ce que l'assistant écrit (`donnees/config-assistant.json`, `acces.json`,
+`profil-reseau.json`, `adressage.json`, `tele.json`, `installation.json`) passe par-dessus `config.json`, qui reste
+possible pour tout le reste. L'assistant ne se rouvre pas ; la suite se règle dans **Réglages**, connecté.
+
 ## 3. `config.json` — l'essentiel
 
 Le modèle `config.exemple.json` est commenté par son champ `_aide`. À régler au minimum :
@@ -165,9 +186,10 @@ en `http://…:8777` ne fait plus passer les mots de passe en clair).
 Le bouton **Mode télé** (ou `?tele=1` dans l'adresse) affiche Phare en plein écran pour un mur ou une télé : scènes
 qui tournent, alertes en grand, fenêtre « hors service » ; la nuit, l'écran s'éteint.
 
-- La télé n'a pas de compte : ajoutez **son adresse IP** à `auth.lectureLibre` dans `config.json` (lecture seule
-  sans connexion, pour elle seule). **Si la télé change d'adresse, c'est la seule chose à modifier**, puis redémarrer
-  Phare.
+- La télé n'a pas de compte : son **adresse IP** est autorisée en lecture seule, sans connexion, dans
+  **Réglages › Télé** (pris en compte tout de suite, sans redémarrer). Une télé en mode télé qui tombe sur l'écran de
+  connexion y est proposée : « Autoriser » d'un clic — c'est le cas quand elle change d'adresse. `auth.lectureLibre`
+  dans `config.json` reste lu aussi. Une réservation DHCP évite qu'elle change d'adresse.
 - `noms.lieuTele` du profil réseau (« la DG », « l'accueil »…) : si Phare ne répond plus à la télé, elle affiche
   « <lieu> est peut-être coupé du réseau » et ce qu'il faut vérifier ; `noms.serveurPhare` et
   `noms.outilConteneurs` y sont cités aussi.

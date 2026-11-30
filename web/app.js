@@ -4431,6 +4431,14 @@ function adresseExacte(s) {
    bâtiments, chacun son routeur (02/11). */
 const reseauDG = (x) => !!x && x.type === 'serveurs';
 function batimentDe(s, sites) {
+  // (lot 171) un bâtiment DÉCLARÉ (« batiment » d'un site, depuis l'assistant ou config.json) réunit ses réseaux, quel que
+  // soit leur type ; sinon, la règle d'avant : des réseaux « serveurs » à la même adresse postale exacte (la DG)
+  const bat = s && String(s.batiment || '').trim().toLowerCase();
+  if (bat) {
+    const l = (sites || []).filter(x => String(x.batiment || '').trim().toLowerCase() === bat);
+    if (!l.some(x => x.cidr === s.cidr)) l.push(s);
+    return l.length > 1 ? l.sort((x, y) => numIp(x.cidr.split('/')[0]) - numIp(y.cidr.split('/')[0])) : [s];
+  }
   const a = reseauDG(s) ? adresseExacte(s) : '';
   if (!a) return s ? [s] : [];
   const l = (sites || []).filter(x => reseauDG(x) && adresseExacte(x) === a);
@@ -4440,6 +4448,7 @@ function batimentDe(s, sites) {
 // le nom du bâtiment : ce que les noms ont en commun (« Siege »), sinon la rue
 function nomBatiment(l) {
   if (l.length < 2) return l.length ? l[0].nom : '';
+  if (String(l[0].batiment || '').trim()) return String(l[0].batiment).trim();   // (lot 171) le nom déclaré
   const mots = l.map(s => String(s.nom || '').split(/\s+/));
   const commun = [];
   for (let i = 0; i < mots[0].length; i++) {
@@ -7733,7 +7742,9 @@ let compte = { authActive: false, lectureProtegee: false, connecte: false, nom: 
 let cnxEnAttente = null;
 let cnxFocusAvant = null;
 async function lireCompte() {
-  try { const r = await fetch('/api/moi', { cache: 'no-store' }); if (r.ok) compte = await r.json(); } catch { /* serveur ancien : pas de connexion */ }
+  // (lot 171) « ?tele=1 » : une télé tombée sur l'écran de connexion laisse son adresse, proposée dans Réglages › Télé
+  const moiTele = new URLSearchParams(location.search).get('tele') === '1' ? '?tele=1' : '';
+  try { const r = await fetch('/api/moi' + moiTele, { cache: 'no-store' }); if (r.ok) compte = await r.json(); } catch { /* serveur ancien : pas de connexion */ }
   majBoutonCompte();
   return compte;
 }

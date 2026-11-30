@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.23'
+$script:VERSION_PHARE = '2.24'
 $script:DATE_VERSION = '2026-11-27'
 $Racine = $PSScriptRoot
 
@@ -66,6 +66,18 @@ if (-not (Test-Path $cheminConfig)) {
     $defaut | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $cheminConfig -Encoding utf8
 }
 $Config = Get-Content -LiteralPath $cheminConfig -Raw | ConvertFrom-Json
+# (lot 171) L'ASSISTANT DE PREMIER DÉMARRAGE (moteur/Installation.ps1) : ce qu'il a réglé (donnees/config-assistant.json)
+# passe par-dessus config.json ; tant que Phare n'est pas configuré, un code d'installation à usage unique, affiché dans
+# la console SEULEMENT (docker compose logs phare), ouvre l'assistant dans la page
+. (Join-Path $Racine 'moteur\Installation.ps1')
+. (Join-Path $Racine 'moteur\Acces.ps1')   # New-IdAcces, Save-Acces : l'assistant écrit les accès
+$dossierDonneesP = Join-Path $Racine 'donnees'
+$Config = Merge-ConfigAssistant -Config $Config -Dossier $dossierDonneesP
+# (en démonstration, jamais — sauf pour l'éprouver : PHARE_ASSISTANT_ESSAI=1, rien ne sort alors de la boucle locale)
+$installationNecessaire = [bool](((-not $Demo) -or $env:PHARE_ASSISTANT_ESSAI -eq '1') -and (Test-InstallationNecessaire -Config $Config -Dossier $dossierDonneesP))
+$codeInstallation = if ($installationNecessaire) { New-CodeInstallation } else { '' }
+$jetonsInstallation = @{}   # jeton de la page qui a donné le bon code -> expiration
+$script:RedemarrerApresInstallation = $false
 if ($Config.PSObject.Properties.Name -contains 'rafraichissementSecondes') {
     $intervalle = [int]$Config.rafraichissementSecondes
 } else { $intervalle = 10 }
@@ -2981,7 +2993,9 @@ if ($muettes.Count) {
                             if ($connus.ContainsKey([string]$sc.cidr)) { continue }
                             $nomS = if ($sc.nom) { [string]$sc.nom } else { [string]$sc.cidr }
                             $typeS = if ($sc.type) { [string]$sc.type } else { 'site' }
-                            $ajouts.Add([pscustomobject]@{ code = [string]$sc.code; nom = $nomS; cidr = [string]$sc.cidr; type = $typeS; note = '' })
+                            # (lot 171) « batiment » : les réseaux d'un même bâtiment, réunis sur la carte quel que soit leur type
+                $batS = if ($sc.PSObject.Properties.Name -contains 'batiment') { ([string]$sc.batiment).Trim() } else { '' }
+                $ajouts.Add([pscustomobject]@{ code = [string]$sc.code; nom = $nomS; cidr = [string]$sc.cidr; type = $typeS; note = ''; batiment = $batS })
                         }
                         if ($ajouts.Count) { $inventaire.sites = @(@($inventaire.sites) + @($ajouts)) }
                         if (-not $inventaire.disponible) { $inventaire.message = 'Sites lus depuis config.json (annuaire indisponible)' }
@@ -5946,10 +5960,18 @@ $dureeSessionH = [int](Get-ValeurConfig $sAuth 'dureeHeures' 10)
 # mandataires de confiance (nginx en HTTPS devant Phare) et adresses en LECTURE
 # LIBRE : la télé du mur voit Phare sans se connecter, sans pouvoir agir (02/11)
 $mandataires = @(Get-ValeurConfig $sAuth 'mandataires' @() | ForEach-Object { [string]$_ } | Where-Object { $_ })
-$lectureLibre = @(Get-ValeurConfig $sAuth 'lectureLibre' @() | ForEach-Object { [string]$_ } | Where-Object { $_ })
-# (les adresses seules — « 10.10.108.55 » ou « 10.10.108.55/32 », comme
-# l'écrit phare-connexion.sh —, pas les plages : celles qu'on attend au mur)
-$Partage.TeleAdresses = @(if ($lectureProtegee) { $lectureLibre | ForEach-Object { if ($_ -match '^(\d{1,3}(?:\.\d{1,3}){3})(?:/32)?$') { $Matches[1] } } })
+$lectureLibreConfig = @(Get-ValeurConfig $sAuth 'lectureLibre' @() | ForEach-Object { [string]$_ } | Where-Object { $_ })
+# (lot 171) + les télés réglées depuis la page (Réglages › Télé, ou l'assistant) : donnees/tele.json, relu à chaud
+$cheminTele = Join-Path (Join-Path $Racine 'donnees') 'tele.json'
+$demandesTele = [ordered]@{}   # ip -> dernière demande d'une télé tombée sur l'écran de connexion (24 h, 10 au plus)
+$appliquerTele = {
+    $script:lectureLibre = @(@($lectureLibreConfig) + @(Read-AdressesTele $cheminTele) | Select-Object -Unique)
+    # (les adresses seules — « 10.10.108.55 » ou « 10.10.108.55/32 », comme
+    # l'écrit phare-connexion.sh —, pas les plages : celles qu'on attend au mur)
+    $Partage.TeleAdresses = @(if ($lectureProtegee) { $script:lectureLibre | ForEach-Object { if ($_ -match '^(\d{1,3}(?:\.\d{1,3}){3})(?:/32)?$') { $Matches[1] } } })
+}
+$lectureLibre = @()
+& $appliquerTele
 # HTTPS SEULEMENT : ce qui n'arrive ni par le mandataire HTTPS (nginx) ni par la
 # boucle locale (sonde de santé du conteneur) est renvoyé vers `adresseHttps` —
 # sinon un ancien favori en http://…:8777 ferait passer les mots de passe en clair
@@ -6204,6 +6226,16 @@ Write-Host ""
 Write-Host "  Phare — supervision $($Config.organisation.nom)" -ForegroundColor Cyan
 Write-Host "  $prefixe" -ForegroundColor Green
 if ($Demo) { Write-Host "  (mode démonstration — aucun réseau sollicité)" -ForegroundColor Yellow }
+if ($installationNecessaire) {
+    # (lot 171) le code de l'assistant de premier démarrage : ici SEULEMENT (console, docker compose logs phare)
+    Write-Host ''
+    Write-Host "  PREMIER DÉMARRAGE : Phare n'est pas encore configuré." -ForegroundColor Cyan
+    Write-Host "  Ouvrez l'interface dans un navigateur ; l'assistant demande ce code d'installation :" -ForegroundColor Cyan
+    Write-Host ''
+    Write-Host "      Code d'installation : $codeInstallation" -ForegroundColor White
+    Write-Host ''
+    Write-Host "  (il ne vaut que jusqu'à la fin de l'assistant ; un redémarrage en tire un nouveau)" -ForegroundColor Gray
+}
 Write-Host "  Ctrl+C pour arrêter." -ForegroundColor DarkGray
 Write-Host ""
 
@@ -6243,6 +6275,77 @@ try {
                     $ctx.Response.Close()
                 }
                 else { Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes('{"erreur":"Phare se consulte en HTTPS"}')) -Type $typesMime['.json'] -Code 403 }
+            }
+            elseif ($chemin -like '/api/installation*') {
+                # (lot 171) L'ASSISTANT DE PREMIER DÉMARRAGE (moteur/Installation.ps1). Pas de session : le CODE d'installation,
+                # affiché dans la console seule, en tient lieu ; la page qui l'a donné reçoit un jeton (3 h, cookie HttpOnly).
+                $codeI = 200; $repI = $null
+                $ckI = $ctx.Request.Cookies['phare_installation']; $tokI = if ($ckI) { [string]$ckI.Value } else { '' }
+                $ouvertI = [bool]($installationNecessaire -and $tokI -and $jetonsInstallation.ContainsKey($tokI) -and $jetonsInstallation[$tokI] -gt (Get-Date))
+                $lireCorpsI = { $lI = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8); try { $tI = $lI.ReadToEnd(); if ($tI) { $tI | ConvertFrom-Json } else { $null } } catch { $null } finally { $lI.Close() } }
+                if ($chemin -eq '/api/installation' -and $ctx.Request.HttpMethod -eq 'GET') {
+                    $repI = [ordered]@{ necessaire = $installationNecessaire; ouvert = $ouvertI }
+                    if ($ouvertI) { $repI.detection = Get-DetectionInstallation }
+                }
+                elseif (-not $installationNecessaire) { $codeI = 410; $repI = [ordered]@{ ok = $false; erreur = 'Phare est déjà configuré : ses réglages sont dans Réglages, une fois connecté' } }
+                elseif ($ctx.Request.HttpMethod -ne 'POST') { $codeI = 405; $repI = [ordered]@{ ok = $false; erreur = 'méthode refusée' } }
+                elseif ($chemin -eq '/api/installation/code') {
+                    if (Test-AdresseBloquee -Echecs $echecsConnexion -Adresse $ipReq) { $codeI = 429; $repI = [ordered]@{ ok = $false; erreur = "Trop d'essais : réessayez dans quelques minutes" } }
+                    elseif (Test-CodeInstallation -Recu ([string](Get-ValeurConfig (& $lireCorpsI) 'code' '')) -Attendu $codeInstallation) {
+                        $tokN = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant()
+                        $jetonsInstallation[$tokN] = (Get-Date).AddHours(3)
+                        $ctx.Response.AppendHeader('Set-Cookie', "phare_installation=$tokN; Path=/; HttpOnly; SameSite=Strict; Max-Age=10800")
+                        Add-JournalHttp "Assistant de premier démarrage ouvert depuis $ipReq"
+                        $repI = [ordered]@{ ok = $true; detection = (Get-DetectionInstallation) }
+                    }
+                    else {
+                        Add-EchecConnexion -Echecs $echecsConnexion -Adresse $ipReq
+                        Add-JournalHttp "Code d'installation faux depuis $ipReq" -Vers 'echec'
+                        $codeI = 401; $repI = [ordered]@{ ok = $false; erreur = 'Ce code ne correspond pas : relisez-le dans les journaux de Phare' }
+                    }
+                }
+                elseif (-not $ouvertI) { $codeI = 401; $repI = [ordered]@{ ok = $false; erreur = "code d'installation requis" } }
+                elseif ($chemin -eq '/api/installation/essai-snmp') {
+                    # une requête GET de sysDescr par communauté (lecture seule) ; les communautés ne sont pas renvoyées
+                    $qI = & $lireCorpsI; $ipI = [string](Get-ValeurConfig $qI 'ip' '')
+                    if ($ipI -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { $codeI = 400; $repI = [ordered]@{ ok = $false; erreur = 'adresse illisible' } }
+                    else {
+                        $rI = 0
+                        $resI = @(foreach ($cI in @(Get-ValeurConfig $qI 'communautes' @())) { $rI++; if ([string]$cI) { $dI = Test-SnmpInstallation -Ip $ipI -Communaute ([string]$cI); [ordered]@{ rang = $rI; repond = [bool]$dI; description = [string]$dI } } })
+                        $repI = [ordered]@{ ok = $true; ip = $ipI; resultats = @($resI) }
+                    }
+                }
+                elseif ($chemin -eq '/api/installation/essai-annuaire') {
+                    # l'annuaire tel que saisi, et VOTRE compte : la connexion marchera-t-elle après l'assistant ?
+                    $qI = & $lireCorpsI
+                    $servI = @(([string](Get-ValeurConfig $qI 'serveurs' '')) -split '[,;\s]+' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                    $parI = [pscustomobject]@{ serveurs = $servI; port = 636; domaine = [string](Get-ValeurConfig $qI 'domaine' ''); compte = [string](Get-ValeurConfig $qI 'compte' ''); motDePasse = [string](Get-ValeurConfig $qI 'motDePasse' ''); certificat = 'empreinte' }
+                    if (-not $servI.Count -or -not $parI.domaine) { $codeI = 400; $repI = [ordered]@{ ok = $false; motif = 'Indiquez le domaine et au moins un contrôleur de domaine' } }
+                    else {
+                        try {
+                            $resA = Test-IdentifiantsAnnuaire -Parametres $parI -Utilisateur ([string](Get-ValeurConfig $qI 'utilisateur' '')) -MotDePasse ([string](Get-ValeurConfig $qI 'motDePasseUtilisateur' '')) -Groupe ([string](Get-ValeurConfig $qI 'groupe' '')) -Empreintes @{}
+                            $repI = [ordered]@{ ok = [bool]$resA.ok; nom = [string]$resA.nom; motif = [string]$resA.motif }
+                        } catch { $repI = [ordered]@{ ok = $false; motif = $_.Exception.Message } }
+                    }
+                }
+                elseif ($chemin -eq '/api/installation/terminer') {
+                    $qI = & $lireCorpsI
+                    $nomI = if ($qI -and $qI.organisation) { ([string]$qI.organisation.nom).Trim() } else { '' }
+                    if (-not $nomI) { $codeI = 400; $repI = [ordered]@{ ok = $false; erreur = "Le nom de l'organisation manque (étape 1)" } }
+                    elseif (-not @(Get-ValeurConfig $qI 'sites' @()).Count -and -not (Get-ValeurConfig $qI 'prendreAnnuaire' $false)) { $codeI = 400; $repI = [ordered]@{ ok = $false; erreur = "Aucun réseau à relever : ajoutez-en un, ou prenez ceux de l'Active Directory (étape 1)" } }
+                    else {
+                        try {
+                            $fI = Save-Installation -D $qI -Dossier (Join-Path $Racine 'donnees') -Par "l'assistant de premier démarrage ($ipReq)"
+                            Add-JournalHttp "Premier démarrage terminé depuis $ipReq : $(@($fI) -join ', ')"
+                            $repI = [ordered]@{ ok = $true; fichiers = @($fI) }
+                            $script:RedemarrerApresInstallation = $true
+                        } catch { $codeI = 500; $repI = [ordered]@{ ok = $false; erreur = "Enregistrement impossible : $($_.Exception.Message)" } }
+                    }
+                }
+                else { $codeI = 404; $repI = [ordered]@{ ok = $false; erreur = 'inconnu' } }
+                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repI | ConvertTo-Json -Depth 6 -Compress))) -Type $typesMime['.json'] -Code $codeI
+                # l'assistant est terminé : la boucle s'arrête, Phare repart avec ses réglages (fin du script)
+                if ($script:RedemarrerApresInstallation) { Start-Sleep -Milliseconds 400; break }
             }
             elseif ($ctx.Request.HttpMethod -eq 'POST' -and $chemin -eq '/api/connexion') {
                 $ipCli = $ipReq
@@ -6313,11 +6416,39 @@ try {
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes('{"ok":true}')) -Type $typesMime['.json']
             }
             elseif ($chemin -eq '/api/moi') {
+                # (lot 171) une télé (« ?tele=1 ») tombée sur l'écran de connexion : son adresse est proposée dans Réglages › Télé
+                if ([string]$ctx.Request.QueryString['tele'] -eq '1' -and $lectureProtegee -and -not $session -and -not $libreIci) {
+                    $demandesTele[$ipReq] = Get-Date
+                    while ($demandesTele.Count -gt 10) { $demandesTele.RemoveAt(0) }
+                }
                 # (l'organisation et le groupe : pour l'écran de connexion)
                 $m = [ordered]@{ authActive = $authActive; lectureProtegee = $lectureProtegee; connecte = [bool]$session; nom = $(if ($session) { $session.nom } else { $null }); lectureLibre = $libreIci
                     organisation = [string](Get-ValeurConfig (Get-ValeurConfig $Config 'organisation' $null) 'nom' '')
                     groupe = $(if ($authActive) { [string](Get-ValeurConfig $sAuth 'groupe' '') } else { '' }) }
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($m | ConvertTo-Json -Compress))) -Type $typesMime['.json']
+            }
+            elseif ($chemin -eq '/api/tele-acces') {
+                # (lot 171, « si la télé change d'IP, je peux le régler depuis l'interface web ? ») Réglages › Télé : les
+                # adresses en lecture libre (donnees/tele.json, en plus de celles de config.json), appliquées à chaud ; les
+                # télés tombées récemment sur l'écran de connexion, à autoriser d'un clic
+                $codeT = 200; $repT = $null
+                if ($authActive -and -not $session) { $codeT = 401; $repT = [ordered]@{ ok = $false; erreur = 'connexion requise' } }
+                elseif ($ctx.Request.HttpMethod -eq 'POST') {
+                    $lT = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8); $qT2 = $null
+                    try { $qT2 = $lT.ReadToEnd() | ConvertFrom-Json } catch {} finally { $lT.Close() }
+                    $parT = if ($session) { [string]$session.nom } else { "la page ($ipReq)" }
+                    $nT = @(Save-AdressesTele -Chemin $cheminTele -Adresses @(Get-ValeurConfig $qT2 'adresses' @()) -Par $parT)
+                    & $appliquerTele
+                    foreach ($aT in $nT) { if ($demandesTele.Contains($aT)) { $demandesTele.Remove($aT) } }
+                    Add-JournalHttp "Télés en lecture libre : $(if ($nT.Count) { $nT -join ', ' } else { 'aucune' }) (par $parT)"
+                }
+                if (-not $repT) {
+                    $limT = (Get-Date).AddHours(-24)
+                    $repT = [ordered]@{ ok = $true; protegee = [bool]$lectureProtegee; adresses = @(Read-AdressesTele $cheminTele); depuisConfig = @($lectureLibreConfig)
+                        demandes = @(@($demandesTele.Keys) | Where-Object { $demandesTele[$_] -gt $limT } | ForEach-Object { [ordered]@{ ip = [string]$_; le = ([datetime]$demandesTele[$_]).ToString('o') } })
+                        vues = @(@($Partage.TeleVue.Keys) | ForEach-Object { [ordered]@{ ip = [string]$_; le = ([datetime]$Partage.TeleVue[$_]).ToString('o') } }) }
+                }
+                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repT | ConvertTo-Json -Depth 4 -Compress))) -Type $typesMime['.json'] -Code $codeT
             }
             elseif ($authActive -and -not $session -and ($chemin -eq '/api/commande' -or ($lectureProtegee -and -not ($libreIci -and $pourTele) -and $chemin -like '/api/*' -and $chemin -ne '/api/sante'))) {
                 # sans session : les actions sont refusées, et la lecture aussi si
@@ -6740,5 +6871,16 @@ finally {
     Start-Sleep -Milliseconds 300
     Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
     Write-Host "Phare arrêté." -ForegroundColor DarkGray
+}
+# (lot 171) l'assistant de premier démarrage est terminé : Phare repart avec ses réglages. Dans un conteneur, Docker le
+# relance (restart: unless-stopped) ; sinon, il se relance lui-même avec les mêmes paramètres.
+if ($script:RedemarrerApresInstallation) {
+    Write-Host "Premier démarrage terminé : Phare redémarre avec ses réglages." -ForegroundColor Cyan
+    if (-not ([IO.File]::Exists('/.dockerenv') -or $env:container)) {
+        $argsR = @('-NoProfile', '-File', $PSCommandPath, '-Port', [string]$Port); if ($Ecoute) { $argsR += @('-Ecoute', $Ecoute) }; if ($Ouvrir) { $argsR += '-Ouvrir' }; if ($Demo) { $argsR += '-Demo' }
+        if ($env:PHARE_RELANCE_CACHEE -eq '1') { Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $argsR -WindowStyle Hidden | Out-Null }
+        else { Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $argsR | Out-Null }
+    }
+    exit 0
 }
 
