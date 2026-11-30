@@ -2704,6 +2704,8 @@ function Get-MajNsclient {
     if (-not $liste.Count) { return $null }
     $der = @($liste | Sort-Object ver -Descending)[0]
     $parV = [ordered]@{}
+    # (30/11, « quand on passe la souris sur 7 agents, de quel agent il s'agit ? ») lesquels : nom, adresse, site, version
+    $qui = [System.Collections.Generic.List[object]]::new()
     foreach ($r in @($Hotes.Values)) {
         if (-not $r -or $r.local) { continue }
         $v = if ($r.agentVersion) { [string]$r.agentVersion } elseif ($r.metriques -and [string]$r.metriques.source -eq 'agent' -and $r.metriques.version) { [string]$r.metriques.version } else { '' }
@@ -2711,11 +2713,13 @@ function Get-MajNsclient {
         if ([version]$m.Value -ge $der.ver) { continue }
         if (Get-AgentNsclientAncien $r -Versions $Versions) { continue }   # à risque : il a son alerte
         $parV[$m.Value] = 1 + [int]$parV[$m.Value]
+        $qui.Add([ordered]@{ ip = [string]$r.ip; nom = [string]$r.nom; site = [string]$r.site; v = $m.Value })
     }
     $n = 0; foreach ($k in $parV.Keys) { $n += [int]$parV[$k] }
     if (-not $n) { return $null }
     return [ordered]@{ derniere = $der.v; le = $(if ($der.le) { $der.le.ToString('o') } else { '' }); n = $n; notesSecu = [bool]$der.notesSecu
-        versions = @($parV.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { [ordered]@{ v = [string]$_.Key; n = [int]$_.Value } }) }
+        versions = @($parV.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { [ordered]@{ v = [string]$_.Key; n = [int]$_.Value } })
+        machines = @($qui | Sort-Object { if ($_.nom) { $_.nom } else { $_.ip } }) }
 }
 
 function Get-AlertesSuspect {

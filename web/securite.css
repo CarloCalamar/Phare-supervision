@@ -251,6 +251,10 @@
 .sec-maj > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 .sec-maj-i { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 50%; background: var(--accent); color: var(--accent-encre, #fff); font-size: 11px; font-weight: 800; }
 .sec-maj-qui { color: var(--texte-doux); }
+/* (30/11) un compte qui dit, au survol, quelles machines il recouvre (securite.js, montrerBulleQui) */
+.sec-bulle-qui { color: var(--texte); font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: var(--texte-faible); }
+.sec-bulle-qui:hover { text-decoration-color: var(--accent); }
+.sec-bulle .be-liste li { padding: 3px 8px; border-left-color: var(--accent); }
 .sec-maj-note { margin: 10px 0 0; padding: 6px 10px; border-radius: 7px; background: var(--fond-carte); border: 1px solid var(--bord); font-size: 12.5px; color: var(--texte-doux); }
 .sec-maj-etapes { margin: 10px 0 2px; padding-left: 22px; display: grid; gap: 6px; color: var(--texte); line-height: 1.4; }
 /* (lot 167) SNMP par défaut : la liste des appareils, par famille, dans un cadre qui défile */

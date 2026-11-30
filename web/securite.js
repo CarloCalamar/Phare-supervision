@@ -28,6 +28,44 @@
   const nomCourt = (n, ip) => { const t = String(n || ''); return !t ? (ip || '') : (/^\d+\.\d+\.\d+\.\d+$/.test(t) ? t : t.split('.')[0]); };
   let empreinte = '';
 
+  /* (30/11, « quand on passe la souris sur 7 agents, de quel agent il s'agit ? ») une bulle au survol d'un compte : les
+     machines qu'il recouvre. L'élément porte ._bulleQui = { titre, lignes: [{ nom, detail }], pied } ; une seule bulle,
+     à l'allure de celle des pastilles (.bulle-etat), placée sous le compte, au-dessus si la fenêtre manque de hauteur. */
+  let bqEl = null, bqCible = null, bqMin = 0;
+  const BQ_MAX = 12;
+  function cacherBulleQui() { clearTimeout(bqMin); bqMin = 0; bqCible = null; if (bqEl) bqEl.hidden = true; }
+  function montrerBulleQui(c) {
+    const d = c._bulleQui; if (!c.isConnected || !d) return;
+    if (!bqEl) { bqEl = el('div', 'bulle-etat sec-bulle'); bqEl.setAttribute('role', 'tooltip'); bqEl.hidden = true; document.body.append(bqEl); }
+    const b = bqEl; b.textContent = '';
+    const tete = el('div', 'be-tete'); tete.append(el('strong', null, d.titre)); b.append(tete);
+    const ul = el('ul', 'be-liste');
+    for (const l of d.lignes.slice(0, BQ_MAX)) { const li = el('li'); li.append(el('b', null, l.nom)); if (l.detail) li.append(document.createTextNode(' — ' + l.detail)); ul.append(li); }
+    b.append(ul);
+    const pied = [];
+    if (d.lignes.length > BQ_MAX) pied.push('et ' + nb(d.lignes.length - BQ_MAX) + ' autres');
+    if (d.pied) pied.push(d.pied);
+    if (pied.length) b.append(el('div', 'be-pied', pied.join(' · ')));
+    b.classList.remove('en-haut'); b.style.left = '0px'; b.style.top = '0px'; b.hidden = false;
+    const p = c.getBoundingClientRect(), lw = b.offsetWidth, lh = b.offsetHeight;
+    const gauche = Math.max(8, Math.min(p.left - 12, window.innerWidth - lw - 8));
+    let haut = p.bottom + 9;
+    if (haut + lh > window.innerHeight - 8 && p.top - lh - 9 > 8) { haut = p.top - lh - 9; b.classList.add('en-haut'); }
+    b.style.left = Math.round(gauche) + 'px'; b.style.top = Math.round(haut) + 'px';
+    b.style.setProperty('--pointe', Math.round(p.left + Math.min(p.width, 60) / 2 - gauche) + 'px');
+  }
+  document.addEventListener('mouseover', (e) => {
+    const c = e.target && e.target.closest ? e.target.closest('.sec-bulle-qui') : null;
+    if (c === bqCible) return;
+    cacherBulleQui();
+    if (!c || !c._bulleQui) return;
+    bqCible = c; bqMin = setTimeout(() => montrerBulleQui(c), 150);
+  });
+  document.addEventListener('scroll', cacherBulleQui, true);
+  document.addEventListener('mousedown', cacherBulleQui, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cacherBulleQui(); });
+  window.addEventListener('blur', cacherBulleQui);
+
   /* ---- les onglets (13/11) : une page chacun — les avis du CERT-FR, les postes et leurs
      logiciels, l'infrastructure et les sites, le BPDU Guard. Tout s'empilait sur une seule
      page (12,7 écrans à 1920 × 1000). Le dernier onglet ouvert est retenu dans cet onglet
@@ -399,8 +437,15 @@
       const d = el('details', 'sec-maj'); d.dataset.cle = 'maj'; d.open = ouverts.has('maj');
       const sm = el('summary');
       const qd =mj.le ? new Date(mj.le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-      sm.append(el('span', 'sec-maj-i', 'ℹ'), el('b', null, 'NSClient++ ' + mj.derniere + ' est disponible' + (qd ? ' (sortie le ' + qd + ')' : '')),
-        el('span', 'sec-maj-qui', ' — ' + plur(mj.n, 'agent', 'agents') + ' en ' + (mj.versions || []).map(v => v.v + (mj.versions.length > 1 ? ' × ' + v.n : '')).join(', ') + ' : pas de faille connue dans leur version, la mise à jour peut attendre. Comment faire ▾'));
+      // (30/11) « 7 agents » : lesquels, au survol (la bulle) et, ouvert, dans la liste cliquable sous la marche à suivre
+      const agents = [].concat(mj.machines || []).filter(a => a && a.ip);
+      const plusieursV = (mj.versions || []).length > 1;
+      const detailAgent = (a) => [a.site, a.ip, plusieursV ? a.v : ''].filter(Boolean).join(' · ');
+      const nAg = el('span', agents.length ? 'sec-bulle-qui' : null, plur(mj.n, 'agent', 'agents'));
+      if (agents.length) nAg._bulleQui = { titre: plur(agents.length, 'agent', 'agents') + ' à mettre à jour', lignes: agents.map(a => ({ nom: nomCourt(a.nom, a.ip), detail: detailAgent(a) })), pied: 'clic : la liste et la marche à suivre' };
+      const qui = el('span', 'sec-maj-qui', ' — ');
+      qui.append(nAg, document.createTextNode(' en ' + (mj.versions || []).map(v => v.v + (plusieursV ? ' × ' + v.n : '')).join(', ') + ' : pas de faille connue dans leur version, la mise à jour peut attendre. Comment faire ▾'));
+      sm.append(el('span', 'sec-maj-i', 'ℹ'), el('b', null, 'NSClient++ ' + mj.derniere + ' est disponible' + (qd ? ' (sortie le ' + qd + ')' : '')), qui);
       d.append(sm);
       // (ses notes parlent de correctifs de sécurité, sans CVE : on le dit, sans en faire une alerte)
       if (mj.notesSecu) d.append(el('p', 'sec-maj-note', 'Ses notes de version citent des correctifs de sécurité, sans CVE (souvent la console web ou des modules que le kit n’installe pas) : à lire avant de décider — github.com/mickem/nscp/releases/tag/' + mj.derniere + '.'));
@@ -412,6 +457,22 @@
         'Sans attendre un redémarrage : lancer Installer-NSClient.ps1 en administrateur sur le serveur (powershell.exe -ExecutionPolicy Bypass -File …, le script n’étant pas signé). Il garde le mot de passe de l’agent, n’autorise que Phare, ne pose ni console web ni NRPE ; journal : C:\\Windows\\Temp\\nscp-phare.log.',
         'Phare relit chaque agent dans les minutes qui suivent : cette information disparaît quand tous sont à jour.']) ol.append(el('li', null, t));
       d.append(ol);
+      if (agents.length) {
+        const liste = el('div', 'sec-snmp-liste');
+        liste.append(el('p', 'sec-snmp-fam', 'Les agents à mettre à jour (' + nb(agents.length) + ')'));
+        const u = el('ul');
+        for (const a of agents) {
+          const li = el('li');
+          const b = el('button', 'lien-txt'); b.type = 'button'; b.textContent = nomCourt(a.nom, a.ip);
+          b.title = 'Ouvrir la fiche de ' + a.ip;
+          if (typeof ouvrirMachineIp === 'function') b.onclick = () => ouvrirMachineIp(a.ip);   // eslint-disable-line no-undef
+          else b.disabled = true;
+          li.append(b, el('span', 'sec-snmp-ou', [a.site, a.ip].filter(Boolean).join(' · ')), el('span', 'sec-snmp-c', a.v));
+          u.append(li);
+        }
+        liste.append(u);
+        d.append(liste);
+      }
       box.append(d);
     }
     // (lot 167, 27/11 : 23 alertes d'un coup au premier sondage, sa décision « aucune alerte, tout dans Sécurité ») les
