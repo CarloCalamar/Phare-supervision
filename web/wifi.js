@@ -37,7 +37,34 @@
       })
       .catch(() => { enCours = false; });
   }
-  function envoyer(corpsJson, apres) {
+  // (lot 202, « il ne me prend pas les valeurs quand je change, et un énorme décalage entre le clic et le site ») le recalcul
+  // GUETTÉ : après un choix enregistré, la page relit le détail toutes les 400 ms (15 s au plus) jusqu'à voir un calcul plus
+  // récent (le serveur, réveillé, le refait aussitôt) — plus d'attente du prochain état, ni d'une signature qui ne bougeait pas
+  let guet = 0;
+  function guetterCalcul(avant) {
+    const fin = Date.now() + 15000, mon = ++guet;
+    const tour = () => {
+      if (mon !== guet) return;
+      fetch('/api/wifi-conformite', { cache: 'no-store', credentials: 'same-origin' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => {
+          if (mon !== guet) return;
+          if (d && Array.isArray(d.sites) && d.calcul != null && +d.calcul > avant) {
+            detail = d; suivisEnCours = null; msg = msg.replace(/ — calcul en cours…$/, ' — appliqué.');
+            if (visible()) dessiner(true);
+            const vp = document.getElementById('vuePlan');
+            if (vp && !vp.hidden && typeof rendrePlanSite === 'function') { try { rendrePlanSite(); } catch (e) { /* au prochain état */ } }   // eslint-disable-line no-undef
+            return;
+          }
+          if (Date.now() < fin) setTimeout(tour, 400);
+          else { msg = msg.replace(/ — calcul en cours…$/, ' — enregistré ; le calcul s’affichera au prochain tour de Phare.'); if (visible()) dessiner(true); }
+        })
+        .catch(() => { if (mon === guet && Date.now() < fin) setTimeout(tour, 800); });
+    };
+    setTimeout(tour, 250);
+  }
+  function envoyer(corpsJson, apres, guetter) {
+    const avant = detail && detail.calcul != null ? +detail.calcul : -1;
     fetch('/api/wifi-conformite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(corpsJson) })
       .then(r => r.json().then(d => ({ r, d })).catch(() => ({ r, d: {} })))
       .then(({ r, d }) => {
@@ -45,6 +72,7 @@
         if (!ok) suivisEnCours = null;
         msg = ok ? apres : (r.status === 401 ? 'Connectez-vous pour changer ce réglage.' : 'Refusé : ' + (d.erreur || ('HTTP ' + r.status)));
         dessiner(true);
+        if (ok && guetter) guetterCalcul(avant);
       })
       .catch(() => { suivisEnCours = null; msg = 'Phare ne répond pas.'; dessiner(true); });
   }
@@ -58,6 +86,12 @@
     const pour = w && w.suivis && w.suivis.length ? ' pour ' + noms(w.suivis) : '';
     if (o) o.title = n ? n + ' site' + (n > 1 ? 's' : '') + ' (avec des bornes) s’écarte' + (n > 1 ? 'nt' : '') + ' du site modèle' + pour : '';
   }
+  /* (lot 200, « je la trouve difficilement lisible » → la maquette C, retouchée : « réglez l'option UAPSD plutôt que juste
+     UAPSD ; pourquoi “site” ? ce n'est pas un site ; et où se règle l'option ? ; quand il n'y a aucun site modèle, pouvoir
+     choisir la valeur que je souhaite ») UNE CARTE PAR RÉGLAGE : à gauche, l'option en clair, ce qu'elle fait, où elle se règle
+     dans UniFi ; à droite, la valeur attendue — celle du site modèle, sinon un choix (la plus répandue par défaut) ; dessous,
+     chaque valeur trouvée ailleurs, avec ses sites. En haut, l'essentiel en grand ; en bas, les sites conformes et la largeur
+     des bornes en une ligne (le tableau ne revient qu'en cas d'écart). */
   function dessiner(forcer) {
     const c = corps(); if (!c) return;
     const cle = sig + '|' + sansBorne() + '|' + msg + '|' + (etatW ? etatW.erreur : '') + '|' + (suivisEnCours ? suivisEnCours.join(',') : '-');
@@ -75,160 +109,159 @@
     const bornes = {}; for (const s of d.sites) bornes[s.desc] = s.bornes;
     const garde = (site) => sansBorne() || bornes[site] > 0;
     const marque = (site) => site + (bornes[site] > 0 ? '' : '°');
-    const pastilles = (sites) => { const sp = el('span', 'wc-sites'); for (const s of sites) sp.append(el('span', 'wc-site' + (bornes[s] > 0 ? '' : ' sans'), marque(s))); return sp; };
-    if (sous) sous.textContent = 'Contrôleur lu le ' + dateFr(d.lu) + (d.erreurLecture ? ' — dernière relecture en échec : ' + d.erreurLecture : '') + '. Une information, pas une alerte : rien n’est changé dans UniFi.';
-    // la barre : le site modèle, la relecture, les sites sans borne
-    const barre = el('div', 'wc-barre');
-    const lab = el('label', 'wc-modele'); lab.append(el('span', null, 'Site modèle'));
-    const sel = el('select'); sel.setAttribute('aria-label', 'Site modèle');
-    const o0 = el('option', null, 'aucun : la valeur la plus répandue'); o0.value = ''; sel.append(o0);
-    for (const s of (d.choix || [])) { const o = el('option', null, s); o.value = s; sel.append(o); }
-    sel.value = d.modele || '';
-    sel.onchange = () => { msg = 'Site modèle enregistré : le calcul est refait au prochain tour de Phare.'; envoyer({ modele: sel.value }, msg); };
-    lab.append(sel);
-    const rel = el('button', 'btn-secondaire', 'Relire maintenant'); rel.type = 'button';
-    rel.onclick = () => { rel.disabled = true; envoyer({ relire: true }, 'Relecture demandée : une à deux minutes.'); };
-    const cb = el('label', 'wc-case'); const ci = el('input'); ci.type = 'checkbox'; ci.checked = sansBorne();
-    ci.onchange = () => { try { localStorage.setItem(CLE_SANS_BORNE, ci.checked ? '1' : '0'); } catch (e) { /* navigation privée */ } dessiner(true); };
-    cb.append(ci, document.createTextNode(' Montrer aussi les sites sans borne (°)'));
-    barre.append(lab, rel, cb);
-    c.append(barre);
-    // (lot 181) les réseaux suivis : une puce par réseau Wi-Fi du contrôleur
-    const suivis = suivisEnCours || d.suivis || [];
-    const ls = el('div', 'wc-suivis'); ls.setAttribute('role', 'group'); ls.setAttribute('aria-label', 'Réseaux Wi-Fi suivis');
-    ls.append(el('span', 'wc-suivis-t', 'Réseaux suivis'));
-    for (const ss of (d.ssids || [])) {
-      const b = el('button', 'wc-puce', ss); b.type = 'button'; b.setAttribute('aria-pressed', suivis.includes(ss) ? 'true' : 'false');
-      b.onclick = () => {
-        const nv = suivis.includes(ss) ? suivis.filter(x => x !== ss) : suivis.concat([ss]);
-        suivisEnCours = nv;
-        envoyer({ suivis: nv }, nv.length ? 'Réseaux suivis enregistrés : le calcul est refait au prochain tour de Phare.' : 'Aucun réseau coché : tout compte de nouveau (au prochain tour de Phare).');
-      };
-      ls.append(b);
-    }
-    if (!suivis.length) ls.append(el('span', 'wc-suivis-aide', 'aucun coché : tous les réseaux et les réglages du site comptent'));
-    c.append(ls);
-    if (msg) c.append(el('p', 'wc-msg', msg));
+    const pastilles = (sites) => { const sp = el('div', 'wc2-pills'); for (const s of sites) sp.append(el('span', 'wc2-pill' + (bornes[s] > 0 ? '' : ' sans'), marque(s))); return sp; };
+    if (sous) sous.textContent = '';
     const focus = (d.suivis || []).length > 0;
-    const r = d.resume || {};
-    c.append(el('p', 'wc-resume', (d.modele ? 'Comparé au site modèle « ' + d.modele + ' »' : 'Pas de site modèle : chaque paramètre est comparé à sa valeur la plus répandue') +
-      (focus ? ', pour ' + noms(d.suivis) + ' et les réglages du site' : '') + ' — ' +
-      pl(r.sitesEcarts || 0, 'site', 'sites') + ' avec bornes sur ' + nb(r.sitesAvecBornes) + ' s’en écarte' + ((r.sitesEcarts || 0) > 1 ? 'nt' : '') + (r.erreursSites ? ' ; ' + pl(r.erreursSites, 'site illisible', 'sites illisibles') : '') + '.'));
-    // L'ordre : le ou les réseaux suivis, puis les réglages du site et la largeur des bornes (ils valent pour TOUS les réseaux du
-    // site, toujours montrés : « ce n'est pas un SSID »), puis les autres réseaux Wi-Fi, repliés quand des réseaux sont suivis.
-    const resteCorps = el('div', 'wc-reste-corps');
-    let nReste = 0, nReseauxHaut = 0;
-    // un bloc « réseau » : sa présence sur les sites face au modèle (absent / en plus)
-    const blocPresence = (liste, titre, cible) => {
-      if (!liste.length) return;
-      const sec = el('section', 'wc-groupe');
-      sec.append(el('h4', null, titre + ' — ' + pl(liste.length, 'réseau', 'réseaux')));
-      const ul = el('ul', 'wc-params');
-      for (const [nom, v] of liste) {
-        const li = el('li'); const t = el('div', 'wc-p');
-        t.append(el('strong', null, nom), el('span', 'wc-ref', v.absent.length ? 'diffusé par le modèle' : 'absent du modèle'));
-        li.append(t);
-        for (const k of ['absent', 'en plus']) {
-          if (!v[k].length) continue;
-          const l = el('div', 'wc-ecart'); l.append(el('span', 'wc-val', k), el('span', 'wc-n', '(' + v[k].length + ')'), pastilles(v[k])); li.append(l);
-        }
-        ul.append(li);
-      }
-      sec.append(ul); cible.append(sec);
-    };
-    // un groupe de paramètres (un réseau Wi-Fi, ou les réglages du site)
-    const blocParams = (titre, ps, cible, classe) => {
-      const sec = el('section', 'wc-groupe' + (classe ? ' ' + classe : ''));
-      sec.append(el('h4', null, titre + ' — ' + pl(ps.length, 'paramètre différent', 'paramètres différents')));
-      const ul = el('ul', 'wc-params');
-      for (const p of ps) {
-        const li = el('li');
-        const t = el('div', 'wc-p');
-        t.append(el('strong', null, p.nom), el('span', 'wc-ref', (p.source === 'modele' ? 'modèle : ' : 'le plus répandu : ') + p.ref + ' (' + pl(p.refSites, 'site', 'sites') + ')'));
-        li.append(t);
-        for (const e of p.ecarts) {
-          const l = el('div', 'wc-ecart');
-          l.append(el('span', 'wc-val', e.valeur), el('span', 'wc-n', '(' + e.sites.length + ')'), pastilles(e.sites));
-          li.append(l);
-        }
-        ul.append(li);
-      }
-      sec.append(ul); cible.append(sec);
-    };
-    // les réseaux Wi-Fi du modèle absents d'un site, et ceux qu'un site a en plus (comptés site par site par le moteur)
+    const suivis = suivisEnCours || d.suivis || [];
+    const estSsid = (g) => g.startsWith('« ');
+    const nomSsid = (g) => g.replace(/^« /, '').replace(/ »$/, '');
+    // les réglages en écart, sur les sites gardés ; ceux qui comptent (réseaux suivis, réglages généraux) d'abord
+    const params = (d.parametres || []).map(p => Object.assign({}, p, { ecarts: p.ecarts.map(g => ({ valeur: g.valeur, sites: g.sites.filter(garde) })).filter(g => g.sites.length) })).filter(p => p.ecarts.length);
+    const haut = params.filter(p => !estSsid(p.groupe) || !focus || estSuivi(p));
+    const bas = focus ? params.filter(p => estSsid(p.groupe) && !estSuivi(p)) : [];
     const reseaux = new Map();
     for (const s of d.sites) for (const e of (s.ecarts || [])) {
       if (e.groupe !== 'Réseaux Wi-Fi' || !garde(s.desc)) continue;
       if (!reseaux.has(e.nom)) reseaux.set(e.nom, { absent: [], 'en plus': [], suivi: estSuivi(e) });
       (reseaux.get(e.nom)[e.valeur] || []).push(s.desc);
     }
-    // les paramètres, par groupe : les réseaux Wi-Fi (« « X » »), puis les réglages du site
-    const groupes = new Map();
-    for (const p of (d.parametres || [])) {
-      const ecarts = p.ecarts.map(g => ({ valeur: g.valeur, sites: g.sites.filter(garde) })).filter(g => g.sites.length);
-      if (!ecarts.length) continue;
-      if (!groupes.has(p.groupe)) groupes.set(p.groupe, []);
-      groupes.get(p.groupe).push(Object.assign({}, p, { ecarts }));
+    const presHaut = [...reseaux].filter(([, v]) => !focus || v.suivi), presBas = focus ? [...reseaux].filter(([, v]) => !v.suivi) : [];
+    const sitesG = d.sites.filter(s => garde(s.desc));
+    const enEcart = sitesG.filter(s => s.nSuivis > 0), conformes = sitesG.filter(s => !s.nSuivis);
+
+    // ---- le bandeau : l'essentiel en grand, les réglages à droite ----
+    const ban = el('div', 'wc2-ban');
+    const chiffres = el('div', 'wc2-chiffres');
+    const ch = (n, lib, niv) => { const b = el('div', 'wc2-ch'); b.dataset.niveau = niv; b.append(el('strong', null, nb(n)), el('span', null, lib)); return b; };
+    chiffres.append(ch(enEcart.length, enEcart.length > 1 ? 'sites s’écartent de l’attendu' : 'site s’écarte de l’attendu', enEcart.length ? 'alerte' : 'ok'),
+      ch(conformes.length, conformes.length > 1 ? 'sites conformes' : 'site conforme', 'ok'),
+      ch(haut.length + presHaut.length, (haut.length + presHaut.length) > 1 ? 'réglages à revoir' : 'réglage à revoir', 'info'));
+    const regl = el('div', 'wc2-regl');
+    const lab = el('label', 'wc2-l'); lab.append(el('span', null, 'Site modèle'));
+    const sel = el('select'); sel.setAttribute('aria-label', 'Site modèle');
+    const o0 = el('option', null, 'aucun : une valeur attendue par réglage'); o0.value = ''; sel.append(o0);
+    for (const s of (d.choix || [])) { const o = el('option', null, s); o.value = s; sel.append(o); }
+    sel.value = d.modele || '';
+    sel.onchange = () => { msg = 'Site modèle « ' + (sel.value || 'aucun') + ' » enregistré — calcul en cours…'; envoyer({ modele: sel.value }, msg, true); };
+    lab.append(sel);
+    const rel = el('button', 'btn-secondaire', 'Relire maintenant'); rel.type = 'button';
+    rel.onclick = () => { rel.disabled = true; envoyer({ relire: true }, 'Relecture demandée : une à deux minutes.'); };
+    const cb = el('label', 'wc-case'); const ci = el('input'); ci.type = 'checkbox'; ci.checked = sansBorne();
+    ci.onchange = () => { try { localStorage.setItem(CLE_SANS_BORNE, ci.checked ? '1' : '0'); } catch (e) { /* navigation privée */ } dessiner(true); };
+    cb.append(ci, document.createTextNode(' sites sans borne (°)'));
+    regl.append(lab, rel, cb);
+    ban.append(chiffres, regl);
+    // (lot 181) les réseaux suivis : une puce par réseau Wi-Fi du contrôleur
+    const ls = el('div', 'wc-suivis wc2-suivis'); ls.setAttribute('role', 'group'); ls.setAttribute('aria-label', 'Réseaux Wi-Fi suivis');
+    ls.append(el('span', 'wc-suivis-t', 'Réseaux Wi-Fi suivis'));
+    for (const ss of (d.ssids || [])) {
+      const b = el('button', 'wc-puce', ss); b.type = 'button'; b.setAttribute('aria-pressed', suivis.includes(ss) ? 'true' : 'false');
+      b.onclick = () => {
+        const nv = suivis.includes(ss) ? suivis.filter(x => x !== ss) : suivis.concat([ss]);
+        suivisEnCours = nv;
+        envoyer({ suivis: nv }, (nv.length ? 'Réseaux suivis enregistrés' : 'Aucun réseau coché : tous comptent') + ' — calcul en cours…', true);
+      };
+      ls.append(b);
     }
-    const estSsid = (g) => g.startsWith('« ');
-    // 1. les réseaux suivis (tous, quand aucun n'est coché)
-    const presHaut = [...reseaux].filter(([, v]) => !focus || v.suivi);
-    blocPresence(presHaut, focus ? 'Présence sur les sites' : 'Réseaux Wi-Fi face au modèle', c);
-    for (const [g, ps] of groupes) {
-      if (!estSsid(g) || (focus && !estSuivi(ps[0]))) continue;
-      blocParams('Réseau Wi-Fi ' + g, ps, c); nReseauxHaut += ps.length;
-    }
-    if (focus && !nReseauxHaut && !presHaut.length) {
-      c.append(el('p', 'wc-ok', 'Sur tous les sites ' + (sansBorne() ? '' : 'qui ont des bornes ') + 'qui le diffusent, ' + noms(d.suivis) + ' est réglé comme le modèle.'));
-    }
-    // 2. les réglages du site : toujours là, à part des réseaux
-    let nSite = 0;
-    for (const [g, ps] of groupes) { if (estSsid(g)) continue; blocParams(g + ' (communs à tous ses réseaux Wi-Fi)', ps, c, 'wc-site-reglages'); nSite += ps.length; }
-    if (!focus && !nReseauxHaut && !presHaut.length && !nSite) c.append(el('p', 'wc-ok', 'Tous les sites ' + (sansBorne() ? '' : 'qui ont des bornes ') + 'sont réglés comme le modèle.'));
-    // 4. (repliés) les autres réseaux Wi-Fi, quand des réseaux sont suivis
-    if (focus) {
-      const presBas = [...reseaux].filter(([, v]) => !v.suivi);
-      blocPresence(presBas, 'Présence sur les sites', resteCorps); nReste += presBas.length;
-      for (const [g, ps] of groupes) { if (!estSsid(g) || estSuivi(ps[0])) continue; blocParams('Réseau Wi-Fi ' + g, ps, resteCorps); nReste += ps.length; }
-    }
-    // 3. la largeur réelle des bornes (un réglage du site, toujours montré)
+    if (!suivis.length) ls.append(el('span', 'wc-suivis-aide', 'aucun coché : tous les réseaux comptent'));
+    ban.append(ls);
+    c.append(ban);
+    if (msg) c.append(el('p', 'wc-msg', msg));
+    c.append(el('p', 'wc2-sous', (d.modele ? 'Comparé au site modèle « ' + d.modele + ' »' : 'Sans site modèle : chaque réglage a sa valeur attendue (la plus répandue, ou celle que vous choisissez à droite)') +
+      ' · ' + (focus ? 'réseau' + (d.suivis.length > 1 ? 'x ' : ' ') + noms(d.suivis) + ' et réglages généraux' : 'tous les réseaux Wi-Fi') + ' · ' + pl(sitesG.length, 'site', 'sites') + (sansBorne() ? '' : ' avec bornes') +
+      ' · contrôleur lu le ' + dateFr(d.lu) + (d.erreurLecture ? ' (dernière relecture en échec : ' + d.erreurLecture + ')' : '') + ' · une information : rien n’est changé dans UniFi'));
+
+    // ---- une carte par réglage ----
+    const titreSur = (g) => estSsid(g) ? 'Réseau Wi-Fi « ' + nomSsid(g) + ' »' : 'Réglage général du site UniFi — vaut pour toutes ses bornes et tous ses réseaux Wi-Fi';
+    const carte = (p, cible) => {
+      const k = el('section', 'wc2-reg' + (estSsid(p.groupe) ? '' : ' general'));
+      const g = el('div', 'wc2-reg-g');
+      g.append(el('span', 'wc2-sur', titreSur(p.groupe)), el('h4', null, 'Option « ' + p.nom + ' »'));
+      if (p.quoi) g.append(el('p', 'wc2-quoi', p.quoi.charAt(0).toUpperCase() + p.quoi.slice(1) + '.'));
+      const ou = estSsid(p.groupe) ? 'UniFi Network › Settings › WiFi › ' + nomSsid(p.groupe) + (p.ou ? ' › ' + p.ou : '') : (p.ou ? 'UniFi Network › ' + p.ou : '');
+      if (ou) { const o = el('p', 'wc2-ou'); o.append(el('b', null, 'Où : '), document.createTextNode(ou)); g.append(o); }
+      const a = el('div', 'wc2-att');
+      if (d.modele) {
+        a.append(el('span', 'wc2-att-t', 'Attendu · site modèle ' + d.modele), el('strong', null, p.ref), el('small', null, pl(p.refSites, 'site', 'sites') + ' ainsi'));
+      } else {
+        const id = 'wc2-' + Math.random().toString(36).slice(2, 9);
+        const lt = el('label', 'wc2-att-t', 'Valeur attendue'); lt.htmlFor = id;
+        const s2 = el('select'); s2.id = id;
+        for (const v of (p.valeurs || [])) { const o = el('option', null, v.valeur + ' — ' + pl(v.n, 'site', 'sites') + (v.valeur === p.majorite ? ' (la plus répandue)' : '')); o.value = v.valeur; s2.append(o); }
+        s2.value = p.ref;
+        s2.onchange = () => {
+          s2.disabled = true;
+          const val = s2.value === p.majorite ? '' : s2.value;
+          msg = 'Valeur attendue de « ' + p.nom + ' » : ' + (val ? '« ' + val + ' »' : 'la plus répandue') + ' — calcul en cours…';
+          envoyer({ attendu: { groupe: p.groupe, nom: p.nom, valeur: val } }, msg, true);
+        };
+        a.append(lt, s2, el('small', null, (p.source === 'choisi' ? 'votre choix · ' : 'la plus répandue · ') + pl(p.refSites, 'site', 'sites') + ' ainsi'));
+      }
+      const hd = el('header'); hd.append(g, a); k.append(hd);
+      for (const e of p.ecarts) {
+        const l = el('div', 'wc2-ec');
+        const v = el('div', 'wc2-ec-v'); v.append(el('strong', null, e.valeur), el('span', null, pl(e.sites.length, 'site', 'sites') + ' à passer à « ' + p.ref + ' »'));
+        l.append(v, pastilles(e.sites)); k.append(l);
+      }
+      cible.append(k);
+    };
+    // un réseau Wi-Fi absent d'un site, ou en plus (face au site modèle)
+    const cartePres = ([nom, v], cible) => {
+      const k = el('section', 'wc2-reg');
+      const g = el('div', 'wc2-reg-g');
+      g.append(el('span', 'wc2-sur', 'Réseau Wi-Fi ' + nom), el('h4', null, 'Diffusion du réseau'));
+      g.append(el('p', 'wc2-quoi', 'Le site modèle ' + (v.absent.length ? 'le diffuse : les sites ci-dessous ne le diffusent pas.' : 'ne le diffuse pas : les sites ci-dessous le diffusent en plus.')));
+      const o = el('p', 'wc2-ou'); o.append(el('b', null, 'Où : '), document.createTextNode('UniFi Network › Settings › WiFi')); g.append(o);
+      const a = el('div', 'wc2-att'); a.append(el('span', 'wc2-att-t', 'Attendu · site modèle ' + (d.modele || '')), el('strong', null, v.absent.length ? 'diffusé' : 'absent'));
+      const hd = el('header'); hd.append(g, a); k.append(hd);
+      for (const kk of ['absent', 'en plus']) {
+        if (!v[kk].length) continue;
+        const l = el('div', 'wc2-ec'); const vv = el('div', 'wc2-ec-v'); vv.append(el('strong', null, kk), el('span', null, pl(v[kk].length, 'site', 'sites'))); l.append(vv, pastilles(v[kk])); k.append(l);
+      }
+      cible.append(k);
+    };
+    for (const x of presHaut) cartePres(x, c);
+    for (const p of haut) carte(p, c);
+    if (!haut.length && !presHaut.length) c.append(el('p', 'wc2-ok-gros', '✓ Tous les sites ' + (sansBorne() ? '' : 'qui ont des bornes ') + 'sont réglés comme attendu' + (focus ? ', pour ' + noms(d.suivis) + ' et les réglages généraux.' : '.')));
+
+    // ---- en bas : les sites conformes, la largeur réelle des bornes ----
+    if (conformes.length) { const ok = el('div', 'wc2-ok'); ok.append(el('span', 'wc2-ok-i', '✓'), el('b', null, pl(conformes.length, 'site conforme', 'sites conformes') + ' : '), document.createTextNode(conformes.map(s => marque(s.desc)).join(' · '))); c.append(ok); }
     const lg = (d.largeurs || []).filter(x => garde(x.site));
-    if (lg.length) {
-      const sec = el('section', 'wc-groupe');
-      sec.append(el('h4', null, 'Largeur de canal réelle des bornes, face au défaut de leur site (Default WiFi Speeds)'));
+    const hors = lg.filter(x => x.hors);
+    if (lg.length && !hors.length) {
+      const ok = el('div', 'wc2-ok'); ok.append(el('span', 'wc2-ok-i', '✓'), el('b', null, 'Largeur réelle des bornes : '), document.createTextNode('toutes au défaut de leur site, sur ' + pl(new Set(lg.map(x => x.site)).size, 'site', 'sites') + ' (le détail ne s’affiche qu’en cas d’écart).')); c.append(ok);
+    } else if (hors.length) {
+      const k = el('section', 'wc2-reg general');
+      const g = el('div', 'wc2-reg-g'); g.append(el('span', 'wc2-sur', 'Bornes Wi-Fi'), el('h4', null, 'Largeur de canal réelle, face au défaut du site'), el('p', 'wc2-quoi', 'Des bornes n’utilisent pas la largeur par défaut de leur site (Default WiFi Speeds) : réglée à la main sur la borne, ou imposée par la radio.'));
+      const o = el('p', 'wc2-ou'); o.append(el('b', null, 'Où : '), document.createTextNode('UniFi Network › UniFi Devices › la borne › Settings › Radios')); g.append(o);
+      const hd = el('header'); hd.append(g); k.append(hd);
       const cadre = el('div', 'wc-cadre'); const tb = el('table', 'wc-table');
-      const tr0 = el('tr'); for (const h of ['Site', '2,4 GHz', '5 GHz', '6 GHz']) tr0.append(el('th', null, h));
+      const tr0 = el('tr'); for (const h of ['Site', 'Bande', 'Bornes', 'Défaut du site']) tr0.append(el('th', null, h));
       const th = el('thead'); th.append(tr0); tb.append(th);
       const tbody = el('tbody');
-      const parSite = new Map(); for (const x of lg) { if (!parSite.has(x.site)) parSite.set(x.site, {}); parSite.get(x.site)[x.bande] = x; }
-      for (const [s, bandes] of parSite) {
-        const tr = el('tr'); tr.append(el('td', 'wc-nom', s + ' (' + pl(bornes[s], 'borne', 'bornes') + ')'));
-        for (const b of ['2,4 GHz', '5 GHz', '6 GHz']) {
-          const x = bandes[b]; const td = el('td');
-          if (x) {
-            td.textContent = Object.entries(x.compte).map(([l, n]) => l + ' MHz × ' + n).join(', ');
-            if (x.hors) { td.className = 'wc-hors'; td.title = x.hors + ' borne' + (x.hors > 1 ? 's' : '') + ' hors du défaut du site (' + x.defaut + ' MHz)'; td.append(el('small', null, ' (défaut ' + x.defaut + ')')); }
-          } else td.textContent = '—';
-          tr.append(td);
-        }
+      for (const x of hors) {
+        const tr = el('tr'); tr.append(el('td', 'wc-nom', marque(x.site)), el('td', null, x.bande), el('td', 'wc-hors', Object.entries(x.compte).map(([l, n]) => n + ' en ' + l + ' MHz').join(', ')), el('td', null, x.defaut ? x.defaut + ' MHz' : '—'));
         tbody.append(tr);
       }
-      tb.append(tbody); cadre.append(tb); sec.append(cadre); c.append(sec);
+      tb.append(tbody); cadre.append(tb); k.append(cadre); c.append(k);
     }
-    if (focus && resteCorps.childNodes.length) {
+    // ---- les autres réseaux Wi-Fi, repliés quand des réseaux sont suivis ----
+    if (focus && (presBas.length || bas.length)) {
       const det = el('details', 'wc-reste'); det.open = resteOuvert;
       det.addEventListener('toggle', () => { resteOuvert = det.open; });
       const sm = el('summary');
       const autres = (d.ssids || []).filter(x => !(d.suivis || []).includes(x));
-      sm.append(el('strong', null, 'Autres réseaux Wi-Fi'), el('span', 'wc-reste-n', autres.join(', ') + (nReste ? ' — ' + pl(nReste, 'point différent', 'points différents') : '')));
+      sm.append(el('strong', null, 'Autres réseaux Wi-Fi'), el('span', 'wc-reste-n', autres.join(', ') + ' — ' + pl(presBas.length + bas.length, 'réglage différent', 'réglages différents')));
       const bt = el('span', 'wc-reste-bouton'); bt.append(el('span', 'wc-reste-voir', 'Voir'), el('span', 'wc-reste-replier', 'Replier'), el('span', 'wc-reste-chev', '▾'));
       sm.append(bt);
-      det.append(sm, resteCorps);
+      const rc = el('div', 'wc-reste-corps wc2-reste');
+      for (const x of presBas) cartePres(x, rc);
+      for (const p of bas) carte(p, rc);
+      det.append(sm, rc);
       c.append(det);
     }
-    c.append(el('p', 'conf-source', '° site sans borne : sa configuration n’est émise nulle part. Un réglage absent d’un réseau Wi-Fi (créé avant que l’option existe) compte pour « non ». Les secrets (mots de passe, clés) ne sont jamais lus.'));
+    c.append(el('p', 'conf-source', '° site sans borne : sa configuration n’est émise nulle part. Un réglage absent d’un réseau Wi-Fi (créé avant que l’option existe) compte pour « non ». Les chemins « Où » suivent l’interface d’UniFi Network (en anglais) ; les secrets (mots de passe, clés) ne sont jamais lus.'));
   }
-
   // ------------------------------------------------------------------- l'encart du plan d'un site (la carte) ---
   // Le site UniFi de ce site : celui dont les bornes ont les adresses des machines du plan.
   function encartSite(s, eqs) {

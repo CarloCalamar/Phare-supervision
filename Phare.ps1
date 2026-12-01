@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.42'
+$script:VERSION_PHARE = '2.46'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -146,6 +146,7 @@ $Partage.TachesCompte = $null
 $Partage.WifiConformite = '{}'
 $Partage.WifiModele = Read-ModeleWifi -Chemin $cheminWifiModeleP
 $Partage.WifiSuivis = (@(Read-SuivisWifi -Chemin $cheminWifiModeleP) -join "`n")   # (lot 181) les réseaux suivis, un par ligne
+$Partage.WifiAttendus = (ConvertTo-Json -InputObject (Read-AttendusWifi -Chemin $cheminWifiModeleP) -Compress)   # (lot 200) les valeurs attendues choisies
 $Partage.WifiRelire = $false
 $Partage.VersionPhare = [ordered]@{ numero = $script:VERSION_PHARE; date = $script:DATE_VERSION }
 $Partage.Reseaux    = [hashtable]::Synchronized(@{})
@@ -646,6 +647,7 @@ if ($muettes.Count) {
         # l'interface SNMP par un utilisateur non autorisé à partir de 10.10.254.56 » — un essai à chaque redémarrage de Phare,
         # cinq cet après-midi) : une fois par SEMAINE, à compter du dernier test enregistré, plus à chaque démarrage
         $snmpDefEnVol = $null; $snmpDefProchain = $null
+        $snmpV3EnVol = $null; $snmpV3Prochain = $null   # (lot 199) l'inventaire SNMPv3
         # (lot 165) les versions publiées de NSClient++ (GitHub), une fois par jour, gardées sur disque pour les jours sans Internet
         $cheminNscp = Join-Path $dossierDonnees 'nscp-versions.json'
         $script:NscpVersions = @(); $script:NscpRef = ''
@@ -2424,7 +2426,7 @@ if ($muettes.Count) {
         $cheminWifiLecture = Join-Path $dossierDonnees 'wifi-lecture.json'
         $wifiLecture = $null; try { if ([IO.File]::Exists($cheminWifiLecture)) { $wifiLecture = [IO.File]::ReadAllText($cheminWifiLecture) | ConvertFrom-Json -Depth 40 -DateKind String } } catch {}
         $wifiActif = [bool]$unifiActif -or ($Demo -and $env:PHARE_WIFI_ESSAI -eq '1')
-        $wifiModele = [string]$Partage.WifiModele; $wifiSuivis = [string]$Partage.WifiSuivis; $wifiEnVol = $null; $wifiErreur = ''; $wifiConf = $null; $wifiResume = $null; $wifiARefaire = [bool]$wifiLecture
+        $wifiModele = [string]$Partage.WifiModele; $wifiSuivis = [string]$Partage.WifiSuivis; $wifiAttendus = [string]$Partage.WifiAttendus; $wifiNumCalcul = 0; $wifiEnVol = $null; $wifiErreur = ''; $wifiConf = $null; $wifiResume = $null; $wifiARefaire = [bool]$wifiLecture
         $wifiProchain = (Get-Date).Date.AddHours(6).AddMinutes(30); if ($wifiProchain -le (Get-Date)) { $wifiProchain = $wifiProchain.AddDays(1) }
         $wifiLuLe = if ($wifiLecture) { ConvertTo-DateTache $wifiLecture.lu } else { $null }
         if (-not $wifiLuLe -or ((Get-Date) - $wifiLuLe).TotalHours -ge 24) { $wifiProchain = (Get-Date).AddMinutes(5) }   # rien de frais : dans cinq minutes
@@ -2457,6 +2459,7 @@ if ($muettes.Count) {
             [ordered]@{ id = 'smb1'; nom = 'Test SMBv1'; quoi = 'Machines qui acceptent encore SMBv1'; quand = 'chaque jour'; var = 'smb1EnVol'; prochaine = 'smb1Prochain'; actif = { [bool]$veilleActive } }
             [ordered]@{ id = 'snmpdef'; nom = 'Communautés SNMP par défaut'; quoi = '« public » et « private » encore acceptées (lecture seule, sans les onduleurs)'; quand = 'chaque semaine'; var = 'snmpDefEnVol'; prochaine = 'snmpDefProchain'
                 debutMsg = { param($c) "$([int]$c.n) équipements testés" }; actif = { [bool]$veilleActive } }
+            [ordered]@{ id = 'snmpv3'; nom = 'Inventaire SNMPv3'; quoi = 'Qui parle déjà SNMPv3 (découverte sans secret, sans les onduleurs)'; quand = 'chaque jour'; var = 'snmpV3EnVol'; prochaine = 'snmpV3Prochain'; actif = { [bool]$veilleActive } }   # (lot 199)
             [ordered]@{ id = 'nscp'; nom = 'Versions de NSClient++ (GitHub)'; quoi = 'Dernière version publiée de l''agent, et versions de sécurité'; quand = 'chaque jour'; var = 'nscpEnVol'; prochaine = 'nscpProchain'; actif = { [bool]$veilleActive } }
             [ordered]@{ id = 'empjs'; nom = 'Fichiers JavaScript (jsDelivr)'; quoi = 'Reconnaît les bibliothèques des conteneurs d''après l''empreinte de leurs fichiers'; quand = 'toutes les 10 min tant qu''il en reste'; var = 'empJsEnVol'; prochaine = 'empJsProchain'
                 erreur = { $empJsErreur }; actif = { [bool]$bibActive -and [bool]$bibLues }; pourquoi = { 'en attente du lecteur du serveur' } }
@@ -3587,9 +3590,14 @@ if ($muettes.Count) {
                         elseif ($wifiEnVol -and $maintenant -gt $wifiEnVol.echeance) { try { $wifiEnVol.ps.Stop(); $wifiEnVol.ps.Dispose() } catch {}; $wifiEnVol = $null; $wifiErreur = 'lecture arrêtée : plus de 10 minutes'; $wifiProchain = $maintenant.AddHours(1) }
                         if ([string]$Partage.WifiModele -ne $wifiModele) { $wifiModele = [string]$Partage.WifiModele; $wifiARefaire = $true }
                         if ([string]$Partage.WifiSuivis -cne $wifiSuivis) { $wifiSuivis = [string]$Partage.WifiSuivis; $wifiARefaire = $true }
+                        if ([string]$Partage.WifiAttendus -cne $wifiAttendus) { $wifiAttendus = [string]$Partage.WifiAttendus; $wifiARefaire = $true }   # (lot 200)
                         if ($wifiARefaire -and $wifiLecture) {
                             $wifiARefaire = $false
-                            $wifiConf = Get-ConformiteWifi -Lecture $wifiLecture -Modele $wifiModele -Suivis @($wifiSuivis -split "`n" | Where-Object { $_ })
+                            $attW = @{}; try { if ($wifiAttendus) { $attW = $wifiAttendus | ConvertFrom-Json -AsHashtable } } catch { $attW = @{} }; if ($null -eq $attW) { $attW = @{} }
+                            $wifiConf = Get-ConformiteWifi -Lecture $wifiLecture -Modele $wifiModele -Suivis @($wifiSuivis -split "`n" | Where-Object { $_ }) -Attendus $attW
+                            # (lot 202, « il ne me prend pas les valeurs quand je change ») le numéro du calcul : dans la signature, pour que la
+                            # page relise le détail après CHAQUE recalcul (une valeur attendue choisie n'y figurait pas), et pour qu'elle le guette
+                            $wifiNumCalcul++; $wifiConf.calcul = $wifiNumCalcul
                             # chaque site UniFi ↔ son site dans Phare, d'après l'adresse de ses bornes (l'encart de la carte)
                             $parSitePhare = [ordered]@{}
                             foreach ($sw in $wifiConf.sites) {
@@ -3600,7 +3608,7 @@ if ($muettes.Count) {
                             $wifiConf.erreurLecture = $wifiErreur
                             $Partage.WifiConformite = ConvertTo-Json -InputObject $wifiConf -Depth 10 -Compress
                             $wifiResume = [ordered]@{ lu = $wifiConf.lu; modele = $wifiConf.modele; suivis = @($wifiConf.suivis); sites = $wifiConf.resume.sites; sitesAvecBornes = $wifiConf.resume.sitesAvecBornes; sitesEcarts = $wifiConf.resume.sitesEcarts
-                                erreur = $wifiErreur; parSitePhare = $parSitePhare; sig = "$($wifiConf.lu)|$($wifiConf.modele)|$(@($wifiConf.suivis) -join ',')|$wifiErreur" }
+                                erreur = $wifiErreur; parSitePhare = $parSitePhare; sig = "$($wifiConf.lu)|$($wifiConf.modele)|$(@($wifiConf.suivis) -join ',')|$wifiErreur|$wifiNumCalcul" }
                         }
                         elseif ($wifiResume -and $wifiResume.erreur -ne $wifiErreur) { $wifiARefaire = $true }   # au tour suivant : le détail dit aussi l'échec
                     } catch { $Partage.Erreur = "Conformité Wi-Fi : $($_.Exception.Message)" }
@@ -3910,6 +3918,36 @@ if ($muettes.Count) {
                     }
                     elseif ($snmpDefEnVol -and $maintenant -gt $snmpDefEnVol.echeance) { try { $snmpDefEnVol.ps.Stop(); $snmpDefEnVol.ps.Dispose() } catch {}; $snmpDefEnVol = $null }
 
+                    # 4 bis. (lot 199, « on pourrait voir aussi le SNMPv3 ? » — l'inventaire d'abord) QUI PARLE DÉJÀ SNMPv3 : la
+                    #    découverte v3 (sans utilisateur ni secret, lecture seule) des mêmes équipements que le test ci-dessus, une
+                    #    fois par jour — 10 minutes après le démarrage si rien n'a encore été inventorié
+                    if ($null -eq $snmpV3Prochain) {
+                        $dernierV3 = @($hotes.Values | Where-Object { $_.Contains('snmpV3') -and $_.snmpV3 -and $_.snmpV3.le } | ForEach-Object { ConvertTo-DateLue $_.snmpV3.le } | Where-Object { $_ } | Sort-Object -Descending)
+                        $snmpV3Prochain = if ($dernierV3.Count) { ([datetime]$dernierV3[0]).AddDays(1) } else { $maintenant.AddMinutes(10) }
+                    }
+                    if ($null -eq $snmpV3EnVol -and $maintenant -ge $snmpV3Prochain) {
+                        $snmpV3Prochain = $maintenant.AddDays(1)
+                        $ipsV3 = @($hotes.Values | Where-Object { -not $_.local -and [string]$_.etat -eq 'ok' -and [string]$_.type -ne 'Onduleur' -and -not ($_.Contains('unifi') -and $_.unifi) -and (($_.Contains('snmpCommOk') -and $_.snmpCommOk) -or ($_.Contains('snmp') -and $_.snmp -and $_.snmp.atteignable) -or [string]$_.type -eq 'Imprimante') } | ForEach-Object { [string]$_.ip })
+                        if ($ipsV3.Count) {
+                            $psV3 = & $nouveauTravail $script:TravailSnmpV3
+                            $null = $psV3.AddArgument($ipsV3).AddArgument(1200)
+                            $snmpV3EnVol = @{ ps = $psV3; async = $psV3.BeginInvoke(); echeance = $maintenant.AddMinutes(30); n = $ipsV3.Count }
+                        }
+                    }
+                    elseif ($snmpV3EnVol -and $snmpV3EnVol.async.IsCompleted) {
+                        $rV3 = $null
+                        try { $o = $snmpV3EnVol.ps.EndInvoke($snmpV3EnVol.async); if ($o -and $o.Count) { $rV3 = $o[0] } } catch {}
+                        try { $snmpV3EnVol.ps.Dispose() } catch {}
+                        $nV3 = $snmpV3EnVol.n; $snmpV3EnVol = $null
+                        if ($rV3) {
+                            $leV3 = (Get-Date).ToString('o'); $nPrets = 0
+                            foreach ($k in @($rV3.Keys)) { if ($hotes.Contains($k)) { $x3 = $rV3[$k]; $hotes[$k].snmpV3 = [ordered]@{ actif = [bool]$x3.actif; moteur = [string]$x3.moteur; fab = $x3.fab; le = $leV3 }; if ($x3.actif) { $nPrets++ } } }
+                            & $ajouter ([pscustomobject]@{ date = $leV3; libelle = "Sécurité : $nV3 équipement(s) interrogés sur SNMPv3 (découverte, sans secret), $nPrets déjà prêt(s)"; categorie = 'Phare'; de = $null; vers = 'info' })
+                            & $sauverHotes
+                            try { & $calculerSecurite } catch {}
+                        }
+                    }
+                    elseif ($snmpV3EnVol -and $maintenant -gt $snmpV3EnVol.echeance) { try { $snmpV3EnVol.ps.Stop(); $snmpV3EnVol.ps.Dispose() } catch {}; $snmpV3EnVol = $null }
                     # 5. (lot 165) les versions publiées de NSClient++, une fois par jour (six heures plus tard après un échec)
                     if ($null -eq $nscpEnVol -and $maintenant -ge $nscpProchain -and -not $Demo) {
                         $nscpProchain = $maintenant.AddHours(24)
@@ -6052,6 +6090,8 @@ if ($muettes.Count) {
                                 niveau = [string]$_.niveau; roles = @($_.roles)
                                 metriques = $_.metriques; snmp = $_.snmp
                                 silenceJusqua = [string]$_.silenceJusqua
+                                # (lot 200) la version SNMP employée, et si son moteur SNMPv3 répond (l'inventaire du lot 199)
+                                snmpV3 = $_.snmpV3; snmpCommOk = $_.snmpCommOk; imprimante = $(if ($_.imprimante) { [ordered]@{ lu = $_.imprimante.lu; version = [string]$_.imprimante.version } } else { $null })
                                 # (lot 189, « la conso PoE et le débit », d'un switch et d'une borne) le PoE, le débit de la
                                 # liaison montante, et ce que le contrôleur UniFi dit d'une borne — l'essentiel seulement
                                 poe = $_.poe
@@ -7484,6 +7524,22 @@ try {
                         $parW = if ($session) { [string]$session.nom } else { "la page ($ipReq)" }
                         if ($null -eq $qW) { $codeW = 400; $repW = [ordered]@{ ok = $false; erreur = 'envoi illisible' } }
                         elseif ([bool](Get-ValeurConfig $qW 'relire' $false)) { $Partage.WifiRelire = $true; $repW = [ordered]@{ ok = $true }; Add-JournalHttp "Conformité Wi-Fi : relecture du contrôleur demandée (par $parW)" }
+                        elseif ($qW.PSObject.Properties.Name -contains 'attendu') {
+                            # (lot 200, « quand il n'y a aucun site modèle, pouvoir choisir la valeur que je souhaite ») { "attendu": { "groupe",
+                            # "nom", "valeur" } } : la valeur attendue d'un réglage — une valeur vue sur au moins un site ; '' : la plus répandue
+                            $gA = [string]$qW.attendu.groupe; $nA = [string]$qW.attendu.nom; $vA = [string]$qW.attendu.valeur
+                            $pA = $null; try { $pA = @(([string]$Partage.WifiConformite | ConvertFrom-Json).parametres | Where-Object { [string]$_.groupe -ceq $gA -and [string]$_.nom -ceq $nA })[0] } catch {}
+                            if (-not $pA) { $codeW = 400; $repW = [ordered]@{ ok = $false; erreur = 'réglage inconnu' } }
+                            elseif ($vA -and -not @($pA.valeurs | Where-Object { [string]$_.valeur -ceq $vA }).Count) { $codeW = 400; $repW = [ordered]@{ ok = $false; erreur = 'valeur jamais vue pour ce réglage' } }
+                            else {
+                                $attA = Read-AttendusWifi -Chemin $cheminWifiModeleP
+                                if ($vA) { $attA["$gA|$nA"] = $vA } elseif ($attA.ContainsKey("$gA|$nA")) { $attA.Remove("$gA|$nA") }
+                                Save-ModeleWifi -Chemin $cheminWifiModeleP -Site ([string]$Partage.WifiModele) -Par $parW -Suivis @(([string]$Partage.WifiSuivis) -split "`n" | Where-Object { $_ }) -Attendus $attA
+                                $Partage.WifiAttendus = (ConvertTo-Json -InputObject $attA -Compress)
+                                Add-JournalHttp "Conformité Wi-Fi : valeur attendue de « $nA » ($gA) : $(if ($vA) { "« $vA »" } else { 'la plus répandue' }) (par $parW)"
+                                $repW = [ordered]@{ ok = $true }
+                            }
+                        }
                         elseif ($qW.PSObject.Properties.Name -contains 'suivis') {
                             # (lot 181) les réseaux Wi-Fi suivis ({ "suivis": ["FMT-WIFIINTERNE"] } ; [] = tous) : des réseaux que le contrôleur a
                             $sW = @(@($qW.suivis) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
@@ -7510,6 +7566,9 @@ try {
                             }
                         }
                     }
+                    # (lot 202, « un énorme décalage entre le clic et le site ») le collecteur, réveillé tout de suite (une commande sans effet) :
+                    # il refait le calcul au tour qui part aussitôt, au lieu d'attendre la fin de sa pause
+                    if ($repW -and $repW.ok) { try { $Partage.Commandes.Enqueue('{"type":"reveil"}') } catch {} }
                     Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repW | ConvertTo-Json -Compress))) -Type $typesMime['.json'] -Code $codeW
                 }
                 else { Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes([string]$Partage.WifiConformite)) -Type $typesMime['.json'] }

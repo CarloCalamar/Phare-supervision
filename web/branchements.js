@@ -140,6 +140,8 @@
     else if (x.port === '?') t.push('Port inconnu : le contrôleur UniFi le voit derrière ce switch, sans en connaître la prise');
     else if (x.port) t.push('Branché sur le port ' + x.port + (m.branchement && m.branchement.vitesse ? ' à ' + vitesse(m.branchement.vitesse) : ''));
     if (d) t.push('Débit : ↓ ' + debit(d[0]) + ' reçu, ↑ ' + debit(d[1]) + ' envoyé (contrôleur UniFi)');
+    // (lot 200) la version SNMP employée par Phare (app.js : snmpDe)
+    if (!m.pseudo && typeof snmpDe === 'function') { const sB = snmpDe(m); if (sB) t.push(snmpLong(sB)); }   // eslint-disable-line no-undef
     if (!m.pseudo) t.push('Clic : ouvrir sa fiche');
     n.title = t.filter(Boolean).join('\n');
     return n;

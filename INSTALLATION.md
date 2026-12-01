@@ -137,7 +137,8 @@ un parc fictif sans toucher au réseau). `Lancer Phare.cmd` et `Lancer Phare (d�
   chaque équipement retient celle qui lui a répondu. Lecture seule : Phare ne fait **jamais** de SET.
 - **Listes de contrôle** : autorisez l'adresse du serveur de Phare sur chaque équipement.
 - **SNMP v1/v2c** : la communauté passe en clair — réservez-le au réseau d'administration (Phare ne parle pas encore
-  SNMPv3).
+  SNMPv3 ; l'inventaire quotidien dit déjà quels équipements y sont prêts, dans Sécurité › Mises à jour et hygiène,
+  sans aucun réglage). Gardez la communauté v2c tant que Phare ne lit pas en v3.
 - **Traps** (facultatif, `traps.actif`, UDP 162) : déclarez le serveur de Phare comme destinataire des traps sur
   les onduleurs et les switchs ; un incident est alors vu en secondes au lieu d'attendre la lecture suivante.
 - **Test des communautés par défaut** : une fois par semaine, Phare essaie « public » et « private » (lecture seule)
@@ -207,8 +208,8 @@ qui tournent, alertes en grand, fenêtre « hors service » ; la nuit, l'écran 
 - **UniFi** (`unifi`) : bornes, switchs, clients, branchements, et le SSID et les débits de chaque client (vue
   « Branchements » du plan d'un site) — rien d'autre à installer. Le même compte (lecture seule suffit) sert à la
   **conformité Wi-Fi** (Sécurité › Wi-Fi) : chaque matin à 06:30, les réseaux Wi-Fi, réglages et radios de tous les
-  sites du contrôleur, sans aucun champ secret (`donnees/wifi-lecture.json`) ; le site modèle se choisit dans la page
-  (`donnees/wifi-modele.json`).
+  sites du contrôleur, sans aucun champ secret (`donnees/wifi-lecture.json`) ; le site modèle et les valeurs
+  attendues choisies réglage par réglage se règlent dans la page (`donnees/wifi-modele.json`).
 - **Baux DHCP** (serveur DHCP Windows) : `outils/dhcp/Installer-Phare-Baux-DHCP.ps1` sur le serveur DHCP pousse ses
   baux vers Phare (`dhcp.jeton` dans `config.json`, le même jeton dans le script ; `-Phare https://votre-phare`).
 - **Conteneurs Docker** (onglet Sécurité › Conteneurs, tuile Docker de l'accueil) : sur l'hôte Docker, depuis

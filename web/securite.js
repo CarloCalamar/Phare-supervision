@@ -713,7 +713,7 @@
     // (lot 188, « tout rassembler dans le même bloc ») le SNMP par défaut n'a plus ses deux lignes ici (« 23 », « 97 ») : tout
     // est dans le bloc « SNMP par défaut » plus bas ; une ligne seulement quand le test n'a rien trouvé
     if (typeof x.snmpDefaut === 'number' && !x.snmpDefaut && !x.snmpDefautImprimantes) ligne(ul, 'ok', '0', 'communauté SNMP par défaut', x.snmpDefautTestes ? 'aucune sur ' + nb(x.snmpDefautTestes) + ' équipements testés' : 'test une fois par jour (« public », « private », en lecture seule)', null);
-    if (x.snmpClair) ligne(ul, 'info', nb(x.snmpClair), 'équipements lus en SNMP v1/v2c', 'la communauté passe en clair sur le réseau : à réserver au réseau d’administration (SNMPv3 chiffre, Phare ne le parle pas encore)', null);
+    if (x.snmpClair) ligne(ul, 'info', nb(x.snmpClair), 'équipements lus en SNMP v1/v2c', 'la communauté passe en clair sur le réseau : à réserver au réseau d’administration' + (x.snmpV3Testes ? ' — ' + nb(x.snmpV3Prets || 0) + ' déjà prêts pour SNMPv3 (détail plus bas)' : ' (SNMPv3 chiffre ; l’inventaire de qui le parle déjà passe une fois par jour)'), null);
     const certs = (etat.certificats || []).filter(ce => ce.etat === 'alerte' || ce.etat === 'critique');
     if (certs.length) ligne(ul, 'alerte', nb(certs.length), 'certificats expirés ou bientôt', certs.slice(0, 4).map(ce => String(ce.libelle || '').split(' · ')[0]).join(', '), null);
     const hs = etat.ecarts && etat.ecarts.nbServicesHorsSchema;
@@ -811,6 +811,36 @@
           u.append(li);
         }
         if (l === sdI && nI > sdI.length) u.append(el('li', 'sec-snmp-plus', '… et ' + plur(nI - sdI.length, 'autre')));
+        liste.append(u);
+      }
+      d.append(liste);
+      box.append(d);
+    }
+    // (lot 199, « on pourrait voir aussi le SNMPv3, pour plus de sécurité ? » — l'inventaire d'abord) qui parle déjà SNMPv3,
+    // par modèle : la découverte v3 (sans secret) une fois par jour. Une information : la marche vers le v3, pas une alerte
+    const pm = [].concat(x.snmpV3ParModele || []).filter(m => m && m.modele);
+    if (x.snmpV3Testes && pm.length) {
+      const d = el('details', 'sec-maj sec-snmp sec-v3'); d.dataset.cle = 'snmpv3'; d.open = ouverts.has('snmpv3');
+      const sm = el('summary');
+      sm.append(el('span', 'sec-maj-i', 'ℹ'), el('b', null, 'SNMPv3 : ' + nb(x.snmpV3Prets || 0) + ' équipement' + ((x.snmpV3Prets || 0) > 1 ? 's' : '') + ' sur ' + nb(x.snmpV3Testes) + ' déjà prêt' + ((x.snmpV3Prets || 0) > 1 ? 's' : '')),
+        el('span', 'sec-maj-qui', ' — en v1/v2c, la communauté passe en clair sur le réseau ; le v3 authentifie (SHA) et chiffre (AES). Par modèle ▾'));
+      d.append(sm);
+      d.append(el('p', 'sec-maj-note', '« Prêt » : le moteur SNMPv3 de l’équipement répond (une découverte sans utilisateur ni secret, une fois par jour, en lecture seule ; sans les onduleurs). Il reste à y créer un utilisateur v3 en lecture seule — et Phare ne lit pas encore en v3 : c’est l’étape suivante.'));
+      const liste = el('div', 'sec-snmp-liste');
+      for (const m of pm) {
+        liste.append(el('p', 'sec-snmp-fam', m.modele + ' — ' + nb(m.prets) + ' sur ' + nb(m.n) + ' prêt' + (m.prets > 1 ? 's' : '')));
+        const sans = [].concat(m.sans || []).filter(a => a && a.ip);
+        if (!sans.length) continue;
+        const u = el('ul');
+        for (const a of sans) {
+          const li = el('li');
+          const b = el('button', 'lien-txt'); b.type = 'button'; b.textContent = nomCourt(a.nom, a.ip); b.title = 'Ouvrir la fiche de ' + a.ip;
+          if (typeof ouvrirMachineIp === 'function') b.onclick = () => ouvrirMachineIp(a.ip);   // eslint-disable-line no-undef
+          else b.disabled = true;
+          li.append(b, el('span', 'sec-snmp-ou', [a.site, a.ip].filter(Boolean).join(' · ')), el('span', 'sec-snmp-c', 'sans v3'));
+          u.append(li);
+        }
+        if (m.n - m.prets > sans.length) u.append(el('li', 'sec-snmp-plus', '… et ' + plur(m.n - m.prets - sans.length, 'autre')));
         liste.append(u);
       }
       d.append(liste);

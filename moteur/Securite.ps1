@@ -693,6 +693,62 @@ $script:TravailSnmpDefaut = {
     return $res
 }
 
+# (lot 199, « on pourrait voir aussi le SNMPv3, pour plus de sécurité ? » — « inventaire d'abord ») QUI PARLE DÉJÀ SNMPv3 :
+# la « découverte » que tout gestionnaire SNMPv3 envoie avant de s'authentifier — un GET sans utilisateur ni secret
+# (noAuthNoPriv, drapeau « reportable »). Un équipement dont le moteur v3 est actif répond par un REPORT qui porte son
+# identifiant de moteur (msgAuthoritativeEngineID) ; sinon il se tait. Rien n'est lu, rien n'est écrit, aucun secret ne
+# part. Une fois par jour, en douceur (20 à la fois). Rend @{ ip = [ordered]@{ actif = bool; moteur = 'hex'; fab = n° IANA } }.
+$script:TravailSnmpV3 = {
+    param($Ips, $DelaiMs = 1200)
+    Set-StrictMode -Off
+    if ($env:PHARE_DEMO -eq '1') { $Ips = @(@($Ips) | Where-Object { [string]$_ -match '^127\.' }) }   # (verrou de la démonstration)
+    function _len([int]$n) { if ($n -lt 0x80) { return , [byte[]]@([byte]$n) }; $b = [System.Collections.Generic.List[byte]]::new(); $v = $n; while ($v -gt 0) { $b.Insert(0, [byte]($v -band 0xFF)); $v = $v -shr 8 }; $b.Insert(0, [byte](0x80 -bor $b.Count)); return , $b.ToArray() }
+    function _tlv([byte]$t, [byte[]]$c) { if ($null -eq $c) { $c = [byte[]]@() }; $l = _len $c.Length; $r = New-Object byte[] (1 + $l.Length + $c.Length); $r[0] = $t; [Array]::Copy($l, 0, $r, 1, $l.Length); [Array]::Copy($c, 0, $r, 1 + $l.Length, $c.Length); return , $r }
+    function _cat([object[]]$m) { $t = 0; foreach ($x in $m) { $t += $x.Length }; $r = New-Object byte[] $t; $p = 0; foreach ($x in $m) { [Array]::Copy([byte[]]$x, 0, $r, $p, $x.Length); $p += $x.Length }; return , $r }
+    function _int([int]$v) { $b = [BitConverter]::GetBytes([int32]$v); [Array]::Reverse($b); $i = 0; while ($i -lt 3 -and (($b[$i] -eq 0 -and $b[$i + 1] -lt 0x80) -or ($b[$i] -eq 0xFF -and $b[$i + 1] -ge 0x80))) { $i++ }; return , (_tlv 0x02 ([byte[]]$b[$i..3])) }
+    function _rd([byte[]]$b, [int]$p) { if ($p + 2 -gt $b.Length) { return $null }; $t = $b[$p]; $l = [int]$b[$p + 1]; $p += 2; if ($l -band 0x80) { $n = $l -band 0x7F; $l = 0; for ($i = 0; $i -lt $n; $i++) { $l = ($l -shl 8) -bor $b[$p]; $p++ } }; if ($p + $l -gt $b.Length) { return $null }; return @{ tag = $t; deb = $p; fin = $p + $l } }
+    $res = @{}
+    $liste = @($Ips | Where-Object { $_ })
+    for ($d = 0; $d -lt $liste.Count; $d += 20) {
+        $tranche = @($liste[$d..([math]::Min($d + 20, $liste.Count) - 1)])
+        $envois = @{}
+        foreach ($ip in $tranche) {
+            $id = Get-Random -Minimum 1000 -Maximum 2000000000
+            $usm = _tlv 0x30 (_cat @((_tlv 0x04 ([byte[]]@())), (_int 0), (_int 0), (_tlv 0x04 ([byte[]]@())), (_tlv 0x04 ([byte[]]@())), (_tlv 0x04 ([byte[]]@()))))
+            $scoped = _tlv 0x30 (_cat @((_tlv 0x04 ([byte[]]@())), (_tlv 0x04 ([byte[]]@())), (_tlv 0xA0 (_cat @((_int $id), (_int 0), (_int 0), (_tlv 0x30 ([byte[]]@())))))))
+            $glob = _tlv 0x30 (_cat @((_int $id), (_int 65507), (_tlv 0x04 ([byte[]]@(4))), (_int 3)))
+            $pkt = _tlv 0x30 (_cat @((_int 3), $glob, (_tlv 0x04 $usm), $scoped))
+            $u = [System.Net.Sockets.UdpClient]::new()
+            try { $u.Connect([string]$ip, 161); $null = $u.Send($pkt, $pkt.Length); $envois[[string]$ip] = @{ u = $u; t = $u.ReceiveAsync() } } catch { try { $u.Dispose() } catch {}; $res[[string]$ip] = [ordered]@{ actif = $false; moteur = ''; fab = $null } }
+        }
+        $taches = @($envois.Values | ForEach-Object { $_.t })
+        if ($taches.Count) { try { [void][System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]$taches, $DelaiMs) } catch {} }
+        foreach ($ip in @($envois.Keys)) {
+            $e = $envois[$ip]; $moteur = ''; $fab = $null
+            if ($e.t.Status -eq 'RanToCompletion') {
+                try {
+                    $b = [byte[]]$e.t.Result.Buffer
+                    $s = _rd $b 0; $p = $s.deb
+                    $v = _rd $b $p; $p = $v.fin                 # version (3)
+                    $g = _rd $b $p; $p = $g.fin                 # msgGlobalData
+                    $sp = _rd $b $p                             # msgSecurityParameters (OCTET STRING)
+                    $us = _rd $b $sp.deb                        # sa séquence USM
+                    $ei = _rd $b $us.deb                        # msgAuthoritativeEngineID
+                    if ($ei -and $ei.fin -gt $ei.deb) {
+                        $eid = [byte[]]$b[$ei.deb..($ei.fin - 1)]
+                        $moteur = ($eid | ForEach-Object { '{0:x2}' -f $_ }) -join ''
+                        if ($eid.Length -ge 4) { $fab = [int](([int]($eid[0] -band 0x7F) -shl 24) -bor ([int]$eid[1] -shl 16) -bor ([int]$eid[2] -shl 8) -bor [int]$eid[3]) }
+                    }
+                } catch {}
+            }
+            $res[$ip] = [ordered]@{ actif = [bool]$moteur; moteur = $moteur; fab = $fab }
+            try { $e.u.Dispose() } catch {}
+        }
+        Start-Sleep -Milliseconds 60
+    }
+    return $res
+}
+
 function Get-ExpositionSecu {
     param($Hotes)
     Set-StrictMode -Off
@@ -743,6 +799,15 @@ function Get-ExpositionSecu {
         agentDerniere = [string](@(@($script:NscpVersions) | Where-Object { $_ -and $_.v } | Sort-Object { try { [version]([regex]::Match([string]$_.v, '\d+\.\d+\.\d+(\.\d+)?').Value) } catch { [version]'0.0' } } -Descending | Select-Object -First 1).v)   # (lot 165)
         agentsMaj = (Get-MajNsclient -Hotes $Hotes)   # (lot 166) l'information « nouvelle version disponible », sans risque connu
         snmpDefaut = $snmpDefaut.Count; snmpDefautImprimantes = $snmpDefautImpr.Count; snmpDefautTestes = @($recs | Where-Object { $_.snmpDefaut }).Count; agentsAnciens = $agents05.Count; snmpClair = $snmpClair.Count
+        # (lot 199, l'inventaire SNMPv3) parmi les équipements lus en v1/v2c, ceux dont le moteur v3 répond déjà (prêts pour
+        # la bascule : un utilisateur v3 à créer), par modèle — les autres sont à activer d'abord, ou ne le savent pas
+        # (lot 200) sans les appareils UniFi : le contrôleur les décrit, Phare ne les lit pas en SNMP
+        snmpV3Testes = @($snmpClair | Where-Object { $_.snmpV3 -and -not $_.unifi }).Count
+        snmpV3Prets = @($snmpClair | Where-Object { $_.snmpV3 -and $_.snmpV3.actif -and -not $_.unifi }).Count
+        snmpV3ParModele = @($snmpClair | Where-Object { $_.snmpV3 -and -not $_.unifi } | Group-Object { if ($_.identite -and $_.identite.produit) { [string]$_.identite.produit } else { [string]$_.type } } | Sort-Object Count -Descending | Select-Object -First 30 | ForEach-Object {
+                $pasPrets = @($_.Group | Where-Object { -not $_.snmpV3.actif })
+                [ordered]@{ modele = [string]$_.Name; n = $_.Count; prets = $_.Count - $pasPrets.Count
+                    sans = @($pasPrets | Select-Object -First 6 | ForEach-Object { [ordered]@{ ip = [string]$_.ip; nom = [string]$_.nom; site = [string]$_.site } }) } })
         # (lot 167, « aucune alerte, tout dans Sécurité ») la liste des appareils, pour la marche à suivre de la page
         snmpDefautListe = @($snmpDefaut | Sort-Object { [string]$_.type }, { [string]$_.site }, { [string]$_.nom } | Select-Object -First 300 | ForEach-Object {
                 [ordered]@{ ip = [string]$_.ip; nom = [string]$_.nom; site = [string]$_.site; type = [string]$_.type

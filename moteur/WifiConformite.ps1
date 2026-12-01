@@ -173,14 +173,70 @@ $script:TravailLectureWifi = {
     return $res
 }
 
-# Les groupes d'une table site → valeur, comparés à une référence (celle du modèle, sinon la plus répandue).
+# (lot 200, « j'aimerais, quand il n'y a aucun site modèle, pouvoir choisir la valeur que je souhaite » ; « réglez l'option
+# UAPSD plutôt que juste UAPSD, ce n'est pas parlant — et où se règle l'option ? ») CE QUE FAIT CHAQUE RÉGLAGE, ET OÙ IL SE
+# RÈGLE dans UniFi Network : « ou » est la partie de l'écran d'un réseau Wi-Fi (Settings › WiFi › <réseau> › …) ou le
+# chemin d'un réglage général du site UniFi (un « site » UniFi : le regroupement du contrôleur, ses réglages valent pour
+# toutes ses bornes et tous ses réseaux Wi-Fi).
+$script:WIFI_AIDE = @{
+    'Actif' = @{ quoi = 'le réseau Wi-Fi est diffusé'; ou = '' }
+    'Réseau (VLAN)' = @{ quoi = 'le réseau (VLAN) où arrivent les appareils connectés'; ou = 'Network' }
+    'Broadcasting APs' = @{ quoi = 'les bornes qui diffusent ce réseau'; ou = 'Broadcasting APs' }
+    'Radio Band' = @{ quoi = 'les bandes de fréquence diffusées'; ou = 'Advanced › Radio Band' }
+    'Advanced' = @{ quoi = 'réglages avancés automatiques ou manuels'; ou = 'Advanced' }
+    'Fast Roaming (802.11r)' = @{ quoi = 'passage rapide d''une borne à l''autre'; ou = 'Advanced (Manual) › Fast Roaming' }
+    'Handoff Suggestions 5 GHz (802.11v)' = @{ quoi = 'en 5 GHz, la borne conseille à l''appareil d''en changer sous ce niveau de signal'; ou = 'Advanced (Manual) › Handoff Suggestions' }
+    'Handoff Suggestions 6 GHz (802.11v)' = @{ quoi = 'en 6 GHz, la borne conseille à l''appareil d''en changer sous ce niveau de signal'; ou = 'Advanced (Manual) › Handoff Suggestions' }
+    'Minimum Data Rate 2.4 GHz' = @{ quoi = 'débit minimal en 2,4 GHz : les appareils trop lointains sont écartés'; ou = 'Advanced (Manual) › Minimum Data Rate Control' }
+    'Minimum Data Rate 5 GHz' = @{ quoi = 'débit minimal en 5 GHz : les appareils trop lointains sont écartés'; ou = 'Advanced (Manual) › Minimum Data Rate Control' }
+    'Multicast Filtering' = @{ quoi = 'filtrage du multicast et du broadcast'; ou = 'Advanced (Manual) › Multicast and Broadcast Control' }
+    'Multicast to Unicast' = @{ quoi = 'le multicast converti en unicast (vidéo, diffusion d''écran)'; ou = 'Advanced (Manual) › Multicast Enhancement' }
+    'Proxy ARP' = @{ quoi = 'la borne répond aux requêtes ARP à la place des appareils'; ou = 'Advanced (Manual) › Proxy ARP' }
+    'Lock 2.4 GHz to Channel 6' = @{ quoi = 'le 2,4 GHz bloqué sur le canal 6 (objets connectés)'; ou = 'Advanced (Manual) › IoT' }
+    'Force WiFi 4 Mode' = @{ quoi = 'mode WiFi 4 forcé (objets connectés anciens)'; ou = 'Advanced (Manual) › IoT' }
+    'DTIM Interval Lock' = @{ quoi = 'intervalle DTIM bloqué (objets connectés)'; ou = 'Advanced (Manual) › IoT' }
+    'Security Protocol' = @{ quoi = 'le chiffrement du réseau'; ou = 'Security Protocol' }
+    'RADIUS Profile' = @{ quoi = 'le serveur d''authentification (RADIUS)'; ou = 'Security Protocol › RADIUS Profile' }
+    'PMF' = @{ quoi = 'protection des trames de gestion (PMF)'; ou = 'Advanced (Manual) › PMF' }
+    'Private Pre-Shared Keys' = @{ quoi = 'une clé Wi-Fi différente par groupe d''appareils'; ou = 'Security Protocol' }
+    'Hide WiFi Name' = @{ quoi = 'nom du réseau masqué'; ou = 'Advanced (Manual) › Hide WiFi Name' }
+    'Client Device Isolation' = @{ quoi = 'les appareils connectés ne se voient pas entre eux'; ou = 'Advanced (Manual) › Client Device Isolation' }
+    'DNS Assistance' = @{ quoi = 'assistance DNS de la borne'; ou = 'Advanced (Manual)' }
+    'MLO' = @{ quoi = 'Multi-Link Operation (WiFi 7)'; ou = 'Advanced (Manual) › MLO' }
+    'Band Steering' = @{ quoi = 'les appareils sont poussés vers le 5 GHz'; ou = 'Advanced (Manual) › Band Steering' }
+    'BSS Transition' = @{ quoi = 'la borne peut guider l''appareil vers une meilleure borne (802.11v)'; ou = 'Advanced (Manual) › BSS Transition' }
+    'UAPSD' = @{ quoi = 'économie d''énergie des appareils (Unscheduled Automatic Power Save Delivery) : utile aux téléphones, gênante pour quelques appareils anciens'; ou = 'Advanced (Manual) › UAPSD' }
+    'MAC Address Filter' = @{ quoi = 'filtrage par adresse MAC'; ou = 'Advanced (Manual) › MAC Address Filter' }
+    'RADIUS MAC Authentication' = @{ quoi = 'authentification des adresses MAC par RADIUS'; ou = 'Advanced (Manual) › RADIUS MAC Authentication' }
+    'Auto 802.11 DTIM Period' = @{ quoi = 'période DTIM automatique ou fixée'; ou = 'Advanced (Manual) › 802.11 DTIM Period' }
+    'NAS ID' = @{ quoi = 'identifiant envoyé au serveur RADIUS'; ou = 'Advanced (Manual) › NAS ID' }
+    'DAS/DAC (CoA)' = @{ quoi = 'changement d''autorisation à la volée par RADIUS (CoA)'; ou = 'Advanced (Manual) › DAS/DAC' }
+    'Show Access Point Name in Beacon' = @{ quoi = 'le nom de la borne annoncé dans ses balises'; ou = 'Advanced (Manual)' }
+    'WiFi Blackout Schedule' = @{ quoi = 'plages horaires où le réseau est coupé'; ou = 'Advanced (Manual) › WiFi Blackout Schedule' }
+    'Channel AI Optimization' = @{ quoi = 'choix automatique des canaux des bornes, la nuit'; ou = 'Settings › WiFi › Channel AI' }
+    'Extended 5 GHz Spectrum (DFS)' = @{ quoi = 'canaux 5 GHz DFS autorisés (plus de canaux, mais coupures possibles près d''un radar)'; ou = 'Settings › WiFi › Channel AI' }
+    'Default WiFi Speeds' = @{ quoi = 'largeur de canal par défaut des bornes, par bande'; ou = 'Settings › WiFi › Default WiFi Speeds' }
+    'Wireless Meshing' = @{ quoi = 'les bornes peuvent se relier entre elles sans câble'; ou = 'Settings › WiFi › Wireless Meshing' }
+    'Device Auto-Recovery' = @{ quoi = 'un appareil qui ne répond plus est redémarré automatiquement'; ou = 'Settings › System › Device Auto-Recovery' }
+    'Power Port Sequencing' = @{ quoi = 'délai entre l''allumage PoE de deux prises d''un switch, au démarrage (évite un pic de courant)'; ou = 'Settings › Networks › Global Switch Settings › Power Port Sequencing' }
+    'Auto STP Edge' = @{ quoi = 'les prises vers des appareils passent d''elles-mêmes en « edge » (STP)'; ou = 'Settings › Networks › Global Switch Settings › Auto STP Edge' }
+    'Link Debounce' = @{ quoi = 'anti-rebond : délai avant de déclarer tombé un lien qui coupe (masque les micro-coupures)'; ou = 'Settings › Networks › Global Switch Settings › Link Debounce' }
+}
+
+# Les groupes d'une table site → valeur, comparés à une référence : celle du site modèle ; sinon (lot 200) la valeur choisie
+# dans la page pour ce réglage, si elle est encore vue quelque part ; sinon la plus répandue. Rend aussi TOUTES les valeurs
+# vues (le choix de la page) et la plus répandue.
 function Get-EcartsParametre {
-    param([System.Collections.Specialized.OrderedDictionary]$Valeurs, [string]$Modele)
+    param([System.Collections.Specialized.OrderedDictionary]$Valeurs, [string]$Modele, [string]$Choisi = '')
     $groupes = @($Valeurs.GetEnumerator() | Group-Object { [string]$_.Value } | Sort-Object Count -Descending)
     if ($groupes.Count -le 1) { return $null }
-    $ref = if ($Modele -and $Valeurs.Contains($Modele)) { [string]$Valeurs[$Modele] } else { [string]$groupes[0].Name }
+    $source = 'majorite'
+    $ref = [string]$groupes[0].Name
+    if ($Modele -and $Valeurs.Contains($Modele)) { $ref = [string]$Valeurs[$Modele]; $source = 'modele' }
+    elseif ($Choisi -and @($groupes | Where-Object { [string]$_.Name -ceq $Choisi }).Count) { $ref = $Choisi; $source = 'choisi' }
     $avec = @($groupes | Where-Object { $_.Name -eq $ref })[0]
-    return [ordered]@{ ref = $ref; refSites = $(if ($avec) { $avec.Count } else { 0 }); source = $(if ($Modele -and $Valeurs.Contains($Modele)) { 'modele' } else { 'majorite' })
+    return [ordered]@{ ref = $ref; refSites = $(if ($avec) { $avec.Count } else { 0 }); source = $source; majorite = [string]$groupes[0].Name
+        valeurs = @(foreach ($g in $groupes) { [ordered]@{ valeur = [string]$g.Name; n = $g.Count } })
         ecarts = @(foreach ($g in $groupes) { if ($g.Name -ne $ref) { [ordered]@{ valeur = [string]$g.Name; sites = @($g.Group | ForEach-Object { [string]$_.Name }) } } }) }
 }
 
@@ -191,7 +247,8 @@ function Get-ConformiteWifi {
     # (lot 181, « ce qui m'intéresse vraiment, c'est FMT-WIFIINTERNE ») $Suivis : les réseaux Wi-Fi suivis. Chaque écart porte
     # « suivi » : faux seulement pour un AUTRE réseau Wi-Fi (ses paramètres, ou lui absent / en plus) ; le résumé ne compte que
     # les suivis. Vide : tout.
-    param($Lecture, [string]$Modele = '', [string[]]$Suivis = @())
+    # (lot 200) $Attendus : la valeur choisie dans la page pour un réglage (« groupe|nom » → valeur), sans site modèle
+    param($Lecture, [string]$Modele = '', [string[]]$Suivis = @(), [hashtable]$Attendus = @{})
     Set-StrictMode -Off
     $res = [ordered]@{ lu = [string]$Lecture.lu; modele = ''; erreur = [string]$Lecture.erreur; parametres = [System.Collections.Generic.List[object]]::new(); sites = [System.Collections.Generic.List[object]]::new(); resume = $null }
     $sites = @($Lecture.sites | Where-Object { $_ -and -not $_.erreur } | Sort-Object { if ([string]$_.desc -match '^(\d+)') { [int]$Matches[1] } else { 99999 } }, { [string]$_.desc })
@@ -210,7 +267,9 @@ function Get-ConformiteWifi {
     $parSite = [ordered]@{}; foreach ($s in $sites) { $parSite[[string]$s.desc] = [System.Collections.Generic.List[object]]::new() }
     $noter = { param($groupe, $nom, $e) if (-not $e) { return }
         $su = [bool](& $estSuivi $groupe $nom)
-        $res.parametres.Add([ordered]@{ groupe = $groupe; nom = $nom; ref = $e.ref; source = $e.source; refSites = $e.refSites; ecarts = $e.ecarts; suivi = $su })
+        $aide = $script:WIFI_AIDE[$nom]
+        $res.parametres.Add([ordered]@{ groupe = $groupe; nom = $nom; ref = $e.ref; source = $e.source; refSites = $e.refSites; ecarts = $e.ecarts; suivi = $su
+                majorite = $e.majorite; valeurs = $e.valeurs; quoi = $(if ($aide) { [string]$aide.quoi } else { '' }); ou = $(if ($aide) { [string]$aide.ou } else { '' }) })   # (lot 200)
         foreach ($g in $e.ecarts) { foreach ($d in $g.sites) { $parSite[$d].Add([ordered]@{ groupe = $groupe; nom = $nom; valeur = $g.valeur; ref = $e.ref; suivi = $su }) } } }
     # 1. chaque réseau Wi-Fi, paramètre par paramètre, sur les sites qui l'ont
     foreach ($ss in $ssids) {
@@ -218,7 +277,7 @@ function Get-ConformiteWifi {
         foreach ($k in $script:WIFI_PARAMS.Keys) {
             $vals = [ordered]@{}
             foreach ($s in $avec) { $w = @($s.wlan | Where-Object { [string]$_.name -eq $ss })[0]; $vals[[string]$s.desc] = ConvertTo-ValeurWifi (& $script:WIFI_PARAMS[$k] $w $s) }
-            & $noter "« $ss »" $k (Get-EcartsParametre -Valeurs $vals -Modele $res.modele)
+            & $noter "« $ss »" $k (Get-EcartsParametre -Valeurs $vals -Modele $res.modele -Choisi ([string]$Attendus["« $ss »|$k"]))
         }
     }
     # les réseaux du modèle absents d'un site, et ceux qu'un site a en plus
@@ -235,7 +294,7 @@ function Get-ConformiteWifi {
     # 2. les réglages du site
     foreach ($k in $script:WIFI_REGLAGES.Keys) {
         $vals = [ordered]@{}; foreach ($s in $sites) { $vals[[string]$s.desc] = ConvertTo-ValeurWifi (& $script:WIFI_REGLAGES[$k] $s) }
-        & $noter 'Réglages du site' $k (Get-EcartsParametre -Valeurs $vals -Modele $res.modele)
+        & $noter 'Réglages du site' $k (Get-EcartsParametre -Valeurs $vals -Modele $res.modele -Choisi ([string]$Attendus["Réglages du site|$k"]))
     }
     # 3. la largeur RÉELLE des bornes, bande par bande, face à la largeur par défaut de leur site
     $largeurs = [System.Collections.Generic.List[object]]::new()
@@ -268,7 +327,7 @@ function Get-ConformiteWifi {
     return $res
 }
 
-# le site modèle choisi dans la page (donnees/wifi-modele.json) : { site; par; le }
+# le site modèle choisi dans la page (donnees/wifi-modele.json) : { site; suivis; attendus; par; le }
 function Read-ModeleWifi {
     param([Parameter(Mandatory)][string]$Chemin)
     Set-StrictMode -Off
@@ -282,8 +341,20 @@ function Read-SuivisWifi {
     if (-not [IO.File]::Exists($Chemin)) { return @() }
     try { return @(@(([IO.File]::ReadAllText($Chemin) | ConvertFrom-Json).suivis) | Where-Object { $_ } | ForEach-Object { [string]$_ }) } catch { return @() }
 }
+# (lot 200) les valeurs attendues choisies dans la page : { « groupe|nom » = valeur }
+function Read-AttendusWifi {
+    param([Parameter(Mandatory)][string]$Chemin)
+    Set-StrictMode -Off
+    $r = @{}
+    if (-not [IO.File]::Exists($Chemin)) { return $r }
+    try { $a = ([IO.File]::ReadAllText($Chemin) | ConvertFrom-Json).attendus; if ($a) { foreach ($p in $a.PSObject.Properties) { if ([string]$p.Value) { $r[[string]$p.Name] = [string]$p.Value } } } } catch {}
+    return $r
+}
 function Save-ModeleWifi {
-    param([Parameter(Mandatory)][string]$Chemin, [string]$Site, [string]$Par, [string[]]$Suivis = @())
-    [IO.File]::WriteAllText("$Chemin.tmp", ([ordered]@{ site = $Site; suivis = @($Suivis | Where-Object { $_ }); par = $Par; le = (Get-Date).ToString('o') } | ConvertTo-Json -Compress))
+    param([Parameter(Mandatory)][string]$Chemin, [string]$Site, [string]$Par, [string[]]$Suivis = @(), [hashtable]$Attendus = $null)
+    # (lot 200) les valeurs attendues : gardées telles quelles si on ne les donne pas
+    if ($null -eq $Attendus) { $Attendus = Read-AttendusWifi -Chemin $Chemin }
+    $att = [ordered]@{}; foreach ($k in @($Attendus.Keys | Sort-Object)) { if ([string]$Attendus[$k]) { $att[[string]$k] = [string]$Attendus[$k] } }
+    [IO.File]::WriteAllText("$Chemin.tmp", ([ordered]@{ site = $Site; suivis = @($Suivis | Where-Object { $_ }); attendus = $att; par = $Par; le = (Get-Date).ToString('o') } | ConvertTo-Json -Compress))
     [IO.File]::Move("$Chemin.tmp", $Chemin, $true)
 }

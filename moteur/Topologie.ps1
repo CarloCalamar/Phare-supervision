@@ -348,8 +348,10 @@ $script:TravailTopologie = {
             $arp = @{}
             # (lot 195) l'ancienne table (ipNetToMediaTable), sinon la nouvelle (ipNetToPhysicalTable : ifIndex.type.longueur.adresse,
             # IPv4 seulement — type 1, longueur 4) : les petits HPE OfficeConnect ne donnaient rien de la première
-            $tArp = @(_table '1.3.6.1.2.1.4.22.1.2' 256); $nouvelle = $false
-            if (-not $tArp.Count) { $tArp = @(_table '1.3.6.1.2.1.4.35.1.4' 256); $nouvelle = $true }
+            # (lot 198) SANS @( ) : _table rend sa liste emballée (« return , $res ») ; @( ) la ré-emballait, et la boucle ne
+            # voyait qu'UN élément — la liste entière : seule une table d'une seule entrée se lisait (11 switchs sur 48)
+            $tArp = _table '1.3.6.1.2.1.4.22.1.2' 256; $nouvelle = $false
+            if (-not $tArp -or $tArp.Count -eq 0) { $tArp = _table '1.3.6.1.2.1.4.35.1.4' 256; $nouvelle = $true }
             foreach ($e in $tArp) {
                 $o = $e.index -split '\.'
                 if ($o.Count -lt 5 -or -not $e.val -or $e.val.Length -ne 6) { continue }

@@ -2423,3 +2423,5 @@ button.cat-tete:hover { background: var(--fond-doux); border-color: var(--bord);
 /* Relevé réseau : champs arrondis, bouton en pilule */
 #vueReleve select, #vueReleve input { border-radius: 12px; }
 #vueReleve .releve-barre button { border-radius: 999px; }
+/* (lot 200) la version SNMP employée par Phare, sur la carte d'un switch du plan et du suivi rapproché */
+.psw-snmp, .ep-snmp { color: var(--texte-faible); white-space: nowrap; }

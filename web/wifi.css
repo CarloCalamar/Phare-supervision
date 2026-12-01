@@ -66,3 +66,50 @@
 .wc-encart-reste > summary { cursor: pointer; color: var(--accent); font-size: 12.5px; }
 .wc-encart-reste > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .wc-encart-reste > .wc-encart { margin-top: 4px; }
+
+/* (lot 200, « je la trouve difficilement lisible » → la maquette C, retouchée) une carte par réglage : à gauche l'option en clair,
+   ce qu'elle fait et où elle se règle ; à droite la valeur attendue (choisie dans la liste sans site modèle) ; dessous, chaque
+   valeur trouvée ailleurs et ses sites. En haut l'essentiel en grand ; en bas, les conformes et la largeur en une ligne. */
+#wifiCorps { display: flex; flex-direction: column; gap: 12px; }
+.wc2-ban { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border: 1px solid var(--bord); border-radius: 14px; background: var(--fond-doux); }
+.wc2-ban > .wc2-chiffres, .wc2-ban > .wc2-regl { min-width: 0; }
+.wc2-chiffres { display: flex; gap: 12px; flex-wrap: wrap; }
+.wc2-ch { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px; border-radius: 12px; background: var(--fond-carte); border: 1px solid var(--bord); min-width: 180px; }
+.wc2-ch strong { font-size: 30px; line-height: 1; font-weight: 750; font-variant-numeric: tabular-nums; }
+.wc2-ch span { font-size: 13px; color: var(--texte-faible); max-width: 130px; line-height: 1.25; }
+.wc2-ch[data-niveau="alerte"] strong { color: var(--etiq-alerte); }
+.wc2-ch[data-niveau="ok"] strong { color: var(--etiq-ok); }
+.wc2-regl { display: flex; gap: 10px 14px; align-items: end; flex-wrap: wrap; }
+.wc2-l { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--texte-faible); font-weight: 600; }
+.wc2-l select, .wc2-att select { min-width: 230px; max-width: 100%; padding: 7px 10px; font: inherit; font-size: 14px; font-weight: 500; border-radius: 9px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte); }
+.wc2-l select:focus-visible, .wc2-att select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wc2-regl .wc-case { padding-bottom: 8px; }
+.wc2-suivis { margin: 0; padding-top: 10px; border-top: 1px dashed var(--bord); }
+.wc2-sous { margin: -2px 2px 2px; font-size: 13px; color: var(--texte-faible); }
+.wc2-reg { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--bord); border-left: 4px solid var(--etiq-info-bord); border-radius: 14px; background: var(--fond-carte); }
+.wc2-reg.general { border-left-color: var(--texte-faible); }
+.wc2-reg > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.wc2-reg-g { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.wc2-sur { font-size: 12px; font-weight: 700; color: var(--texte-faible); }
+.wc2-reg h4 { margin: 0; font-size: 17px; }
+.wc2-quoi { margin: 2px 0 0; font-size: 13.5px; color: var(--texte-doux); }
+.wc2-ou { margin: 2px 0 0; font-size: 12.5px; color: var(--texte-faible); overflow-wrap: anywhere; }
+.wc2-ou b { color: var(--texte-doux); }
+.wc2-att { flex: 0 1 300px; display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: 12px; background: var(--etiq-ok-fond); color: var(--etiq-ok); }
+.wc2-att-t { font-size: 11.5px; font-weight: 750; text-transform: uppercase; letter-spacing: .05em; }
+.wc2-att strong { font-size: 19px; line-height: 1.15; overflow-wrap: anywhere; }
+.wc2-att small { font-size: 12px; opacity: .9; }
+.wc2-att select { min-width: 0; width: 100%; color: var(--texte); }
+.wc2-ec { display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr); gap: 8px 14px; align-items: start; padding-top: 10px; border-top: 1px dashed var(--bord); }
+.wc2-ec-v { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wc2-ec-v strong { font-size: 16px; color: var(--etiq-alerte); overflow-wrap: anywhere; }
+.wc2-ec-v span { font-size: 12.5px; color: var(--texte-faible); }
+.wc2-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.wc2-pill { padding: 4px 10px; border-radius: 8px; border: 1px solid var(--bord); background: var(--fond-doux); font-size: 13px; white-space: nowrap; }
+.wc2-pill.sans { color: var(--texte-faible); border-style: dashed; }
+.wc2-ok { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; background: var(--etiq-ok-fond); font-size: 14px; color: var(--texte); }
+.wc2-ok b, .wc2-ok-i { color: var(--etiq-ok); }
+.wc2-ok-i { font-weight: 800; }
+.wc2-ok-gros { margin: 0; padding: 14px 16px; border-radius: 12px; background: var(--etiq-ok-fond); color: var(--etiq-ok); font-weight: 700; font-size: 15px; }
+.wc2-reste { display: flex; flex-direction: column; gap: 10px; padding: 8px 12px 12px; }
+@media (max-width: 760px) { .wc2-ec { grid-template-columns: 1fr; } .wc2-att { flex-basis: 100%; } }

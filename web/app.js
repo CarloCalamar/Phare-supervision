@@ -802,6 +802,8 @@ function carteSuivi(m, als) {
 
   const sous = document.createElement('p'); sous.className = 'ep-sous';
   sous.textContent = [beau(m.type || 'Hôte'), m.ip, m.site].filter(Boolean).join(' · ');
+  // (lot 200) la version SNMP employée, au bout de la ligne (au survol : le détail)
+  { const sE = snmpDe(m); if (sE && !sE.unifi) { sous.append(document.createTextNode(' · '), Object.assign(document.createElement('span'), { className: 'ep-snmp', textContent: 'SNMP ' + sE.v + (sE.v3 ? ' (v3 prêt)' : ''), title: snmpLong(sE) })); } }
   c.append(sous);
 
   // Les mesures en barres (sa préférence, le 30/10 après-midi : « des barres
@@ -1551,7 +1553,7 @@ const INTITULES = {
   ram: 'Mémoire', cpu: 'CPU', disque: 'Disque',
   ports: 'Ports actifs', modele: 'Modèle', uptime: 'Uptime', services: 'Services détectés',
   roles: 'Rôles', batterie: 'Batterie', svc: 'Services', santePorts: 'Santé des ports', branche: 'Branchement',
-  conso: 'Consommables', logiciel: 'Logiciel', poe: 'PoE',
+  conso: 'Consommables', logiciel: 'Logiciel', poe: 'PoE', snmp: 'SNMP',
   clientsWifi: 'Clients', qualiteWifi: 'Qualité Wi-Fi', cable: 'Câble', fabricant: 'Fabricant', equipement: 'Équipement', liaison: 'Liaison',
   memoire: 'Mémoire', processeur: 'Processeur', stockage: 'Disque C:', bitlocker: 'BitLocker',
   systeme: 'Système', correctifs: 'Correctifs', inventaire: 'Inventaire GLPI',
@@ -1638,27 +1640,29 @@ const BITLOCKER = { oui: { t: '🔒 chiffré', n: 'ok', r: 3 }, partiel: { t: '�
    qualité de son Wi-Fi et son câble ; un routeur sa liaison ; un appareil
    quelconque où il est branché (prise d'un switch ou borne Wi-Fi). */
 function colonnesFamille(f) {
-  if (f === 'reseau') return ['ports', 'santePorts', 'poe', 'branche', 'modele', 'logiciel', 'uptime'];
-  if (f === 'routeurs') return ['liaison', 'ports', 'modele', 'uptime'];
-  if (f === 'nas') return ['modele', 'services', 'branche', 'uptime'];
+  if (f === 'reseau') return ['ports', 'santePorts', 'poe', 'branche', 'modele', 'logiciel', 'snmp', 'uptime'];   // (lot 200) la version SNMP
+  if (f === 'routeurs') return ['liaison', 'ports', 'modele', 'snmp', 'uptime'];
+  if (f === 'nas') return ['modele', 'services', 'branche', 'snmp', 'uptime'];
   // un onduleur : sa batterie d'abord. C'est la seule chose qu'on lui demande.
-  if (f === 'onduleurs') return ['batterie', 'modele', 'uptime'];
+  if (f === 'onduleurs') return ['batterie', 'modele', 'snmp', 'uptime'];
   if (f === 'bornes') return ['clientsWifi', 'qualiteWifi', 'cable', 'branche', 'modele', 'logiciel', 'uptime'];
   // une imprimante : ce qui va manquer d'abord (toner, tambour, bac plein)
-  if (f === 'impr') return ['conso', 'branche', 'modele', 'uptime'];
+  if (f === 'impr') return ['conso', 'branche', 'modele', 'snmp', 'uptime'];
   if (f === 'tel') return ['branche', 'equipement', 'services', 'uptime'];
   if (f === 'mobiles') return ['branche', 'fabricant'];
   // (lot 99) caméras et écrans : ce que c'est, précisément, avant la marque
-  if (f === 'video') return ['branche', 'equipement', 'fabricant', 'services', 'uptime'];
+  if (f === 'video') return ['branche', 'equipement', 'fabricant', 'services', 'snmp', 'uptime'];
   // une console iLO / iDRAC : où elle est branchée, de quelle marque, ce qu'elle offre
-  if (f === 'gestion' || f === 'batiment') return ['branche', 'equipement', 'fabricant', 'services', 'uptime'];
-  if (f === 'autres') return ['branche', 'equipement', 'fabricant', 'services', 'uptime'];
+  if (f === 'gestion' || f === 'batiment') return ['branche', 'equipement', 'fabricant', 'services', 'snmp', 'uptime'];
+  if (f === 'autres') return ['branche', 'equipement', 'fabricant', 'services', 'snmp', 'uptime'];
   // (lot 104) un terminal de paiement : où il est branché, ce que c'est ; une fiche disparue : depuis quand on ne la voit plus
   if (f === 'paiement') return ['branche', 'equipement', 'fabricant'];
-  if (f === 'metier') return ['branche', 'equipement', 'fabricant', 'services'];
+  if (f === 'metier') return ['branche', 'equipement', 'fabricant', 'services', 'snmp'];
   if (f === 'disparus') return ['apparu', 'branche', 'fabricant', 'services'];
   // un serveur se juge d'abord à ce qu'il porte : rôles avant les jauges
-  if (f === 'serveurs') return ['roles', 'svc', 'ram', 'cpu', 'disque'];
+  // (lot 201, « la version SNMP ailleurs, pas seulement pour les switchs ? ») aussi pour les serveurs (Linux lu en SNMP), les consoles,
+  // la GTC, les caméras, les équipements métier et « Autres » ; pas pour les PC, mobiles, paiement (jamais en SNMP) ni les bornes (UniFi)
+  if (f === 'serveurs') return ['roles', 'svc', 'ram', 'cpu', 'disque', 'snmp'];
   // un PC : ce que l'agent GLPI en dit (mémoire, processeur, disque, BitLocker),
   // et la prise (ou la borne) où il est branché
   if (f === 'postes') return ['memoire', 'processeur', 'stockage', 'bitlocker', 'branche'];
@@ -1764,6 +1768,14 @@ function celluleColonne(cle, m) {
     const w = document.createElement('span'); w.className = 'svc-resume';
     w.dataset.niveau = pb.length ? 'alerte' : 'ok';
     w.textContent = pb.length ? '⚠ ' + pb.join(' · ') : '✓ ' + r.macs + ' appareils, ' + r.voisins + ' voisins';
+    td.append(w); return td;
+  }
+  // (lot 200) la version SNMP employée par Phare ; « v3 prêt » quand le moteur SNMPv3 de l'équipement répond déjà
+  if (cle === 'snmp') {
+    const td = document.createElement('td'), s = snmpDe(m);
+    if (!s) { td.className = 'cidr'; td.textContent = '—'; return td; }
+    const w = document.createElement('span'); w.className = 'svc-resume'; if (!s.unifi && (s.v === 'v1' || s.v3)) w.dataset.niveau = s.v === 'v1' ? 'alerte' : 'info';
+    w.textContent = s.unifi ? 'UniFi' : s.v + (s.v3 ? ' · v3 prêt' : ''); w.title = snmpLong(s);
     td.append(w); return td;
   }
   // ce que le switch fournit en PoE, sur son budget (HP lu en SNMP, UniFi par le contrôleur)
@@ -2140,6 +2152,7 @@ const COLONNES_M = {
   ports: { g: 'Réseau', d: 'Ports actifs d’un switch' },
   santePorts: { g: 'Réseau', d: 'Ports en erreur, boucles' },
   poe: { g: 'Réseau', d: 'Consommation PoE d’un switch' },
+  snmp: { g: 'Réseau', d: 'Version SNMP employée par Phare, et SNMPv3 disponible sur l’équipement' },   // (lot 200)
   branche: { g: 'Réseau', d: 'Prise de switch ou borne Wi-Fi' },
   modele: { g: 'Réseau', d: 'Modèle' },
   logiciel: { g: 'Réseau', d: 'Version du logiciel d’un switch ou d’une borne' },
@@ -2213,6 +2226,7 @@ function valeurTriMachine(cle, m) {
       return ds.length ? Math.max(...ds.map(d => 100 - (+d.pctLibre))) : null;
     }
     case 'ports': return (snOk && sn.nbPorts && sn.portsActifs != null) ? +sn.portsActifs : null;
+    case 'snmp': { const s = snmpDe(m); return !s ? null : (s.unifi ? -1 : (s.v === 'v1' ? 0 : 1) + (s.v3 ? 1 : 0)); }   // (lot 200)
     case 'santePorts': {
       const r = m.portsResume; if (!r) return null;
       const boucle = (m.alertesPorts || []).some(a => /boucle/i.test(a.raison)) ? 1 : 0;
@@ -4373,6 +4387,8 @@ function carteCommutateur(sw, interactif = true) {
   }
   b.append(h);
   const ip = document.createElement('div'); ip.className = 'psw-ip'; ip.textContent = sw.ip; b.append(ip);
+  // (lot 200) la version SNMP employée par Phare, à côté de l'adresse (au survol : le détail, SNMPv3 compris)
+  { const sP = snmpDe(sw); if (sP) { const sv = document.createElement('span'); sv.className = 'psw-snmp'; sv.textContent = sP.unifi ? ' · UniFi' : ' · SNMP ' + sP.v + (sP.v3 ? ' · v3 prêt' : ''); sv.title = snmpLong(sP); ip.append(sv); } }
   carte.append(b);
   const sn = sw.snmp;
   if (sn && sn.atteignable) {
@@ -7503,6 +7519,8 @@ function rendreHoteDetail(m) {
   champ(dR, 'Adresse IP', m.ip, { mono: true });
   champ(dR, 'Adresse MAC', m.mac ? String(m.mac).toLowerCase() : '', { mono: true });
   champ(dR, 'Carte réseau', m.fabricant ? m.fabricant + (m.mobile ? ' (mobile)' : '') : (m.mobile ? 'adresse MAC privée (mobile)' : ''));
+  // (lot 200) la version SNMP employée par Phare, et ce que l'inventaire SNMPv3 dit de l'équipement
+  { const sF = snmpDe(m); if (sF) champ(dR, 'SNMP', sF.unifi ? 'par le contrôleur UniFi (pas en SNMP)' : sF.v + ' — la communauté passe en clair' + (sF.v3 === true ? ' · SNMPv3 disponible sur l’équipement (prêt pour la bascule)' : (sF.v3 === false ? ' · SNMPv3 non activé sur l’équipement' : ''))); }
   if (m.branchement) champ(dR, 'Branchement', boiteBranchement(m));
   // (lot 117) son bail DHCP, envoyé par le serveur DHCP (AD1, AD2) : sa carte, le nom qu'il se donne, réservé ou non
   if (m.dhcp && m.dhcp.mac) {
@@ -8729,6 +8747,30 @@ function vlansDuPort(p, d) {
 }
 // (lot 189) des watts à la française : 4,4 — 84
 function wattsFr(x) { return String(Math.round(x * 10) / 10).replace('.', ','); }
+/* (lot 200, « pour le SNMPv3 et autre, il faudrait que sur l'équipement, dans les tableaux, la carte et tout, tu mettes la
+   version du SNMP utilisée par chaque équipement ») la version que Phare EMPLOIE pour le lire (v2c ou v1 : la communauté
+   passe en clair), et ce que l'inventaire SNMPv3 (lot 199) dit de son moteur v3 : { v, v3, unifi } ou null (pas de SNMP). */
+function snmpDe(m) {
+  if (!m) return null;
+  // un appareil UniFi est lu par son contrôleur, jamais en SNMP (une vieille lecture SNMP ne dit rien de ce que Phare emploie)
+  if (m.unifi) return { v: '', v3: null, unifi: true };
+  const v3 = m.snmpV3 ? !!m.snmpV3.actif : null;
+  let v = '';
+  if (m.imprimante && m.imprimante.lu) v = m.imprimante.version || 'v2c';
+  else if (m.snmp && m.snmp.atteignable) v = m.snmp.versionSnmp || 'v2c';
+  else if (m.metriques && m.metriques.disponible && m.metriques.source === 'snmp') v = m.metriques.versionSnmp || 'v2c';
+  else if (m.snmpCommOk) v = 'v2c';
+  if (!v && m.unifi) return { v: '', v3: null, unifi: true };
+  if (!v) return null;
+  return { v, v3, unifi: false };
+}
+function snmpCourt(s) { return !s ? '' : (s.unifi ? 'contrôleur UniFi' : 'SNMP ' + s.v + (s.v3 ? ' · v3 prêt' : '')); }
+function snmpLong(s) {
+  if (!s) return 'Pas lu en SNMP';
+  if (s.unifi) return 'Lu par le contrôleur UniFi, pas en SNMP';
+  return 'Lu en SNMP ' + s.v + ' : la communauté passe en clair sur le réseau' +
+    (s.v3 === true ? ' — son moteur SNMPv3 répond déjà : prêt pour la bascule (un utilisateur v3 à y créer)' : (s.v3 === false ? ' — SNMPv3 n’y est pas activé' : ''));
+}
 function debit(kbps) {
   if (kbps == null) return '—';
   if (kbps >= 1000000) return (Math.round(kbps / 100000) / 10).toString().replace('.', ',') + ' Gb/s';

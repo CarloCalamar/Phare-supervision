@@ -84,7 +84,8 @@ $script:TravailSnmp = {
         } catch { return $null } finally { try { $u.Close() } catch {} }
     }
 
-    $r = [ordered]@{ atteignable = $false; source = 'snmp'; erreur = $null; sysName = $null; sysDescr = $null; sysLocation = $null; uptimeSec = $null; nbPorts = $null; portsActifs = $null; ports = @() }
+    # (lot 200) versionSnmp : la version que Phare emploie pour le lire (ici toujours v2c) — montrée sur la fiche et dans les tableaux
+    $r = [ordered]@{ atteignable = $false; source = 'snmp'; erreur = $null; versionSnmp = 'v2c'; sysName = $null; sysDescr = $null; sysLocation = $null; uptimeSec = $null; nbPorts = $null; portsActifs = $null; ports = @() }
     $d = _get $Hote $Communaute '1.3.6.1.2.1.1.1.0' $DelaiMs
     if ($null -eq $d) { $r.erreur = 'Aucune reponse SNMP (communaute, ACL de l equipement, ou SNMP desactive)'; return $r }
     $r.atteignable = $true
@@ -318,6 +319,7 @@ $script:TravailRessourcesSnmp = {
         }
         if ($null -eq $sys) { $r.erreur = 'Aucune reponse SNMP (communaute, ACL de l equipement, ou SNMP desactive)'; return $r }
         $S.muet = 0; $S.delai = [math]::Max(500, [math]::Min([int]$DelaiMs, 3000))
+        $r.versionSnmp = $(if ($S.version -eq 1) { 'v2c' } else { 'v1' })   # (lot 200) la version qui a répondu
         $r.os = if ($sys -match '^Linux \S+ (\S+)') { 'Linux ' + $Matches[1] } elseif ($sys.Length -gt 90) { $sys.Substring(0, 90).TrimEnd() } else { $sys }
 
         # 2. le stockage (Host-Resources-MIB) : on repère les lignes, puis on ne lit que celles qui servent

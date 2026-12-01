@@ -372,6 +372,11 @@ les **réseaux suivis** (le Wi-Fi interne) : eux seuls comptent, avec les régla
 du site, qui valent pour tous ses réseaux ; les autres SSID sont repliés. C'est
 une information, pas une alerte : rien n'est changé dans UniFi.
 
+Chaque réglage dit en clair ce qu'il fait (UAPSD : « économie d'énergie des
+appareils ») et **où il se règle** dans le contrôleur. Sans site modèle, ou pour s'en écarter, la **valeur
+attendue** se choisit réglage par réglage dans la page ; la comparaison est refaite
+aussitôt et la page l'affiche dans les secondes qui suivent.
+
 ### Branchements : qui est branché où
 
 Le plan d'un site garde sa présentation, et un bouton **Branchements** montre le
@@ -393,6 +398,18 @@ réseau, où « public » donne souvent aussi l'écriture, et les copieurs qui a
 « private », qui permet de les reconfigurer. Ensuite, les imprimantes en « public »
 seul — le réglage d'usine, en lecture seule, moins urgent. Pour chaque famille : la
 marche à suivre et la liste, un clic menant à la fiche de l'appareil.
+
+### SNMPv3 : savoir où la bascule est possible
+
+Phare lit encore les équipements en SNMP v1/v2c, où la communauté passe en clair.
+Pour préparer la bascule, il demande chaque jour à chaque équipement s'il parle
+SNMPv3 : une simple demande de découverte, sans identifiant ni secret (onduleurs et
+équipements UniFi exceptés). Le bloc **SNMPv3** de Sécurité › Mises à jour et
+hygiène compte les équipements prêts, modèle par modèle. La version employée est
+affichée partout : colonne **SNMP** du tableau des machines, fiche, cartes du suivi
+rapproché et du plan, bulle des Branchements (« v2c · v3 prêt », « v1 », « UniFi »).
+Ne retirez pas la communauté v2c tant que Phare ne lit pas en v3 : il perdrait
+l'équipement.
 
 ### Les chiffres de Sécurité, au choix
 
