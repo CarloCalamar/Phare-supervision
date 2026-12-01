@@ -606,6 +606,8 @@ body.cmd-en-cours .pouls { opacity: 1; animation: pouls-attente 1s ease-in-out i
   background: linear-gradient(120deg, var(--etiq-info-fond), transparent);
   border: 1px solid color-mix(in srgb, var(--etiq-info-bord) 26%, var(--bord)); }
 .fp-identite-ic { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--etiq-info); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* (lot 192) le pictogramme d'une étiquette de l'en-tête (« Relié au routeur ») */
+.fp-puce-ic { width: 14px; height: 14px; flex: none; margin: 0 5px 0 -2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .fp-identite .badge-confiance[data-confiance="certain"] { border-color: var(--etiq-info-bord); color: var(--etiq-info); }
 /* (lot 125) sur toute la fiche, les rôles et les liens aussi : plus aucun cyan */
 .fiche-page .role { border-color: var(--etiq-info-bord); color: var(--etiq-info); }
@@ -881,6 +883,9 @@ body.cmd-en-cours .pouls { opacity: 1; animation: pouls-attente 1s ease-in-out i
 .tableau-machines .m-nom { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .tableau-machines .m-nom-t { overflow: hidden; text-overflow: ellipsis; }
 .tableau-machines .m-nom .etoile { flex: none; }
+/* (lot 196) le switch relié au routeur : le pictogramme du routeur après le nom (et l'étoile) */
+.tableau-machines .m-nom .m-routeur { flex: none; display: inline-flex; margin-left: 4px; color: var(--etiq-info); }
+.tableau-machines .m-nom .m-routeur svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tableau-machines .jc { min-width: 0; }
 .jc { display: flex; flex-direction: column; gap: 3px; min-width: 62px; }
 .jc-val { font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1; }

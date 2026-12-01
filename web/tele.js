@@ -860,6 +860,8 @@
   let reveilJusqua = 0;
   function estNuit(d) {
     if (!PLAGE_NUIT || Date.now() < reveilJusqua) return false;
+    // (lot 197) la démonstration se montre à toute heure, week-end compris : pas d'écran de nuit (sauf ?nuit= demandé)
+    if (!new URLSearchParams(location.search).get('nuit')) { try { const e = etatCourant(); if (e && e.demo) return false; } catch (x) { /* pas encore d'état */ } }
     const j = d.getDay(); if (j === 0 || j === 6) return true;
     const m = d.getHours() * 60 + d.getMinutes(), a = PLAGE_NUIT.debut, b = PLAGE_NUIT.fin;
     return a > b ? (m >= a || m < b) : (m >= a && m < b);

@@ -25,6 +25,7 @@ $script:OID_SNMP = [ordered]@{
 # isolé par le collecteur (collecte concurrente, jamais bloquante).
 $script:TravailSnmp = {
     param($Hote, $Communaute, $DelaiMs, $MaxPorts)
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "snmp $Hote`n") } catch {} }; throw 'démonstration : aucune adresse hors de la boucle locale' }   # (verrou de la démonstration)
 
     function _len([int]$n) {
         if ($n -lt 0x80) { return , [byte]$n }
@@ -193,6 +194,7 @@ function Get-MetriquesSnmp {
 $script:TravailRessourcesSnmp = {
     param($Hote, $Communaute, $DelaiMs)
     Set-StrictMode -Off
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "ressources snmp $Hote`n") } catch {} }; throw 'démonstration : aucune adresse hors de la boucle locale' }   # (verrou de la démonstration)
 
     function _len([int]$n) { if ($n -lt 0x80) { return , [byte[]]@([byte]$n) }; $b = [System.Collections.Generic.List[byte]]::new(); $v = $n; while ($v -gt 0) { $b.Insert(0, [byte]($v -band 0xFF)); $v = $v -shr 8 }; $b.Insert(0, [byte](0x80 -bor $b.Count)); return , $b.ToArray() }
     function _tlv([byte]$tag, [byte[]]$c) { if ($null -eq $c) { $c = [byte[]]@() }; $l = _len $c.Length; $r = New-Object byte[] (1 + $l.Length + $c.Length); $r[0] = $tag; [Array]::Copy($l, 0, $r, 1, $l.Length); [Array]::Copy($c, 0, $r, 1 + $l.Length, $c.Length); return , $r }

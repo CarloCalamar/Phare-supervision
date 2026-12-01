@@ -45,6 +45,7 @@ $script:IMPR_SLUG_ERREUR = @{ 1 = 'papier'; 3 = 'toner'; 4 = 'porte'; 5 = 'bourr
 # -Hote peut s'écrire « adresse:port » : réservé aux essais (faux agent local).
 $script:TravailImprimante = {
     param($Hote, [string[]]$Communautes, $DelaiMs)
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "imprimante $Hote`n") } catch {} }; throw 'démonstration : aucune adresse hors de la boucle locale' }   # (verrou de la démonstration)
     Set-StrictMode -Off
 
     # --- codage BER, repris de l'ouvrier de Topologie.ps1 ---

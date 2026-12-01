@@ -10,6 +10,8 @@ config.docker.json
 # mots de passe d'agent), canal (webhooks), profil réseau du parc, référentiel…
 # (le modèle du profil réseau : profil-reseau.exemple.json)
 donnees/
+# les données de la démonstration (Lancer Phare (démo).cmd) : recréées à chaque lancement
+donnees-demo/
 
 # documents propres au parc
 moteur/adressage-dta0008.json

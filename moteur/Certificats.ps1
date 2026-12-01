@@ -9,6 +9,7 @@
 # Ouvrier AUTONOME : connexion TLS, lecture du certificat présenté, rien d'autre.
 $script:TravailCertificat = {
     param($Hote, $Port, $NomServeur, $DelaiMs)
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "certificat $Hote`n") } catch {} }; throw 'démonstration : aucune adresse hors de la boucle locale' }   # (verrou de la démonstration)
     $r = [ordered]@{ ok = $false; erreur = $null; sujet = $null; emetteur = $null; expire = $null; debut = $null; autoSigne = $false; noms = @() }
     $client = [System.Net.Sockets.TcpClient]::new()
     try {

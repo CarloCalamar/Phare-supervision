@@ -12,5 +12,10 @@ sous Windows.
   (`donnees/profil-reseau.json`), Docker, SNMP, agents NSClient++ (kit et GPO), annuaire, HTTPS, mode télé.
 - **[LISEZMOI.md](LISEZMOI.md)** — ce que fait Phare et pourquoi il le fait ainsi.
 
+**Le voir en 3 clics** : bouton « Code » › « Download ZIP », clic droit sur le ZIP › « Extraire tout », puis
+double-clic sur **`Lancer Phare (démo).cmd`** (PowerShell 7 requis). Une organisation et un parc inventés, des mesures
+qui vivent, un serveur puis un site qui tombent et reviennent (alertes, fenêtres de la télé) — rien n'est sondé hors du
+poste. Détails : LISEZMOI, « Lancer ».
+
 Rien de propre à un parc dans ce dépôt : la configuration (`config.json`), les secrets et les données (`donnees/`)
 restent sur le serveur — modèles : `config.exemple.json`, `profil-reseau.exemple.json`.

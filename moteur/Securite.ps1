@@ -665,6 +665,7 @@ $script:TravailVersionsNscp = {
 $script:TravailSnmpDefaut = {
     param($Ips, $Communautes, $DelaiMs = 900)
     Set-StrictMode -Off
+    if ($env:PHARE_DEMO -eq '1') { $Ips = @(@($Ips) | Where-Object { [string]$_ -match '^127\.' }) }   # (verrou de la démonstration)
     function _tlv([byte]$t, [byte[]]$c) { $l = $c.Length; $lb = if ($l -lt 0x80) { @([byte]$l) } else { $x = [System.Collections.Generic.List[byte]]::new(); $v = $l; while ($v -gt 0) { $x.Insert(0, [byte]($v -band 0xFF)); $v = $v -shr 8 }; @([byte](0x80 -bor $x.Count)) + $x.ToArray() }; return @($t) + $lb + $c }
     # sysDescr.0 = 1.3.6.1.2.1.1.1.0, déjà encodé
     $oid = [byte[]](0x06, 0x08, 0x2B, 0x06, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00)

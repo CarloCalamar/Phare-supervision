@@ -71,7 +71,17 @@ dans l'ordre du menu.
   par compte.
 - **Les sites** : l'état de chaque site.
 - **À traiter** : les alertes qui n'ont pas encore été prises en charge.
-- **Suivi rapproché** : les machines épinglées.
+- **Suivi rapproché** : les machines épinglées, chacune avec ses mesures : mémoire, processeur et disque d'un
+  serveur ; ports actifs, consommation PoE (sur le budget du switch) et débit de la liaison montante d'un switch
+  (à la dernière lecture : toutes les 15 min en SNMP, en direct pour un switch UniFi), en jauge sur la vitesse de la
+  prise — et, pour le switch où est branché le routeur du site, ses débits **entrant** et **sortant** en jauge sur le
+  lien du site (100 Mb/s, réglé dans le profil réseau : `routeurs.lienMbps`), sa fiche et sa carte portant le
+  pictogramme « Relié au routeur · port n ». Ce switch est retrouvé seul sur chaque site dont un switch se lit : la
+  table ARP d'un switch donne l'adresse MAC de sa passerelle (le routeur), sa table d'adresses la prise où elle est
+  branchée. S'il change (un autre switch, une autre prise), le journal le dit : « Site : le routeur est maintenant
+  branché sur SW…, port … (avant : …) » ; clients, débit du câble et
+  PoE d'une borne Wi-Fi (les watts seulement si elle est branchée sur un switch UniFi, un switch HP ne les donnant
+  pas prise par prise).
 - **Échéances** : ce qui arrive, daté : disques qui seront pleins au rythme actuel, fins de correctifs de sécurité,
   certificats qui expirent.
 - **Santé de l'infrastructure** : ce qui est en défaut.

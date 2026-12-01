@@ -10,6 +10,11 @@ Set-StrictMode -Version Latest
 
 function Test-Ping {
     param([string]$Hote, [int]$DelaiMs = 1000)
+    # LE VERROU DE LA DÉMONSTRATION (PHARE_DEMO=1, posé par Phare.ps1 -Demo, visible de tous les espaces
+    # d'exécution) : aucune adresse hors de la boucle locale n'est sondée — le parc inventé (10.20.x) reste inventé, même
+    # si une étape l'essayait par mégarde ; chaque refus est noté (PHARE_DEMO_JOURNAL). Le même garde-fou, écrit en entier
+    # (ces fonctions sont recopiées telles quelles dans des tâches de fond), ouvre chaque fonction et tâche qui sonde.
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "Test-Ping $Hote`n") } catch {} }; return -1 }
     try {
         $p = [System.Net.NetworkInformation.Ping]::new()
         $r = $p.Send($Hote, $DelaiMs)
@@ -20,6 +25,7 @@ function Test-Ping {
 
 function Test-Tcp {
     param([string]$Hote, [int]$Port, [int]$DelaiMs = 1500)
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "Test-Tcp $Hote`n") } catch {} }; return $false }   # (verrou de la démonstration)
     $c = [System.Net.Sockets.TcpClient]::new()
     try {
         $iar = $c.BeginConnect($Hote, $Port, $null, $null)
@@ -134,6 +140,7 @@ function Resolve-NetBiosInfos {
     param([string[]]$Adresses, [int]$DelaiMs = 700, [int]$Lot = 64)
     $infos = @{}
     $cibles = @($Adresses | Where-Object { $_ })
+    if ($env:PHARE_DEMO -eq '1') { foreach ($x in @($cibles | Where-Object { [string]$_ -notmatch '^127\.' })) { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "NetBIOS $x`n") } catch {} } }; $cibles = @($cibles | Where-Object { [string]$_ -match '^127\.' }) }   # (verrou de la démonstration)
     if ($cibles.Count -eq 0) { return $infos }
     for ($d = 0; $d -lt $cibles.Count; $d += $Lot) {
         $tranche = @($cibles[$d..([math]::Min($d + $Lot, $cibles.Count) - 1)])
@@ -184,6 +191,7 @@ function Resolve-NomNetBios {
 
 function Test-ResolutionDns {
     param([Parameter(Mandatory)][string]$Serveur, [Parameter(Mandatory)][string]$Nom, [int]$DelaiMs = 2500)
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Serveur -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "DNS $Serveur`n") } catch {} }; return $false }   # (verrou de la démonstration)
     $u = $null
     try {
         # en-tête : identifiant, indicateur « récursion souhaitée », 1 question
@@ -434,92 +442,54 @@ function Test-Infra {
 # --------------------------------------------------------------- mode démo
 
 function Get-InventaireDemo {
-    $modelesSites = @(
-        @{ code = '01'; nom = 'Siège Serveurs';  type = 'serveurs' },
-        @{ code = '08'; nom = 'Massé';            type = 'site' },
-        @{ code = '36'; nom = 'Odyssée Quimper';  type = 'site' },
-        @{ code = '50'; nom = 'Lycée KBZ';        type = 'site' },
-        @{ code = '82'; nom = 'Kerlan';           type = 'site' },
-        @{ code = '240'; nom = 'VPN Mobile';      type = 'vpn' },
-        @{ code = '245'; nom = 'DataCenter HDS';  type = 'datacenter' },
-        @{ code = '253'; nom = 'DMZ';             type = 'dmz' },
-        @{ code = '254'; nom = 'DataCenter FMT';  type = 'datacenter' }
-    )
-    $sites = [System.Collections.Generic.List[object]]::new()
-    foreach ($s in $modelesSites) {
-        $sites.Add([pscustomobject]@{ code = $s.code; nom = $s.nom; cidr = "10.10.$([int]$s.code).0/24"; type = $s.type; note = "Site $($s.nom)" })
-    }
-    # sites génériques, pour un parc de démonstration représentatif (~47 sous-réseaux)
-    $nomsGeneriques = @('Penalle','ITEP MLM','IME','Penanros','Escale','Lanvivan','FJT','Kerborchis','Tigwen','Jarlot',
-        'Missilien','PFS','ATV','SAU','Ancrage','Carhaix','Landivisiau','Ploujean','Gambetta','Dournenez',
-        'Prat Maria','IRIS','Iris Suite','Prévention','Golf KBZ','AMO Lesneven','Concarneau','Plonéour','Kerlan 2','DIAZ',
-        'Avelgenwerzh','Antenne Nord','Antenne Sud','Foyer Est','Foyer Ouest','Relais 1','Relais 2','Relais 3')
-    $codesPris = $modelesSites.code
-    $c = 11; $idx = 0
-    while ($sites.Count -lt 47 -and $idx -lt $nomsGeneriques.Count) {
-        while ("$c" -in $codesPris) { $c++ }
-        $sites.Add([pscustomobject]@{ code = "$c"; nom = $nomsGeneriques[$idx]; cidr = "10.10.$c.0/24"; type = 'site'; note = "Site $($nomsGeneriques[$idx])" })
-        $c++; $idx++
-    }
+    # (lot 197) les sites de la démonstration (moteur/Demo.ps1) : une organisation et des noms inventés — avant, la démo
+    # reprenait des noms de sites de la Fondation
+    $sites = if (Get-Command Get-SitesDemo -ErrorAction Ignore) { @(Get-SitesDemo) } else { @() }
     return [ordered]@{
         disponible  = $true
-        domaine     = 'demo.local'
+        domaine     = 'horizon.local'
         message     = 'Données de démonstration (aucun réseau sollicité).'
-        sites       = @($sites | Sort-Object { [int]$_.code })
+        sites       = $sites
         parc        = @{
-            total = 538; postes = 483; serveurs = 55
+            total = 77; postes = 67; serveurs = 10
             parSysteme = @(
-                [pscustomobject]@{ systeme = 'Windows 11 Entreprise LTSC'; nombre = 316 },
-                [pscustomobject]@{ systeme = 'Windows 10 Entreprise LTSC'; nombre = 151 },
-                [pscustomobject]@{ systeme = 'Windows Server 2019 Standard'; nombre = 27 },
-                [pscustomobject]@{ systeme = 'Windows Server 2016'; nombre = 7 },
-                [pscustomobject]@{ systeme = 'Windows Server 2025 Datacenter'; nombre = 3 },
-                [pscustomobject]@{ systeme = 'Autres'; nombre = 34 }
+                [pscustomobject]@{ systeme = 'Windows 11 Entreprise'; nombre = 51 },
+                [pscustomobject]@{ systeme = 'Windows 10 Entreprise'; nombre = 16 },
+                [pscustomobject]@{ systeme = 'Windows Server 2022 Standard'; nombre = 5 },
+                [pscustomobject]@{ systeme = 'Windows Server 2019 Standard'; nombre = 2 },
+                [pscustomobject]@{ systeme = 'Autres'; nombre = 3 }
             )
         }
         controleurs = @(
-            [pscustomobject]@{ nom = 'ad1.demo.local'; ip = '127.0.0.1'; site = 'DataCenter' },
-            [pscustomobject]@{ nom = 'ad2.demo.local'; ip = '127.0.0.1'; site = 'DataCenter' }
+            [pscustomobject]@{ nom = 'AD-01.horizon.local'; ip = '10.20.254.10'; site = 'Salle-serveurs' },
+            [pscustomobject]@{ nom = 'AD-02.horizon.local'; ip = '10.20.254.11'; site = 'Salle-serveurs' }
         )
     }
 }
 
 function Test-InfraDemo {
     param($Inventaire)
-    # Loopback uniquement : on sonde 127.0.0.1 puis on habille le résultat.
-    $base = Test-Ping -Hote '127.0.0.1' -DelaiMs 500
+    # (lot 197) les contrôles de santé de la démonstration : rien n'est sondé, tout va bien — ce qui tombe, c'est le
+    # scénario du parc (moteur/Demo.ps1) qui le joue, sur les machines elles-mêmes
     $modeles = @(
-        @{ cat = 'Annuaire'; lib = 'ad1.demo.local';        etat = 'ok';       ms = 1 },
-        @{ cat = 'Annuaire'; lib = 'ad2.demo.local';        etat = 'ok';       ms = 2 },
-        @{ cat = 'Réseau';   lib = 'Passerelle Dock';        etat = 'ok';       ms = 1 },
-        @{ cat = 'Réseau';   lib = 'Passerelle Wi-Fi';       etat = 'alerte';   ms = 38 },
-        @{ cat = 'DNS';      lib = 'Résolution via ad1';     etat = 'ok';       ms = 4 },
-        @{ cat = 'DNS';      lib = 'Résolution via ad2';     etat = 'ok';       ms = 5 },
-        @{ cat = 'Bases de données'; lib = 'SQL Siège (SILGEM)'; etat = 'ok';   ms = 3 },
-        @{ cat = 'Bases de données'; lib = 'SQL Paie';       etat = 'critique'; ms = -1 },
-        @{ cat = 'Hyperviseurs'; lib = 'Proxmox HDS';        etat = 'ok';       ms = 2 },
-        @{ cat = 'Services';  lib = 'Portail intranet';      etat = 'ok';       ms = 6 },
-        @{ cat = 'Services';  lib = 'Serveur de fichiers';   etat = 'alerte';   ms = 71 }
+        @{ cat = 'Annuaire'; lib = 'AD-01.horizon.local'; hote = '10.20.254.10'; ms = 1 },
+        @{ cat = 'Annuaire'; lib = 'AD-02.horizon.local'; hote = '10.20.254.11'; ms = 2 },
+        @{ cat = 'DNS'; lib = 'Résolution via AD-01'; hote = '10.20.254.10'; ms = 4 },
+        @{ cat = 'DNS'; lib = 'Résolution via AD-02'; hote = '10.20.254.11'; ms = 5 },
+        @{ cat = 'Bases de données'; lib = 'SQL Server (SRV-SQL)'; hote = '10.20.254.14'; ms = 3 },
+        @{ cat = 'Hyperviseurs'; lib = 'Proxmox HV-01'; hote = '10.20.254.20'; ms = 2 },
+        @{ cat = 'Hyperviseurs'; lib = 'Proxmox HV-02'; hote = '10.20.254.21'; ms = 2 },
+        @{ cat = 'Services'; lib = 'Intranet'; hote = '10.20.254.17'; ms = 6 }
     )
-    # quelques états basculent dans le temps, pour une démonstration vivante
-    $sec = (Get-Date).TimeOfDay.TotalSeconds
-    $bascule = @{ 'Passerelle Wi-Fi' = 40; 'SQL Paie' = 70; 'Serveur de fichiers' = 55 }
     $i = 0
     foreach ($m in $modeles) {
         $i++
-        $etat = $m.etat; $ms = $m.ms
-        if ($bascule.ContainsKey($m.lib)) {
-            $degrade = ([int][math]::Floor($sec / $bascule[$m.lib])) % 2 -eq 1
-            if (-not $degrade) { $etat = 'ok'; $ms = Get-Random -Minimum 2 -Maximum 9 }
-        }
-        if ($ms -ge 0 -and $etat -eq 'ok') { $ms = [int]$ms + (Get-Random -Minimum 0 -Maximum 3) }
         [pscustomobject]@{
-            id = "demo-$i"; categorie = $m.cat; libelle = $m.lib; hote = '127.0.0.1'
-            etat = $etat; ms = $ms; ports = @(); vu = (Get-Date).ToString('o')
+            id = "demo-$i"; categorie = $m.cat; libelle = $m.lib; hote = $m.hote
+            etat = 'ok'; ms = [int]$m.ms + (Get-Random -Minimum 0 -Maximum 3); ports = @(); vu = (Get-Date).ToString('o')
         }
     }
 }
-
 # ====================================================================
 #  Relevé réseau — balayage d'un sous-réseau choisi par l'administrateur.
 #  Ping concurrent par lots, puis sondage TCP des hôtes qui répondent et
@@ -586,6 +556,7 @@ function Get-AdressesCidr {
 
 function Test-Ports {
     param([string]$Hote, [int[]]$Ports, [int]$DelaiMs = 800)
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "Test-Ports $Hote`n") } catch {} }; return @() }   # (verrou de la démonstration)
     $clients = @{}; $tasks = @{}
     foreach ($p in $Ports) {
         $c = [System.Net.Sockets.TcpClient]::new()
@@ -628,6 +599,7 @@ function Step-Decouverte {
     if (-not $Scan -or -not $Scan.enCours) { return }
     $fin = [math]::Min($Scan.index + $Taille, $Scan.adresses.Count)
     $lot = @($Scan.adresses[$Scan.index..($fin - 1)])
+    if ($env:PHARE_DEMO -eq '1') { $lot = @($lot | Where-Object { [string]$_ -match '^127\.' }) }   # en démonstration, rien hors de la boucle locale
 
     # phase 1 : ping du lot, en parallèle
     $pings = @{}
@@ -816,6 +788,7 @@ function Test-PingMulti {
     param([string[]]$Hotes, [int]$DelaiMs = 1500, [int]$Lot = 30)
     $res = @{}
     $liste = @($Hotes)
+    if ($env:PHARE_DEMO -eq '1') { foreach ($x in @($liste | Where-Object { [string]$_ -notmatch '^127\.' })) { $res[[string]$x] = -1; if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "Test-PingMulti $x`n") } catch {} } }; $liste = @($liste | Where-Object { [string]$_ -match '^127\.' }) }   # (verrou de la démonstration)
     for ($d = 0; $d -lt $liste.Count; $d += $Lot) {
         $f = [math]::Min($d + $Lot, $liste.Count) - 1
         $tranche = @($liste[$d..$f])
@@ -1885,6 +1858,7 @@ function Get-PortsRepli {
 function Test-PortsMulti {
     param([hashtable]$Cibles, [int]$DelaiMs = 800)
     $essais = [System.Collections.Generic.List[object]]::new()
+    if ($env:PHARE_DEMO -eq '1' -and $Cibles) { $Cibles = $Cibles.Clone(); foreach ($x in @($Cibles.Keys | Where-Object { [string]$_ -notmatch '^127\.' })) { $Cibles.Remove($x); if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "Test-PortsMulti $x`n") } catch {} } } }   # (verrou de la démonstration)
     foreach ($ip in @($Cibles.Keys)) {
         foreach ($p in @($Cibles[$ip])) {
             $c = [System.Net.Sockets.TcpClient]::new(); $t = $null

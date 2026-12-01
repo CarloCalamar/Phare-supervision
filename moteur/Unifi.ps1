@@ -675,6 +675,7 @@ function ConvertTo-PortsUnifi {
             macs = [int](@($actifs | Where-Object { -not $_.uplink } | ForEach-Object { $_.macs }) | Measure-Object -Sum).Sum
             uplinkKbps = $(if ($up.Count -and $null -ne $up[0].kbpsIn) { [math]::Max([int]$up[0].kbpsIn, [int]$up[0].kbpsOut) } else { $null })
             uplinkNom = $(if ($up.Count) { [string]$up[0].nom } else { '' })
+            uplinkVitesse = $(if ($up.Count -and $up[0].vitesse -gt 0) { [int]$up[0].vitesse } else { $null })   # (lot 191) Mb/s, pour la jauge
         }
     }
 }

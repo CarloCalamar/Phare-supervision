@@ -24,8 +24,23 @@ pwsh -File Phare.ps1 -Ouvrir
 
 Adresse : <http://localhost:8777/>. `Ctrl+C` dans la fenêtre pour arrêter.
 
-Pour une **démonstration** (données fictives, aucun réseau sollicité, états qui
-évoluent toutes les 40 à 70 s) : double-cliquez sur **`Lancer Phare (démo).cmd`**.
+Pour une **démonstration** : double-cliquez sur **`Lancer Phare (démo).cmd`**
+(PowerShell 7 requis ; depuis le ZIP de GitHub, l'extraire d'abord). Tout y est
+inventé : une organisation (Association Horizon), douze sites posés sur la carte
+du Finistère, une salle serveurs, environ 150 équipements — serveurs, postes,
+switchs, bornes Wi-Fi, routeurs, imprimantes, onduleur — dont les mesures suivent
+l'heure de la journée, avec 24 heures de courbes dès le lancement. Un scénario de
+20 minutes recommence sans fin : à 1 minute le serveur de fichiers ne répond plus
+(alerte confirmée trois minutes plus tard, fenêtre « Serveur HS » sur la télé),
+il revient à 8 minutes ; à 10 minutes un site entier se tait (« Site coupé »,
+fenêtre « Routeur HS »), il revient à 15 minutes. La télé (bouton « Mode télé »)
+n'a pas d'écran de nuit en démonstration.
+
+Rien n'est sondé hors de ce poste : chaque fonction réseau refuse, en
+démonstration, toute adresse hors de la boucle locale (les refus seraient notés
+dans `donnees-demo/demo-refus.log`). La configuration du dossier n'est pas
+suivie — ni courriel, ni Teams, ni GLPI, ni annuaire — et les données vivent à
+part, dans `donnees-demo/` (le supprimer remet la démonstration à neuf).
 
 Options :
 
@@ -33,7 +48,7 @@ Options :
 |---------------|------------------------------------------------------------------|
 | `-Ouvrir`     | ouvre le navigateur au démarrage                                 |
 | `-Port 8777`  | change le port d'écoute                                          |
-| `-Demo`       | données fictives, **aucun réseau sollicité** (démonstration)     |
+| `-Demo`       | démonstration : parc inventé, **rien n'est sondé hors de ce poste** |
 
 ## Ce qu'affiche le tableau de bord
 

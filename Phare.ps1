@@ -21,9 +21,21 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.37'
+$script:VERSION_PHARE = '2.42'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
+
+# (lot 197) LA DÉMONSTRATION (moteur/Demo.ps1) : un parc inventé, ses données à part (donnees-demo/, jamais mêlées à
+# celles d'un parc), et le VERROU — PHARE_DEMO=1, lu en tête de chaque fonction réseau du moteur, dans tous les espaces
+# d'exécution du processus : aucune adresse hors de la boucle locale n'est sondée ; chaque refus est noté (demo-refus.log)
+$NomDonnees = if ($Demo) { 'donnees-demo' } else { 'donnees' }
+if ($Demo) {
+    $env:PHARE_DEMO = '1'; $env:PHARE_DEMO_DEBUT = (Get-Date).ToString('o')
+    New-Item -ItemType Directory -Force -Path (Join-Path $Racine $NomDonnees) | Out-Null
+    $env:PHARE_DEMO_JOURNAL = Join-Path (Join-Path $Racine $NomDonnees) 'demo-refus.log'
+    . (Join-Path $Racine 'moteur\Demo.ps1')
+}
+else { foreach ($vD in 'PHARE_DEMO', 'PHARE_DEMO_DEBUT', 'PHARE_DEMO_JOURNAL') { Remove-Item "Env:$vD" -ErrorAction SilentlyContinue } }
 
 # ------------------------------------------------------------------ config
 $cheminConfig = Join-Path $Racine 'config.json'
@@ -73,9 +85,12 @@ $Config = Get-Content -LiteralPath $cheminConfig -Raw | ConvertFrom-Json
 . (Join-Path $Racine 'moteur\Acces.ps1')   # New-IdAcces, Save-Acces : l'assistant écrit les accès
 . (Join-Path $Racine 'moteur\Glpi.ps1')    # (lot 172) Read-ReglagesGlpi, Test-ConnexionGlpi : Réglages › GLPI
 . (Join-Path $Racine 'moteur\WifiConformite.ps1')   # (lot 179) Save-ModeleWifi : le site modèle choisi dans la page
-$dossierDonneesP = Join-Path $Racine 'donnees'
+$dossierDonneesP = Join-Path $Racine $NomDonnees
 $cheminWifiModeleP = Join-Path $dossierDonneesP 'wifi-modele.json'
 $Config = Merge-ConfigAssistant -Config $Config -Dossier $dossierDonneesP
+# (lot 197) en démonstration, la configuration du dossier est assainie : nom inventé, ni courriel, ni Teams, ni GLPI, ni
+# annuaire, ni écoute hors de ce poste (une démo lancée dans un dossier de production n'envoie rien à personne)
+if ($Demo) { $Config = Get-ConfigDemo -Config $Config }
 # (en démonstration, jamais — sauf pour l'éprouver : PHARE_ASSISTANT_ESSAI=1, rien ne sort alors de la boucle locale)
 $installationNecessaire = [bool](((-not $Demo) -or $env:PHARE_ASSISTANT_ESSAI -eq '1') -and (Test-InstallationNecessaire -Config $Config -Dossier $dossierDonneesP))
 $codeInstallation = if ($installationNecessaire) { New-CodeInstallation } else { '' }
@@ -158,7 +173,7 @@ $Partage.GlpiAbsents = '{}'
 $Partage.TeleVue      = [hashtable]::Synchronized(@{})
 $Partage.TeleAdresses = @()
 $Partage.TeleDepart   = Get-Date
-$Partage.CheminEmpreintes = Join-Path (Join-Path $Racine 'donnees') 'annuaire-empreintes.json'
+$Partage.CheminEmpreintes = Join-Path (Join-Path $Racine $NomDonnees) 'annuaire-empreintes.json'
 $Partage.Empreintes = [hashtable]::Synchronized(@{})
 # Jeton connu des seuls fils de Phare : il authentifie les commandes internes
 # (le serveur web journalise les connexions par la file de commandes, que les
@@ -203,6 +218,7 @@ $collecte = {
         . (Join-Path $Racine 'moteur\Bibliotheques.ps1')   # (lot 175) les bibliothèques des conteneurs (jsDelivr, OSV)
         . (Join-Path $Racine 'moteur\Taches.ps1')          # (lot 178) Réglages › Tâches planifiées
         . (Join-Path $Racine 'moteur\WifiConformite.ps1')  # (lot 179) la conformité Wi-Fi des sites UniFi
+        . (Join-Path $Racine 'moteur\Demo.ps1')            # (lot 197) la démonstration : le parc inventé et son scénario
         # les enregistrements sont des OrderedDictionary : sous StrictMode, lire une clé
         # absente par .cle lève une erreur. On coupe StrictMode dans la boucle (les
         # fonctions utilisent .Contains / Test-ChampDefini et restent sûres).
@@ -303,7 +319,7 @@ $r
         $resumeReseau = @{}
 
         # persistance : les relevés et le journal survivent aux redémarrages
-        $dossierDonnees = Join-Path $Racine 'donnees'
+        $dossierDonnees = Join-Path $Racine $(if ($Demo) { 'donnees-demo' } else { 'donnees' })   # (lot 197) la démonstration à part
         $dossierReseaux = Join-Path $dossierDonnees 'reseaux'
         try { [IO.Directory]::CreateDirectory($dossierReseaux) | Out-Null } catch {}
         # séries temporelles : un fichier par machine + un fichier pour le parc
@@ -1026,6 +1042,29 @@ if ($muettes.Count) {
             return $changes
         }
 
+        # (lot 191, « chaque switch maître, celui qui est connecté au routeur, a un débit entrant/sortant de 100 Mb/s
+        # max ») la prise d'un switch où est branché le routeur du site — d'après la fiche du routeur (branchement), sinon
+        # son voisin LLDP — et ses débits : ce qui entre dans le site (↓, reçu du routeur) et ce qui en sort (↑), rapportés
+        # au lien du site (profil réseau : routeurs.lienMbps ; à défaut, la vitesse de la prise)
+        $lienRouteur = {
+            param([string]$IpSw, $Sante, $Resume)
+            if (-not $Resume -or -not $Sante) { return }
+            # (lot 194) recalculé après chaque placement : un routeur parti ailleurs quitte ce switch
+            foreach ($kR in 'routeurPort', 'routeurKbpsIn', 'routeurKbpsOut', 'routeurLienMbps') { if ($Resume.Contains($kR)) { $Resume.Remove($kR) } }
+            $pR = $null
+            foreach ($rr in @($hotes.Values)) {
+                if ([string]$rr.type -ne 'Routeur' -or -not $rr.branchement -or [string]$rr.branchement.switchIp -ne $IpSw) { continue }
+                $nomP = [string]$rr.branchement.port
+                $pR = @($Sante | Where-Object { [string]$_.nom -eq $nomP -or [string]$_.index -eq $nomP })[0]
+                if ($pR) { break }
+            }
+            if (-not $pR) { $pR = @($Sante | Where-Object { $_.voisinIp -and $hotes.Contains([string]$_.voisinIp) -and [string]$hotes[[string]$_.voisinIp].type -eq 'Routeur' })[0] }
+            if ($pR -and $pR.up -and ($null -ne $pR.kbpsIn -or $null -ne $pR.kbpsOut)) {
+                $Resume.routeurPort = [string]$pR.nom; $Resume.routeurKbpsIn = $pR.kbpsIn; $Resume.routeurKbpsOut = $pR.kbpsOut
+                $Resume.routeurLienMbps = $(if ($profil.routeurs.lienMbps -gt 0) { [double]$profil.routeurs.lienMbps } elseif ($pR.vitesse -gt 0) { [double]$pR.vitesse } else { $null })
+            }
+        }
+
         # --- mises en silence (interventions planifiées) ---
         # Une coupure volontaire ne doit pas peindre le tableau en rouge : à force,
         # on apprend à ignorer la couleur. Le silence est posé sur une machine pour
@@ -1059,7 +1098,8 @@ if ($muettes.Count) {
         foreach ($k in @($alertes.Keys)) { $a0 = $alertes[$k]; try { if ($a0.ticket) { $ticketsGlpi[[string]$k] = [int]$a0.ticket } } catch {} }
         # --- « Ce poste » : la machine qui fait tourner Phare, avec ses métriques locales ---
         if ($Demo) {
-            $ipLocale = '127.0.0.1'; $sousReseauxLocaux = @('127.0.0.0/29')
+            # (lot 197) plus de relevé de la boucle locale : ses adresses 127.x n'étaient pas un parc à montrer
+            $ipLocale = '127.0.0.1'; $sousReseauxLocaux = @()
         }
         else {
             $ipLocale = $null; $sousReseauxLocaux = @()
@@ -1102,7 +1142,7 @@ if ($muettes.Count) {
             $rl = $hotes[$ipLocale]
             # (dans le conteneur, « ce poste » est le serveur Linux qui l'héberge,
             # rangé dans son réseau comme ses voisins — plus « Machine Windows »)
-            $rl.nom = [System.Net.Dns]::GetHostName()
+            $rl.nom = if ($Demo) { 'PHARE-DEMO' } else { [System.Net.Dns]::GetHostName() }   # (lot 197) en démonstration, pas le nom de ce poste
             # (lot 103) le nom choisi à la main pour ce sous-réseau (« LAN Serveurs »), plutôt que le sous-réseau brut
             if ($IsLinux) { $rl.type = 'Serveur Linux'; $rl.site = $(if ($sousReseauxLocaux.Count) { $cdLoc = [string]$sousReseauxLocaux[0]; if ($renommages.Contains($cdLoc) -and [string]$renommages[$cdLoc].nom) { [string]$renommages[$cdLoc].nom } else { $cdLoc } } else { 'Ce poste' }) }
             else { $rl.type = 'Machine Windows'; $rl.site = 'Ce poste' }
@@ -1166,12 +1206,26 @@ if ($muettes.Count) {
         $osAD = @{}   # nom -> OS (annuaire), pour compléter les métriques des agents
         & $sauverHotes
 
+        # (lot 197) LA DÉMONSTRATION : le parc inventé (moteur/Demo.ps1), remis à neuf à chaque lancement, ses communes sur la
+        # carte, 24 h d'historique posées une fois ; ensuite, à chaque tour, ses mesures et son scénario (plus bas)
+        $debutDemo = Get-Date; $dernierHistoDemo = Get-Date
+        if ($Demo) {
+            try {
+                foreach ($kv in (New-ParcDemo -Maintenant $debutDemo).GetEnumerator()) { $hotes[$kv.Key] = $kv.Value }
+                foreach ($kv in (Get-CommunesDemo).GetEnumerator()) { if (-not $communesSites.Contains($kv.Key)) { $communesSites[$kv.Key] = $kv.Value } }
+                $null = Update-ParcDemo -Hotes $hotes -Maintenant $debutDemo -Switchs $Partage.Switchs -Debut $debutDemo
+                $null = New-HistoriqueDemo -Dossier $dossierHisto -Hotes $hotes -Maintenant $debutDemo
+                & $sauverHotes
+            } catch { $Partage.Erreur = "Démonstration : $($_.Exception.Message) @ L$($_.InvocationInfo.ScriptLineNumber)" }
+        }
+
         # --- scans automatiques planifiés (sous-réseaux locaux + configurés) ---
         $planif = if (($Config.PSObject.Properties.Name -contains 'decouverte') -and $Config.decouverte -and ($Config.decouverte.PSObject.Properties.Name -contains 'planification') -and $Config.decouverte.planification) { $Config.decouverte.planification } else { [pscustomobject]@{ actif = $true; toutesLesMinutes = 120; sousReseaux = @() } }
         # (lot 170) LE PROFIL RÉSEAU (moteur/Profil.ps1) : les conventions d'adressage du parc — neutres par défaut,
         # donnees/profil-reseau.json, la section « reseau » de config.json, puis ses réglages historiques
         $profil = Get-ProfilReseau -Config $Config -Dossier $dossierDonnees
         $script:Profil = $profil
+        if ($Demo) { $profil = Get-ProfilDemo; $script:Profil = $profil }   # (lot 197) les conventions de la démonstration
         $profilPublic = Get-ProfilReseauPublic $profil
         # plage d'adresses réservée aux équipements réseau (convention du parc ; null : aucune)
         $plageSw = [pscustomobject]@{ debut = $profil.switchs.debut; fin = $profil.switchs.fin }
@@ -1631,6 +1685,24 @@ if ($muettes.Count) {
             } catch {}
         } else { & $sauverReseauxSignales }
         $reseauxSignalesActifs = @()
+        # (lot 194, « si la conf change, si c'est un autre switch, que tu voies que c'est lui qui est relié au routeur et me
+        # l'indiques ») LE SWITCH RELIÉ AU ROUTEUR DE CHAQUE SITE, retenu (donnees/liens-routeurs.json) : un changement — un
+        # autre switch, une autre prise — est écrit au journal quand il est confirmé (vu à deux vérifications de suite, 5 min
+        # d'écart : un placement qui hésite ne s'annonce pas) ; le premier repérage d'un site ne s'annonce pas, ni rien pendant
+        # les 6 premières heures (les routeurs de tous les sites se placent alors, switch après switch : ce n'est pas un changement).
+        $cheminLiensRouteurs = Join-Path $dossierDonnees 'liens-routeurs.json'
+        $liensRouteurs = @{ debut = (Get-Date).ToString('o'); liens = @{} }
+        if ([IO.File]::Exists($cheminLiensRouteurs)) {
+            try {
+                $luLR = [IO.File]::ReadAllText($cheminLiensRouteurs) | ConvertFrom-Json -AsHashtable
+                if ($luLR.debut) { $liensRouteurs.debut = [string]$luLR.debut }
+                if ($luLR.liens) { foreach ($kLR in @($luLR.liens.Keys)) { $liensRouteurs.liens[[string]$kLR] = $luLR.liens[$kLR] } }
+            } catch {}
+        }
+        $sauverLiensRouteurs = {
+            try { [IO.File]::WriteAllText("$cheminLiensRouteurs.tmp", (ConvertTo-Json -InputObject $liensRouteurs -Depth 4 -Compress)); [IO.File]::Move("$cheminLiensRouteurs.tmp", $cheminLiensRouteurs, $true) } catch {}
+        }
+        $dernierLiensRouteurs = [datetime]::MinValue
         $dernierImportance = [datetime]::MinValue   # les switchs importants (05/11), chaque minute
         $debutImportance = Get-Date                  # (lot 96 : l'importance attend les prises des bornes, calculées 3 minutes après le démarrage)
         # Le sous-réseau relevé et le site d'une adresse : celui d'un site de
@@ -1956,6 +2028,10 @@ if ($muettes.Count) {
                 $etatUnifi.horsLigne = @($horsLigne)
                 $parMac = @{}
                 $tauxUnifi = @{}   # mac -> index du port -> erreurs par heure (Get-AlertesUnifi)
+                # (lot 189, « pareil pour une borne Wi-Fi » : sa consommation PoE) les watts que fournit chaque prise d'un
+                # switch UniFi : une borne branchée sur l'une d'elles les reprend (un switch HP ne les donne pas prise par prise)
+                $poeParPrise = @{}
+                foreach ($apS in $lies) { if ([string]$apS.typeUnifi -eq 'usw') { foreach ($pS in @($apS.ports)) { if ($pS -and $pS.poeW) { $poeParPrise["$(([string]$apS.mac).ToLowerInvariant())|$([int]$pS.index)"] = [double]$pS.poeW } } } }
                 foreach ($ap in $lies) {
                     $ipU = [string]$ap.ip
                     if (-not $ipU) { continue }
@@ -1983,6 +2059,7 @@ if ($muettes.Count) {
                         # le câble qui le relie (vitesse négociée / possible), le Wi-Fi d'une borne
                         uplinkVitesse = $ap.uplinkVitesse; uplinkMax = $ap.uplinkMax; uplinkType = $ap.uplinkType; uplinkNom = $ap.uplinkNom
                         uplinkBas = $ap.uplinkBas; uplinkHaut = $ap.uplinkHaut   # (lot 183) son débit montant, en kb/s (vue « Branchements »)
+                        poeW = $(if ($ap.uplinkMac -and $null -ne $ap.uplinkPort) { $poeParPrise["$([string]$ap.uplinkMac)|$([int]$ap.uplinkPort)"] } else { $null })   # (lot 189)
                         satisfaction = $ap.satisfaction; radios = @($ap.radios); majDisponible = $ap.majDisponible
                     }
                     # ce que le contrôleur en dit : liaison lente, surchauffe, Wi-Fi,
@@ -2216,6 +2293,7 @@ if ($muettes.Count) {
                         if (@($triU.postes).Count) { $rs.prisesPostes = @($triU.postes) } elseif ($rs.Contains('prisesPostes')) { $rs.Remove('prisesPostes') }
                         & $marquerPrisesPostes ([string]$ap.ip) $pu.sante $branchesParSwitch[[string]$ap.ip]
                     } catch {}
+                    try { & $lienRouteur ([string]$ap.ip) $pu.sante $pu.resume } catch {}   # (lot 191)
                     $rs.portsResume = $pu.resume
                     if ($pu.poe) { $rs.poe = $pu.poe } elseif ($rs.Contains('poe')) { $rs.Remove('poe') }
                     $Partage.Switchs[[string]$ap.ip] = ([ordered]@{ ip = [string]$ap.ip; resume = $pu.resume; poe = $pu.poe; materiel = $null; voisins = @(); vlans = @($ap.vlans | Where-Object { $_ }); ports = @($pu.sante) } | ConvertTo-Json -Depth 6 -Compress)
@@ -4169,8 +4247,27 @@ if ($muettes.Count) {
                             if ($lec -and $lec.atteignable -and $hotes.Contains($w.ip)) {
                                 $rs = $hotes[$w.ip]
                                 $g = Get-SanteSwitch -Lecture $lec -Prec $topoPrec[$w.ip] -Maintenant $maintenant -NomSwitch ([string]$rs.nom) -Reference $(if ($rs.Contains('vitessesRef')) { $rs.vitessesRef } else { $null })
+                                # (lot 194, « le switch relié au routeur, pour tous les sites ») la MAC des routeurs, lue dans la
+                                # table ARP du switch (sa passerelle) : Phare, dans un autre réseau, ne la voit pas lui-même ; avec
+                                # la table d'adresses, elle donne la prise du routeur (Update-Branchements, plus bas). Seulement
+                                # pour un routeur sans MAC, ou dont la MAC venait déjà de là (celle du contrôleur UniFi garde la main)
+                                try {
+                                    # (lot 195) ce que le switch a donné de sa table ARP : de quoi voir d'un coup d'œil qui ne la donne pas
+                                    $hotes[$w.ip].arpLu = [ordered]@{ n = @($lec.arp.Keys).Count; le = $maintenant.ToString('o') }
+                                    foreach ($ipA in @($lec.arp.Keys)) {
+                                        if (-not $hotes.Contains([string]$ipA)) { continue }
+                                        $rA = $hotes[[string]$ipA]; $macA = [string]$lec.arp[$ipA]
+                                        if ([string]$rA.type -notin @('Routeur', 'Pare-feu') -or [string]$rA.mac -eq $macA) { continue }
+                                        if ($rA.mac -and [string]$rA.macSource -ne 'arp') { continue }
+                                        if ($rA.Contains('branchement')) { $rA.Remove('branchement') }   # un routeur remplacé : l'ancienne prise oubliée
+                                        $rA.mac = $macA; $rA.macSource = 'arp'
+                                        if (-not $rA.fabricant) { $fA = Get-FabricantMac $macA; if ($fA) { $rA.fabricant = $fA } }
+                                        $changeTopo = $true
+                                    }
+                                } catch {}
                                 if ($g) {
                                     $topoPrec[$w.ip] = $g.prec; $detailSwitch[$w.ip] = $g; $fdbSwitch[$w.ip] = $lec.fdb
+                                    try { & $lienRouteur ([string]$w.ip) $g.sante $g.resume } catch {}   # (lot 191)
                                     $rs.portsResume = $g.resume
                                     $rs.vitessesRef = $g.reference
                                     if ($g.poe) { $rs.poe = $g.poe } elseif ($rs.Contains('poe')) { $rs.Remove('poe') }
@@ -4212,6 +4309,8 @@ if ($muettes.Count) {
                     }
                     if ($changeTopo) {
                         $null = Update-Branchements -Hotes $hotes -Fdb $fdbSwitch -Details $detailSwitch -Maintenant $maintenant
+                        # (lot 194) les routeurs viennent peut-être d'être placés : la prise du routeur de chaque switch, à jour
+                        foreach ($kL in @($detailSwitch.Keys)) { if ($hotes.Contains($kL) -and $hotes[$kL].portsResume) { try { & $lienRouteur $kL $detailSwitch[$kL].sante $hotes[$kL].portsResume } catch {} } }
                         foreach ($k in @($detailSwitch.Keys)) {
                             $d = $detailSwitch[$k]
                             $Partage.Switchs[$k] = ([ordered]@{ ip = $k; resume = $d.resume; poe = $d.poe; materiel = $d.materiel; voisins = @($d.voisins); vlans = @($d.vlans | Where-Object { $_ }); ports = @($d.sante) } | ConvertTo-Json -Depth 6 -Compress)
@@ -4232,6 +4331,32 @@ if ($muettes.Count) {
                         foreach ($kv in @($voisinsSignales.Keys)) { if ($hotes.Contains($kv)) { $voisinsSignales.Remove($kv) } }
                         & $publierMachines
                     }
+                }
+
+                # (lot 194) le switch relié au routeur de chaque site, toutes les 5 minutes : un changement CONFIRMÉ (vu deux fois
+                # de suite) est écrit au journal — « Site : le routeur est maintenant branché sur SW…, port … (avant : …) »
+                if (($maintenant - $dernierLiensRouteurs).TotalMinutes -ge 5) {
+                    $dernierLiensRouteurs = $maintenant
+                    $lrChange = $false
+                    $lrApprend = $true; try { $lrApprend = ($maintenant - [datetime]$liensRouteurs.debut).TotalHours -lt 6 } catch {}
+                    $lrAnnonces = @{}   # (un routeur qui répond sur plusieurs VLAN, au Siège : une seule ligne par site et par changement)
+                    foreach ($rr in @($hotes.Values | Where-Object { [string]$_.type -eq 'Routeur' -and [string]$_.roleReseau -eq 'routeur' -and $_.branchement -and $_.branchement.switchIp })) {
+                        $cleLR = [string]$rr.ip
+                        $pLRn = [string]$rr.branchement.port
+                        $valLR = "$([string]$rr.branchement.switchIp)|$pLRn"
+                        $nomLR = "$([string]$rr.branchement.switch), $(if ($pLRn -match '^\d+$') { 'port ' })$pLRn"
+                        $siteLR = if ($rr.site) { [string]$rr.site } else { $cleLR }
+                        $pLR = $liensRouteurs.liens[$cleLR]
+                        if (-not $pLR) { $liensRouteurs.liens[$cleLR] = @{ val = $valLR; nom = $nomLR; site = $siteLR; depuis = $maintenant.ToString('o'); candidat = '' }; $lrChange = $true; continue }
+                        if ([string]$pLR.val -eq $valLR) { if ($pLR.candidat) { $pLR.candidat = ''; $lrChange = $true }; continue }
+                        if ([string]$pLR.candidat -ne $valLR) { $pLR.candidat = $valLR; $lrChange = $true; continue }
+                        if (-not $lrApprend -and -not $lrAnnonces.ContainsKey("$siteLR|$valLR")) {
+                            $lrAnnonces["$siteLR|$valLR"] = $true
+                            & $ajouter ([pscustomobject]@{ date = $maintenant.ToString('o'); libelle = "$siteLR : le routeur est maintenant branché sur $nomLR (avant : $([string]$pLR.nom))"; categorie = 'Réseau'; de = $null; vers = 'info' })
+                        }
+                        $liensRouteurs.liens[$cleLR] = @{ val = $valLR; nom = $nomLR; site = $siteLR; depuis = $maintenant.ToString('o'); candidat = '' }; $lrChange = $true
+                    }
+                    if ($lrChange) { & $sauverLiensRouteurs }
                 }
 
                 & $jalon 'topologie'; . $pointCommandes   # (lot 185)
@@ -4373,6 +4498,16 @@ if ($muettes.Count) {
                 }
 
                 & $jalon 'certificats'; . $pointCommandes   # (lot 185)
+                # (lot 197) la démonstration : l'état et les mesures du moment, le scénario (un serveur, puis un site, qui tombent
+                # et reviennent) ; les alertes, le journal et la télé suivent par le chemin ordinaire. Un point d'historique par 5 min.
+                if ($Demo) {
+                    try {
+                        $null = Update-ParcDemo -Hotes $hotes -Maintenant $maintenant -Switchs $Partage.Switchs -Debut $debutDemo
+                        Update-UnifiDemo -Etat $etatUnifi -Hotes $hotes -Maintenant $maintenant   # les ronds « Bornes » de l'accueil
+                        Write-ConteneursDemo -Chemin $cheminConteneurs -Maintenant $maintenant      # et le rond « Docker »
+                        if (($maintenant - $dernierHistoDemo).TotalMinutes -ge 5) { $dernierHistoDemo = $maintenant; Add-HistoriqueDemo -Dossier $dossierHisto -Hotes $hotes -Maintenant $maintenant -Debut $debutDemo }
+                    } catch { $Partage.Erreur = "Démonstration : $($_.Exception.Message) @ L$($_.InvocationInfo.ScriptLineNumber)" }
+                }
                 # --- prévision de remplissage des disques (toutes les heures, par lots) ---
                 if (($maintenant - $dernierePrevision).TotalMinutes -ge 60 -and $filePrevision.Count -eq 0) {
                     $dernierePrevision = $maintenant
@@ -4455,7 +4590,7 @@ if ($muettes.Count) {
                     $aMesurer = @($hotes.Values | Where-Object {
                             # un appareil UniFi est décrit par son contrôleur : pas de SNMP à tenter
                             # (lot 73) la machine qui héberge Phare, quand c'est un serveur Linux, est lue en SNMP comme les autres
-                            $_.surveille -and $_.etat -eq 'ok' -and (-not $_.local -or (& $estLinuxSnmp $_.type)) -and ([string]$_.ip -notin $enVol) -and [string]$_.etatSource -ne 'unifi'
+                            $_.surveille -and $_.etat -eq 'ok' -and (-not $_.local -or (& $estLinuxSnmp $_.type)) -and ([string]$_.ip -notin $enVol) -and [string]$_.etatSource -notin @('unifi', 'demo')
                         } | Where-Object {
                             if (-not $_.mesureA) { return $true }
                             $d = ConvertTo-DateLue $_.mesureA
@@ -5917,6 +6052,14 @@ if ($muettes.Count) {
                                 niveau = [string]$_.niveau; roles = @($_.roles)
                                 metriques = $_.metriques; snmp = $_.snmp
                                 silenceJusqua = [string]$_.silenceJusqua
+                                # (lot 189, « la conso PoE et le débit », d'un switch et d'une borne) le PoE, le débit de la
+                                # liaison montante, et ce que le contrôleur UniFi dit d'une borne — l'essentiel seulement
+                                poe = $_.poe
+                                portsResume = $(if ($_.portsResume) { $rP = $_.portsResume; [ordered]@{ uplinkKbps = $rP.uplinkKbps; uplinkNom = [string]$rP.uplinkNom; uplinkVitesse = $rP.uplinkVitesse; lu = $rP.lu
+                                            routeurPort = [string]$rP.routeurPort; routeurKbpsIn = $rP.routeurKbpsIn; routeurKbpsOut = $rP.routeurKbpsOut; routeurLienMbps = $rP.routeurLienMbps } } else { $null })   # (lot 191)
+                                unifi = $(if ($_.unifi) { $uE = $_.unifi; [ordered]@{ typeUnifi = [string]$uE.typeUnifi; clients = $uE.clients; satisfaction = $uE.satisfaction
+                                            uplinkBas = $uE.uplinkBas; uplinkHaut = $uE.uplinkHaut; uplinkVitesse = $uE.uplinkVitesse; uplinkNom = [string]$uE.uplinkNom; uplinkPort = $uE.uplinkPort
+                                            poeW = $uE.poeW; temperatureC = $uE.temperatureC; surchauffe = [bool]$uE.surchauffe } } else { $null })
                             }
                         }
                     )
@@ -6378,7 +6521,7 @@ if ($muettes.Count) {
                     # (10/11) Mais une fois DÉCONNECTÉ du contrôleur, on essaie son adresse :
                     # si elle répond, c'est le contact avec le contrôleur qui est perdu, pas
                     # l'appareil (« reponduLe », lu à la lecture suivante du contrôleur).
-                    $surveillees = @($hotes.Values | Where-Object { $_.surveille -and ([string]$_.etatSource -ne 'unifi' -or [string]$_.etat -eq 'injoignable') })
+                    $surveillees = @($hotes.Values | Where-Object { $_.surveille -and [string]$_.etatSource -ne 'demo' -and ([string]$_.etatSource -ne 'unifi' -or [string]$_.etat -eq 'injoignable') })   # (lot 197) le parc de démonstration n'est jamais pingué
                     # (lot 80, 16/11 : « ok pour repinger les routeurs retirés de la surveillance ») Un routeur retiré
                     # à la main (lien « coupé normal ») n'était vu qu'aux relevés réseau : son état se périmait
                     # des heures, et deux adresses du MÊME routeur disaient « ok » et « injoignable » (Ploujean,
@@ -6388,7 +6531,7 @@ if ($muettes.Count) {
                     # compte que les routeurs surveillés.
                     if (((Get-Date) - $dernierRoutLibres).TotalSeconds -ge 300) {
                         $dernierRoutLibres = Get-Date
-                        $surveillees = @($surveillees) + @($hotes.Values | Where-Object { -not $_.surveille -and -not $_.local -and [string]$_.type -eq 'Routeur' -and [string]$_.etatSource -ne 'unifi' })
+                        $surveillees = @($surveillees) + @($hotes.Values | Where-Object { -not $_.surveille -and -not $_.local -and [string]$_.type -eq 'Routeur' -and [string]$_.etatSource -notin @('unifi', 'demo') })
                     }
                     $plafond = [int]$sSurv.maxHotes
                     if ($surveillees.Count -le $plafond) {
@@ -6469,8 +6612,8 @@ $job = Start-ThreadJob -ScriptBlock $collecte -ArgumentList $Partage, $Racine, $
 . (Join-Path $Racine 'moteur\Dhcp.ps1')
 # historique des incidents et disponibilité, relus dans le journal (lecture seule)
 . (Join-Path $Racine 'moteur\Incidents.ps1')
-$cheminJournalHttp = Join-Path (Join-Path $Racine 'donnees') 'journal.jsonl'
-$cheminAlertesHttp = Join-Path (Join-Path $Racine 'donnees') 'alertes.json'
+$cheminJournalHttp = Join-Path (Join-Path $Racine $NomDonnees) 'journal.jsonl'
+$cheminAlertesHttp = Join-Path (Join-Path $Racine $NomDonnees) 'alertes.json'
 # (lot 186) le calcul de /api/incidents (inchangé), et L'OUVRIER WEB qui le fait hors du fil web : un espace d'exécution
 # permanent (Incidents.ps1 chargé une fois, son cache gardé d'un appel à l'autre), une file de requêtes, la réponse écrite
 # par lui. Relancé s'il s'arrête (trois fois au plus), sinon la route calcule elle-même, comme avant.
@@ -6560,7 +6703,7 @@ $ouvrierWeb = $null; $ouvrierWebRelances = 0
 try { $ouvrierWeb = & $nouvelOuvrierWeb } catch { $ouvrierWeb = $null }
 # fond de carte zoomable de la carte du réseau : tuiles du Plan IGN, relayées et gardées
 . (Join-Path $Racine 'moteur\Tuiles.ps1')
-$dossierTuiles = Join-Path (Join-Path $Racine 'donnees') 'tuiles'
+$dossierTuiles = Join-Path (Join-Path $Racine $NomDonnees) 'tuiles'
 $sAuth =if (($Config.PSObject.Properties.Name -contains 'auth') -and $Config.auth) { $Config.auth } else { $null }
 $sAnnHttp = if (($Config.PSObject.Properties.Name -contains 'annuaire') -and $Config.annuaire) { $Config.annuaire } else { $null }
 $authActive = [bool]((Get-ValeurConfig $sAuth 'actif' $false) -and @(Get-ValeurConfig $sAnnHttp 'serveurs' @() | Where-Object { $_ }).Count)
@@ -6571,7 +6714,7 @@ $dureeSessionH = [int](Get-ValeurConfig $sAuth 'dureeHeures' 10)
 $mandataires = @(Get-ValeurConfig $sAuth 'mandataires' @() | ForEach-Object { [string]$_ } | Where-Object { $_ })
 $lectureLibreConfig = @(Get-ValeurConfig $sAuth 'lectureLibre' @() | ForEach-Object { [string]$_ } | Where-Object { $_ })
 # (lot 171) + les télés réglées depuis la page (Réglages › Télé, ou l'assistant) : donnees/tele.json, relu à chaud
-$cheminTele = Join-Path (Join-Path $Racine 'donnees') 'tele.json'
+$cheminTele = Join-Path (Join-Path $Racine $NomDonnees) 'tele.json'
 $demandesTele = [ordered]@{}   # ip -> dernière demande d'une télé tombée sur l'écran de connexion (24 h, 10 au plus)
 $appliquerTele = {
     $script:lectureLibre = @(@($lectureLibreConfig) + @(Read-AdressesTele $cheminTele) | Select-Object -Unique)
@@ -6592,34 +6735,34 @@ $sDhcpHttp = if (($Config.PSObject.Properties.Name -contains 'dhcp') -and $Confi
 $dhcpJeton = [string](Get-ValeurConfig $sDhcpHttp 'jeton' '')
 $dhcpSources = @(Get-ValeurConfig $sDhcpHttp 'sources' @() | ForEach-Object { [string]$_ } | Where-Object { $_ })
 $dhcpActif = [bool]((Get-ValeurConfig $sDhcpHttp 'actif' $false) -and $dhcpJeton.Length -ge 32 -and $dhcpSources.Count)
-$dossierDhcp = Join-Path (Join-Path $Racine 'donnees') 'dhcp'
+$dossierDhcp = Join-Path (Join-Path $Racine $NomDonnees) 'dhcp'
 # sessions gardées sur disque (clé = empreinte du jeton) : un redémarrage de
 # Phare — ou son garde-fou mémoire — ne déconnecte personne
-$cheminSessions = Join-Path (Join-Path $Racine 'donnees') 'sessions.json'
+$cheminSessions = Join-Path (Join-Path $Racine $NomDonnees) 'sessions.json'
 $sessions = [hashtable]::Synchronized((Read-SessionsPhare -Chemin $cheminSessions))
 $sessionsEcrites = Get-Date
 # (lot 140) les préférences de chaque compte — les graphes choisis sur les fiches —, gardées sur disque
-$cheminPrefs = Join-Path (Join-Path $Racine 'donnees') 'preferences.json'
+$cheminPrefs = Join-Path (Join-Path $Racine $NomDonnees) 'preferences.json'
 $prefsComptes = Read-PreferencesComptes -Chemin $cheminPrefs
 # (lot 148) les notifications au choix (Notifications.ps1) : lues ici, passées à la collecte par $Partage.ReglesNotif
-$cheminNotif = Join-Path (Join-Path $Racine 'donnees') 'notifications.json'
+$cheminNotif = Join-Path (Join-Path $Racine $NomDonnees) 'notifications.json'
 $rn0 = Read-ReglesNotif -Chemin $cheminNotif
 $Partage.ReglesNotif = $(if ($rn0) { $rn0 | ConvertTo-Json -Depth 6 -Compress } else { '' })
 # (lot 149) le canal (relais SMTP, webhook Teams, résumé du matin), réglé depuis la page : donnees/canal.json, sinon
 # config.json. Le collecteur le relit à chaud ($Partage.Canal, avec ses secrets : jamais servi tel quel).
-$cheminCanal = Join-Path (Join-Path $Racine 'donnees') 'canal.json'
+$cheminCanal = Join-Path (Join-Path $Racine $NomDonnees) 'canal.json'
 $canalCourant = Read-Canal -Chemin $cheminCanal -Config $Config
 $Partage.Canal = $canalCourant | ConvertTo-Json -Depth 6 -Compress
 # (lot 155) les accès aux équipements (communautés SNMP, mots de passe NSClient++, port de l'agent), réglés depuis la
 # page : donnees/acces.json, sinon config.json. Le collecteur les relit à chaud ($Partage.Acces : jamais servi tel quel).
 . (Join-Path $Racine 'moteur\Acces.ps1')
-$cheminAcces = Join-Path (Join-Path $Racine 'donnees') 'acces.json'
+$cheminAcces = Join-Path (Join-Path $Racine $NomDonnees) 'acces.json'
 $accesCourant = Read-Acces -Chemin $cheminAcces -Config $Config
 $Partage.Acces = $accesCourant | ConvertTo-Json -Depth 6 -Compress
 # (lot 151) la conservation (journal, courbes, cache de la carte), réglée depuis la page : donnees/conservation.json,
 # sinon la section retention de config.json ; relue à chaud par le collecteur
 . (Join-Path $Racine 'moteur\Stockage.ps1')
-$cheminConservation = Join-Path (Join-Path $Racine 'donnees') 'conservation.json'
+$cheminConservation = Join-Path (Join-Path $Racine $NomDonnees) 'conservation.json'
 $conservationCourante = Read-Conservation -Chemin $cheminConservation -Config $Config
 $Partage.Conservation = $conservationCourante | ConvertTo-Json -Depth 4 -Compress
 $echecsConnexion = @{}
@@ -6945,7 +7088,7 @@ try {
                     elseif (-not @(Get-ValeurConfig $qI 'sites' @()).Count -and -not (Get-ValeurConfig $qI 'prendreAnnuaire' $false)) { $codeI = 400; $repI = [ordered]@{ ok = $false; erreur = "Aucun réseau à relever : ajoutez-en un, ou prenez ceux de l'Active Directory (étape 1)" } }
                     else {
                         try {
-                            $fI = Save-Installation -D $qI -Dossier (Join-Path $Racine 'donnees') -Par "l'assistant de premier démarrage ($ipReq)"
+                            $fI = Save-Installation -D $qI -Dossier (Join-Path $Racine $NomDonnees) -Par "l'assistant de premier démarrage ($ipReq)"
                             Add-JournalHttp "Premier démarrage terminé depuis $ipReq : $(@($fI) -join ', ')"
                             $repI = [ordered]@{ ok = $true; fichiers = @($fI) }
                             $script:RedemarrerApresInstallation = $true
@@ -7064,7 +7207,7 @@ try {
                 # (lot 172) Réglages › GLPI : l'API (adresse, jetons), la lecture des postes, les tickets des alertes. Les jetons
                 # ne sont jamais renvoyés, sauf à l'œil (connecté, noté au journal) ; un jeton laissé vide garde l'ancien.
                 $codeG = 200; $repG = $null
-                $cheminGlpi = Join-Path (Join-Path $Racine 'donnees') 'glpi.json'
+                $cheminGlpi = Join-Path (Join-Path $Racine $NomDonnees) 'glpi.json'
                 if ($authActive -and -not $session) { $codeG = 401; $repG = [ordered]@{ ok = $false; erreur = 'connexion requise' } }
                 else {
                     $parG = if ($session) { [string]$session.nom } else { "la page ($ipReq)" }

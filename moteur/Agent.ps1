@@ -71,6 +71,7 @@ function ConvertTo-NombreAgent {
 # Le résultat dit lequel a servi (mdpId) ou que tous ont été refusés (mdpRefuse).
 $script:TravailAgent = {
     param($Hote, $MotDePasse, $Port, $DelaiMs, $Lecteurs, $Services, $Compteurs, $Tls = $null, $Empreinte = '', $CertFin = '')
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "agent $Hote`n") } catch {} }; throw 'démonstration : aucune adresse hors de la boucle locale' }   # (verrou de la démonstration)
     # (lot 169) detail : ce qui a manqué à la dernière demande (connexion, chiffrement, réponse), pour un message qui dit où
     # la lecture échoue — « Agent injoignable ou poste non autorisé (allowed hosts) » couvrait tout, à tort le plus souvent
     $liaison = @{ tls = $Tls; empreinte = [string]$Empreinte; certFin = [string]$CertFin; refus = $false; renouvele = $false; mauvais = $false; mdp = 0; detail = '' }

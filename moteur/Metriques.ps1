@@ -11,6 +11,7 @@ Set-StrictMode -Version Latest
 # Exporté en portée script pour que le collecteur le pilote en récolte concurrente.
 $script:TravailMetriques = {
     param($Hote, $DelaiOp, $Protocole)
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "cim $Hote`n") } catch {} }; throw 'démonstration : aucune adresse hors de la boucle locale' }   # (verrou de la démonstration)
     $r = [ordered]@{
         disponible = $false; source = 'cim'; erreur = $null
         os = $null; version = $null; build = $null; uptimeSec = $null

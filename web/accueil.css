@@ -271,6 +271,9 @@
 /* toute la carte est la cible du clic */
 .ep-nom::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 .ep-nom:focus-visible { outline: none; }
+/* (lot 193) le switch où est branché le routeur : son pictogramme près du nom (au survol, la prise) */
+.ep-routeur { position: relative; z-index: 1; display: inline-flex; flex: none; color: var(--etiq-info); }
+.ep-routeur svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ep-retirer {
   position: relative; z-index: 1; margin-left: auto; flex: 0 0 auto; width: 28px; height: 28px; border-radius: 7px;
   border: 0; background: transparent; color: var(--texte-faible); font-size: 13px; cursor: pointer;
@@ -283,6 +286,8 @@
    est un ton clair de sa propre couleur, si bien que l'état se lit sur toute
    la longueur, et non au seul bout rempli. */
 .ep-mesures { display: flex; flex-direction: column; gap: 10px; }
+/* (lot 190, « espacer un peu plus avec le débit ») une ligne sans barre juste sous une barre : un peu d'air */
+.ep-m:has(> .ep-m-piste) + .ep-m:not(:has(> .ep-m-piste)) { margin-top: 10px; }
 .ep-m { --c: var(--trait-ok); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .ep-m[data-niveau="alerte"] { --c: var(--trait-alerte); }
 .ep-m[data-niveau="critique"] { --c: var(--trait-critique); }

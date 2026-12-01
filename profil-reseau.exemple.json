@@ -2,13 +2,14 @@
   "_aide": "Profil réseau : les CONVENTIONS D'ADRESSAGE de votre parc, ce que Phare peut deviner d'une adresse. Copiez ce fichier en donnees/profil-reseau.json et adaptez-le ; chaque section est facultative, une section absente = aucune convention. Les modèles d'adresse emploient {n} pour le numéro du site (ici « 192.168.{n}.0/24 » : le site n° 10 a le réseau 192.168.10.0/24). Phare relit ce fichier à son démarrage. Voir moteur/Profil.ps1 et INSTALLATION.md.",
 
   "routeurs": {
-    "_aide": "dernierOctet : la fin d'adresse du routeur de chaque site (null : aucune). physiques : ses adresses réelles derrière une adresse partagée (VRRP/HSRP), reconnues comme routeur quand elles n'ont aucun port ouvert. exclus : les réseaux où cette fin d'adresse n'est PAS un routeur (datacenter…). interfaces : les routeurs qui répondent sur plusieurs réseaux, à réunir sur une ligne — la première adresse est la principale.",
+    "_aide": "dernierOctet : la fin d'adresse du routeur de chaque site (null : aucune). physiques : ses adresses réelles derrière une adresse partagée (VRRP/HSRP), reconnues comme routeur quand elles n'ont aucun port ouvert. exclus : les réseaux où cette fin d'adresse n'est PAS un routeur (datacenter…). interfaces : les routeurs qui répondent sur plusieurs réseaux, à réunir sur une ligne — la première adresse est la principale. lienMbps : le débit du lien de chaque site vers l'extérieur (son abonnement), en Mb/s — les jauges « Entrant » et « Sortant » du switch où est branché le routeur (null : rapportées à la vitesse de la prise).",
     "dernierOctet": 254,
     "physiques": [252, 253],
     "exclus": ["192.168.1.0/24"],
     "interfaces": [
       { "nom": "le routeur du siège", "ips": [["192.168.1.254", "VLAN 1"], ["192.168.101.254", "VLAN 11 · Utilisateurs"], ["192.168.110.254", "VLAN 20 · Wi-Fi"]] }
-    ]
+    ],
+    "lienMbps": 100
   },
 
   "switchs": {

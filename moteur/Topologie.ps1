@@ -34,6 +34,7 @@
 $script:TravailTopologie = {
     param($Hote, $Communaute, $DelaiMs)
     Set-StrictMode -Off
+    if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "topologie $Hote`n") } catch {} }; throw 'démonstration : aucune adresse hors de la boucle locale' }   # (verrou de la démonstration)
     function _len([int]$n) { if ($n -lt 0x80) { return , [byte[]]@([byte]$n) }; $b = [System.Collections.Generic.List[byte]]::new(); $v = $n; while ($v -gt 0) { $b.Insert(0, [byte]($v -band 0xFF)); $v = $v -shr 8 }; $b.Insert(0, [byte](0x80 -bor $b.Count)); return , $b.ToArray() }
     function _tlv([byte]$tag, [byte[]]$c) { if ($null -eq $c) { $c = [byte[]]@() }; $l = _len $c.Length; $r = New-Object byte[] (1 + $l.Length + $c.Length); $r[0] = $tag; [Array]::Copy($l, 0, $r, 1, $l.Length); [Array]::Copy($c, 0, $r, 1 + $l.Length, $c.Length); return , $r }
     function _cat([object[]]$m) { $t = 0; foreach ($x in $m) { $t += $x.Length }; $r = New-Object byte[] $t; $p = 0; foreach ($x in $m) { [Array]::Copy([byte[]]$x, 0, $r, $p, $x.Length); $p += $x.Length }; return , $r }
@@ -280,7 +281,7 @@ $script:TravailTopologie = {
         return $m
     }
 
-    $r = [ordered]@{ atteignable = $false; erreur = $null; sysName = ''; ports = @(); fdb = @{}; voisins = @(); poe = $null; materiel = $null; duree = 0 }
+    $r = [ordered]@{ atteignable = $false; erreur = $null; sysName = ''; ports = @(); fdb = @{}; arp = @{}; voisins = @(); poe = $null; materiel = $null; duree = 0 }
     $t0 = Get-Date
     try {
         # Patience à la PREMIÈRE requête seulement : un 2530 assoupi met
@@ -338,6 +339,27 @@ $script:TravailTopologie = {
             $fdb[$mac] = if ($bp.ContainsKey([string]$port)) { $bp[[string]$port] } else { $port }
         }
         $r.fdb = $fdb
+
+        # (lot 194, « le switch relié au routeur, pour tous les sites ») la table ARP du switch (ipNetToMediaPhysAddress) :
+        # l'adresse MAC de sa passerelle, le routeur du site — que Phare, dans un autre réseau, ne peut pas lire lui-même.
+        # Avec la table d'adresses ci-dessus, elle donne la prise où le routeur est branché (Update-Branchements). À part :
+        # un switch qui ne la donne pas ne coûte rien au reste.
+        try {
+            $arp = @{}
+            # (lot 195) l'ancienne table (ipNetToMediaTable), sinon la nouvelle (ipNetToPhysicalTable : ifIndex.type.longueur.adresse,
+            # IPv4 seulement — type 1, longueur 4) : les petits HPE OfficeConnect ne donnaient rien de la première
+            $tArp = @(_table '1.3.6.1.2.1.4.22.1.2' 256); $nouvelle = $false
+            if (-not $tArp.Count) { $tArp = @(_table '1.3.6.1.2.1.4.35.1.4' 256); $nouvelle = $true }
+            foreach ($e in $tArp) {
+                $o = $e.index -split '\.'
+                if ($o.Count -lt 5 -or -not $e.val -or $e.val.Length -ne 6) { continue }
+                if ($nouvelle -and ($o.Count -lt 7 -or $o[$o.Count - 6] -ne '1' -or $o[$o.Count - 5] -ne '4')) { continue }
+                $macA = (($e.val | ForEach-Object { '{0:x2}' -f $_ }) -join ':')
+                if ($macA -eq '00:00:00:00:00:00' -or $macA -eq 'ff:ff:ff:ff:ff:ff') { continue }
+                $arp[($o[($o.Count - 4)..($o.Count - 1)] -join '.')] = $macA
+            }
+            $r.arp = $arp
+        } catch { $r.arp = @{} }
 
         # La configuration des ports (06/11, sa demande : « voir la conf des ports
         # dans Phare ») : les VLAN de la table 802.1Q statique — nom, ports membres
@@ -591,6 +613,7 @@ function Get-SanteSwitch {
         macs = @($Lecture.fdb.Keys).Count
         uplinkKbps = $(if ($up.Count) { [math]::Max([int]$up[0].kbpsIn, [int]$up[0].kbpsOut) } else { $null })
         uplinkNom = $(if ($up.Count) { [string]$up[0].nom } else { '' })
+        uplinkVitesse = $(if ($up.Count -and $up[0].vitesse -gt 0) { [int]$up[0].vitesse } else { $null })   # (lot 191) Mb/s, pour la jauge
     }
     return @{
         sante = $sante; voisins = @($Lecture.voisins); poe = $Lecture.poe; prec = $nouveauPrec; reference = $refs
@@ -620,9 +643,11 @@ function Update-Branchements {
         foreach ($p in @($Details[$swIp].sante)) { $parIfx[[string]$p.index] = $p; $p.machines = @() }
         foreach ($kv in $Fdb[$swIp].GetEnumerator()) {
             $p = $parIfx[[string]$kv.Value]
-            if (-not $p -or $p.uplink -or $p.borne -or $p.boucle) { continue }
+            # (lot 194) une prise MONTANTE est gardée, marquée : un routeur peut s'y trouver — la prise du switch maître vers le
+            # routeur porte souvent « liaison » ou « uplink » dans son nom, et elle était écartée d'office
+            if (-not $p -or $p.borne -or $p.boucle) { continue }
             if (-not $index.ContainsKey($kv.Key)) { $index[$kv.Key] = [System.Collections.Generic.List[object]]::new() }
-            $index[$kv.Key].Add(@{ sw = $sw; ip = $swIp; port = $p })
+            $index[$kv.Key].Add(@{ sw = $sw; ip = $swIp; port = $p; montante = [bool]$p.uplink })
         }
     }
     $places = 0
@@ -630,8 +655,15 @@ function Update-Branchements {
         if (-not $rec.mac) { continue }
         $m = ([string]$rec.mac).ToLowerInvariant()
         if (-not $index.ContainsKey($m)) { continue }
-        # une prise directe passe avant une prise partagée, puis la moins peuplée
-        $c = @($index[$m] | Sort-Object { [int][bool]$_.port.cache }, { $_.port.macs } | Select-Object -First 1)[0]
+        # une prise montante seulement pour un routeur (ou un pare-feu) : vu d'un switch secondaire, il est derrière la
+        # liaison vers le maître (des dizaines d'adresses) ; sur le maître, sur SA prise (une ou deux) — la moins peuplée gagne
+        $estRouteur = [string]$rec.type -in @('Routeur', 'Pare-feu')
+        $cands = @($index[$m] | Where-Object { $estRouteur -or -not $_.montante })
+        if (-not $cands.Count) { continue }
+        # une prise directe passe avant une prise partagée, puis la moins peuplée (un routeur : la moins peuplée seulement —
+        # sa prise, box et adresses VRRP comprises, passe vite pour « un petit switch caché », pas la liaison d'un secondaire)
+        $c = if ($estRouteur) { @($cands | Sort-Object { [int]$_.port.macs } | Select-Object -First 1)[0] }
+        else { @($cands | Sort-Object { [int][bool]$_.port.cache }, { $_.port.macs } | Select-Object -First 1)[0] }
         # placée par le contrôleur UniFi il y a moins d'une demi-heure : il le sait
         # mieux — un switch HP voit aussi, sur une prise ordinaire, les machines
         # d'un switch UniFi branché derrière.

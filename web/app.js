@@ -742,6 +742,8 @@ function resumeSuivi(m, als) {
     if (ds.length) { const pire = ds.reduce((a, b) => (a.pctLibre <= b.pctLibre ? a : b)); c.push(['disque ' + String(pire.lettre || '').replace(/:$/, ''), 100 - pire.pctLibre]); }
     if (c.length) { const [n, v] = c.sort((a, b) => b[1] - a[1])[0]; return n + ' ' + Math.round(v) + ' %'; }
   }
+  // (lot 189) une borne : ses clients
+  if (m.unifi && m.unifi.typeUnifi === 'uap' && m.unifi.clients != null) return m.unifi.clients + (m.unifi.clients > 1 ? ' clients' : ' client');
   if (sn && sn.atteignable && sn.nbPorts) return (sn.portsActifs ?? '?') + '/' + ((m.type === 'Equipement reseau' || m.type === 'Routeur') ? nbPortsLus(sn) : sn.nbPorts) + ' ports';
   return m.etat === 'ok' ? 'répond' : '';
 }
@@ -778,6 +780,12 @@ function carteSuivi(m, als) {
   n.title = 'Ouvrir la fiche de ' + nomM;
   n.onclick = () => ouvrirMachineIp(m.ip);
   tete.append(n);
+  // (lot 193, « pourquoi je n'ai pas mon petit logo ici ? ») le switch où est branché le routeur : le même pictogramme que sur sa fiche
+  if (m.portsResume && m.portsResume.routeurPort) {
+    const nP = String(m.portsResume.routeurPort), lib = 'Relié au routeur · ' + (/^\d+$/.test(nP) ? 'port ' + nP : nP);
+    const r = document.createElement('span'); r.className = 'ep-routeur'; r.title = lib; r.setAttribute('role', 'img'); r.setAttribute('aria-label', lib);
+    r.append(picto('routeurs')); tete.append(r);
+  }
   const x = document.createElement('button'); x.type = 'button'; x.className = 'ep-retirer'; x.textContent = '✕';
   x.setAttribute('aria-label', 'Retirer ' + nomM + ' du suivi rapproché'); x.title = 'Retirer du suivi rapproché';
   x.onclick = () => {
@@ -841,11 +849,55 @@ function carteSuivi(m, als) {
       const occ = 100 - pire.pctLibre;
       tuile('Disque ' + String(pire.lettre || '').replace(/:$/, ''), occ + ' %', (pire.libreOctets != null ? go(pire.libreOctets) : pire.libreGo + ' Go') + ' libres', occupation(occ), occ);
     }
+  } else if (m.unifi && m.unifi.typeUnifi === 'uap') {
+    // (lot 189, « pareil pour une borne Wi-Fi ») ce que le contrôleur en dit : ses clients, le débit de son câble, les
+    // watts que lui fournit sa prise (connus seulement d'un switch UniFi), sa température
+    const u = m.unifi;
+    if (u.clients != null) tuile('Clients', String(u.clients), u.satisfaction != null ? 'satisfaction ' + u.satisfaction + ' %' : '', u.satisfaction != null && u.satisfaction < 50 ? 'alerte' : '', null);
+    // (la vitesse du câble et le switch qui l'alimente : au survol — en sous-titre, ils étaient coupés)
+    if (u.uplinkBas != null || u.uplinkHaut != null) {
+      tuile('Débit', '↓ ' + debit(u.uplinkBas) + ' ↑ ' + debit(u.uplinkHaut), '', '', null);
+      const tD = mes.lastChild; tD.title = 'Débit : ' + debit(u.uplinkBas) + ' reçus, ' + debit(u.uplinkHaut) + ' envoyés' + (u.uplinkVitesse ? ' — câble à ' + debit(u.uplinkVitesse * 1000) : '') + ' (contrôleur UniFi)';
+    }
+    if (u.poeW != null) {
+      tuile('PoE', wattsFr(u.poeW) + ' W', u.uplinkPort != null ? 'port ' + u.uplinkPort : '', '', null);
+      if (u.uplinkNom) mes.lastChild.title = 'PoE : ' + wattsFr(u.poeW) + ' W fournis par ' + u.uplinkNom + (u.uplinkPort != null ? ', port ' + u.uplinkPort : '');
+    }
+    if (u.temperatureC != null) tuile('Température', Math.round(u.temperatureC) + ' °C', '', u.surchauffe ? 'alerte' : '', null);
+    if (!mes.childNodes.length) { const p = document.createElement('p'); p.className = 'ep-vide'; p.textContent = 'Le contrôleur UniFi n’en dit pas plus pour l’instant'; mes.append(p); }
   } else if (sn && sn.atteignable && sn.nbPorts) {
     const reseau = (m.type === 'Equipement reseau' || m.type === 'Routeur');
     const nbP = reseau ? nbPortsLus(sn) : sn.nbPorts;
     tuile(reseau ? 'Ports actifs' : 'Interfaces', (sn.portsActifs ?? '?') + ' / ' + nbP, '', '', (sn.portsActifs || 0) / nbP * 100);
-    if (m.unifi && m.unifi.clients != null) tuile('Clients', String(m.unifi.clients), '', '', null);
+    // (lot 189, sa demande : « la conso PoE et le débit ») ce que le switch fournit en PoE, sur son budget ; le débit de
+    // sa liaison montante à la dernière mesure (moyenne entre deux lectures SNMP, 15 min ; l'instant pour un switch UniFi)
+    const pz = m.poe;
+    if (pz && pz.consoW != null) {
+      const pctP = pz.budgetW ? pz.consoW / pz.budgetW * 100 : null, nA = (pz.portsAlimentes || []).length;
+      tuile('PoE', wattsFr(pz.consoW) + (pz.budgetW ? ' / ' + wattsFr(pz.budgetW) : '') + ' W', nA ? nA + (nA > 1 ? ' prises' : ' prise') : '', pctP != null && pctP >= 90 ? 'alerte' : '', pctP);
+    }
+    const pr = m.portsResume;
+    const nomPort = (n) => (/^\d+$/.test(String(n)) ? 'port ' + n : String(n));
+    const hh = pr && pr.lu ? new Date(pr.lu).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+    if (pr && pr.routeurPort && (pr.routeurKbpsIn != null || pr.routeurKbpsOut != null)) {
+      // (lot 191, « chaque switch maître, celui qui est connecté au routeur, a un débit entrant/sortant de 100 Mb/s max »)
+      // la prise du routeur : ce qui entre dans le site (↓) et ce qui en sort (↑), en jauge sur le lien du site
+      // (sur une seule ligne « ↓ … ↑ … », le libellé était coupé : deux lignes, chacune sa jauge)
+      const maxK = pr.routeurLienMbps ? pr.routeurLienMbps * 1000 : null;
+      const titreL = 'sur la prise du routeur (' + nomPort(pr.routeurPort) + ')' + (maxK ? ', lien du site à ' + debit(maxK) : '') + (hh ? ' — mesuré à ' + hh : '');
+      for (const [nomL, k] of [['Entrant', pr.routeurKbpsIn], ['Sortant', pr.routeurKbpsOut]]) {
+        if (k == null) continue;
+        const pctL = maxK ? k / maxK * 100 : null;
+        // (lot 192, « pourquoi entrant 100 Mb/s et sortant rien ? on a la même chose en entrée et en sortie ») le lien est
+        // symétrique : « sur 100 Mb/s » sur les deux lignes
+        tuile(nomL, debit(k), maxK ? 'sur ' + debit(maxK) : '', pctL != null && pctL >= 95 ? 'critique' : (pctL != null && pctL >= 80 ? 'alerte' : ''), pctL);
+        mes.lastChild.title = 'Débit ' + nomL.toLowerCase() + ' du site : ' + debit(k) + ', ' + titreL;
+      }
+    } else if (pr && pr.uplinkKbps != null) {
+      // le débit de sa liaison montante, en jauge sur la vitesse de la prise (lot 191 : une barre, comme les autres lignes)
+      tuile('Débit', debit(pr.uplinkKbps), (pr.uplinkNom ? nomPort(pr.uplinkNom) : 'liaison montante') + (hh ? ' · ' + hh : ''), '', pr.uplinkVitesse ? pr.uplinkKbps / (pr.uplinkVitesse * 1000) * 100 : null);
+    }
+    // (lot 190, « enlève le nombre de clients sur le switch ») les clients ne se lisent plus que sur une borne
     if (m.unifi && m.unifi.temperatureC != null) tuile('Température', Math.round(m.unifi.temperatureC) + ' °C', '', m.unifi.surchauffe ? 'alerte' : '', null);
   } else {
     const p = document.createElement('p'); p.className = 'ep-vide';
@@ -2422,6 +2474,12 @@ function ligneMachine(m, cles, rang) {
   if (pt > 0) { const dm = document.createElement('span'); dm.className = 'm-nom-d'; dm.textContent = nomC.slice(pt); nt.append(dm); }
   nm.append(nt);
   if (m.surveille) { const s = document.createElement('span'); s.className = 'etoile'; s.title = 'Surveillé en continu'; s.textContent = '★'; nm.append(s); }
+  // (lot 196, « le petit logo du switch relié au routeur, à côté de son nom dans cette vue ») comme sur sa fiche et sa carte
+  if (m.portsResume && m.portsResume.routeurPort) {
+    const nP = String(m.portsResume.routeurPort), lib = 'Relié au routeur · ' + (/^\d+$/.test(nP) ? 'port ' + nP : nP);
+    const r = document.createElement('span'); r.className = 'm-routeur'; r.title = lib; r.setAttribute('role', 'img'); r.setAttribute('aria-label', lib);
+    r.append(picto('routeurs')); nm.append(r);
+  }
   c2.append(nm); if (m.nom) c2.title = m.nom;
   const c3 = document.createElement('td'); c3.className = 'm-type'; c3.textContent = beau(m.type || ''); c3.title = c3.textContent;
   const c4 = document.createElement('td'); c4.textContent = m.site || '—'; if (m.site) c4.title = m.site;
@@ -3218,7 +3276,8 @@ function texteDeclarationOrange(a, x, par) {
     'Problème : ' + String(a.raison || '').replace(/\s+$/, '') + (quand ? ', depuis ' + quand + (duree ? ' (' + duree + ')' : '') : '') + '.',
     a.impacts ? a.impacts + ' équipement' + (a.impacts > 1 ? 's' : '') + ' du site ' + (a.impacts > 1 ? 'sont injoignables' : 'est injoignable') + ' derrière ce routeur.' : '',
     'Constaté par notre supervision (ping du routeur depuis notre datacenter, toutes les 30 secondes).',
-    par ? 'Contact : ' + par + ', Fondation Massé-Trévidy.' : 'Contact : Fondation Massé-Trévidy.'
+    // (lot 196) le nom de l'organisation vient de la configuration (il était écrit en dur — et sortait en démonstration)
+    (() => { const org = (dernierEtat && dernierEtat.organisation && dernierEtat.organisation.nom) || 'notre organisation'; return par ? 'Contact : ' + par + ', ' + org + '.' : 'Contact : ' + org + '.'; })()
   ].filter(Boolean).join('\n');
 }
 async function copierTexte(t) {
@@ -7180,6 +7239,15 @@ function poserTeteFiche(m) {
   if (m.surveille) puce('Surveillée', 'info');
   if (m.epingle) puce('Épinglée', 'info');
   if (m.type === 'Equipement reseau' && estImportant(m)) puce('Important', 'info');
+  // (lot 192, « une petite icône sur sa fiche pour dire que c'est lui qui est relié au routeur ») le switch où est branché
+  // le routeur du site : son lien vers l'extérieur passe par là
+  if (m.portsResume && m.portsResume.routeurPort) {
+    const nP = String(m.portsResume.routeurPort), rp = elt('span', 'fp-puce fp-puce-routeur'); rp.dataset.niveau = 'info';
+    rp.append(picto('routeurs', 'fp-puce-ic'), document.createTextNode('Relié au routeur · ' + (/^\d+$/.test(nP) ? 'port ' + nP : nP)));
+    rp.title = 'Le routeur du site est branché sur ce switch (' + (/^\d+$/.test(nP) ? 'port ' + nP : nP) + ') : le lien du site vers l’extérieur passe par lui'
+      + (m.portsResume.routeurLienMbps ? ' — ' + debit(m.portsResume.routeurLienMbps * 1000) : '');
+    pu.append(rp);
+  }
   if (m.silenceJusqua && Date.parse(m.silenceJusqua) > Date.now()) puce('En silence jusqu’à ' + new Date(m.silenceJusqua).toLocaleString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), 'alerte');
   actionsFiche(m);
 }
@@ -8659,6 +8727,8 @@ function vlansDuPort(p, d) {
       (etiq.length ? ' · étiquetés : ' + etiq.map(nomme).join(', ') : ' · aucun VLAN étiqueté')
   };
 }
+// (lot 189) des watts à la française : 4,4 — 84
+function wattsFr(x) { return String(Math.round(x * 10) / 10).replace('.', ','); }
 function debit(kbps) {
   if (kbps == null) return '—';
   if (kbps >= 1000000) return (Math.round(kbps / 100000) / 10).toString().replace('.', ',') + ' Gb/s';

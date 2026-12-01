@@ -21,7 +21,9 @@ function New-ProfilReseauNeutre {
         # le routeur d'un site : son dernier octet (null : aucun) ; ses adresses physiques derrière une adresse partagée
         # (VRRP), sans port ouvert ; les réseaux où ce dernier octet n'est PAS un routeur (datacenter…) ; les routeurs qui
         # répondent sur plusieurs réseaux, à réunir sur une ligne : [{ nom ; interfaces : [[ip, libellé du VLAN], …] }]
-        routeurs    = [ordered]@{ dernierOctet = $null; physiques = @(); exclus = @(); interfaces = @() }
+        # (lot 191) lienMbps : le débit du lien d'un site vers l'extérieur (son abonnement), en Mb/s — la jauge « Lien du
+        # site » du switch où est branché le routeur ; null : on la rapporte à la vitesse de la prise
+        routeurs    = [ordered]@{ dernierOctet = $null; physiques = @(); exclus = @(); interfaces = @(); lienMbps = $null }
         # les équipements réseau d'un site : de .debut (le switch maître) à .fin (null : aucune convention)
         switchs     = [ordered]@{ debut = $null; fin = $null }
         # la téléphonie de chaque site (modèles, voir plus haut) et son numéro de VLAN
@@ -120,7 +122,7 @@ function Get-ProfilReseauPublic {
     param($Profil)
     return [ordered]@{
         source = [string]$Profil.source
-        routeurs = [ordered]@{ dernierOctet = $Profil.routeurs.dernierOctet; physiques = @($Profil.routeurs.physiques); interfaces = @($Profil.routeurs.interfaces) }
+        routeurs = [ordered]@{ dernierOctet = $Profil.routeurs.dernierOctet; physiques = @($Profil.routeurs.physiques); interfaces = @($Profil.routeurs.interfaces); lienMbps = $Profil.routeurs.lienMbps }
         switchs = $Profil.switchs; telephonie = $Profil.telephonie; vlans = $Profil.vlans
         zonesServeurs = @($Profil.zonesServeurs); dmz = @($Profil.dmz); baux = $Profil.baux; noms = $Profil.noms
     }

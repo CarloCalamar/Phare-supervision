@@ -91,6 +91,7 @@ absente = aucune convention (Phare ne devine rien). Modèle commenté : `profil-
 | Section | Exemple | Ce que Phare en fait |
 |---|---|---|
 | `routeurs.dernierOctet` | `254` | `.254` de chaque site = son routeur (en amont du switch principal) |
+| `routeurs.lienMbps` | `100` | le débit du lien de chaque site (son abonnement) : jauges « Entrant » / « Sortant » du switch où est branché le routeur, dans le suivi rapproché |
 | `routeurs.physiques` | `[252, 253]` | adresses réelles derrière une adresse partagée (VRRP), sans port ouvert → routeur |
 | `routeurs.exclus` | `["192.168.1.0/24"]` | réseaux où cette fin d'adresse n'est pas un routeur |
 | `routeurs.interfaces` | voir le modèle | un routeur qui répond sur plusieurs réseaux → une seule ligne |
