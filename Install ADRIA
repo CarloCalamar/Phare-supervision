@@ -33,3 +33,42 @@ Volume phare_donnees : les données. L'ancien dossier est gardé dans ~/phare-do
 Ce que la doc proposait et que je n'ai pas fait
 outils/serveur/phare-port-8777.service (règle iptables qui ferme le port 8777) : inutile, puisque le port n'est pas ouvert.
 Les scripts de outils/ (inventaire des conteneurs exécuté par root via cron, installation de NSClient++, export DHCP) : ils sont facultatifs et je ne les ai pas lus en détail. Je ne les installe pas sans ton accord.
+
+
+
+
+
+
+message d'erreur (motif) qui n'existe pas dans la réponse. Je cherche la cause dans le code et dans les logs.
+
+Le message d'erreur est trompeur : votre test a en fait réussi, et c'est la page de l'assistant qui plante en lisfigure motif alors qu'il n'est renvoyé qu'en cas d'échec. Je vérifie maintenant si la case « Exiger la connexion » dépend de ce test.
+
+Le bug bloque bien la case « Exiger la connexion », qui ne se débloque qu'après un test réussi. Je vérifie si elle peut aussi s'activer plus tard depuis les Réglages, pour t'éviter de refaire l'assistant.
+
+Ton test a réussi. Le message « Échec » vient d'un bug dans l'assistant de Phare, pas de ton annuaire. J'ai reproduit le problème dans le conteneur :
+
+Quand la connexion réussit, Phare renvoie ton nom mais pas de message d'erreur (motif). Or la page lit quand même ce message, et le mode strict de PowerShell plante → « The property 'motif' cannot be found ».
+Quand la connexion échoue vraiment, c'est le nom qui manque, et le message parlerait de 'nom'.
+
+Ton message parle de motif : la connexion LDAPS a donc marché, ton compte malhomd a été accepté et il est bien membre de Gl_admin_Portail.
+
+Le problème : l'assistant n'autorise la case « Exiger la connexion par l'annuaire » qu'après un test réussi. Le bug la bloque donc.
+
+Deux façons de contourner
+
+1. Continuer sans cocher la case (je te le conseille)
+
+Tu termines l'assistant normalement, sans cocher « Exiger la connexion ». Le domaine, les contrôleurs, le compte de service et le groupe sont quand même enregistrés.
+Ensuite, j'active la connexion à la main dans le fichier où l'assistant enregistre ses réglages (config-assistant.json, dans le volume), et je redémarre Phare.
+Tu ne perds rien de ce que tu as saisi, et le code de Phare reste intact : les mises à jour par git pull continuent de fonctionner sans conflit.
+J'ai vérifié que ton réglage mandataires (le proxy) est conservé : Phare ajoute les réglages de l'assistant à ceux de config.json, il ne les remplace pas.
+
+2. Corriger le code
+
+Il suffit de changer une ligne dans Phare.ps1, puis de redémarrer Phare.
+Inconvénients : le redémarrage génère un nouveau code, tu perds ta saisie et tu dois refaire l'assistant depuis l'étape 1. Et tant que l'auteur n'a pas corrigé le bug de son côté, chaque git pull bloquera sur ce fichier modifié.
+Deux remarques
+Le test ne vérifie pas le compte de service. Il essaie seulement ton compte. Le mot de passe de svc_adria ne sera vérifié qu'après l'assistant, à la première lecture de l'annuaire. Je contrôlerai les logs à ce moment-là.
+Phare enregistre ce mot de passe en clair dans son volume de données. Si svc_adria sert aussi à d'autres applications ou a plus de droits qu'un simple utilisateur, un compte dédié et sans privilèges reste préférable.
+
+Je peux aussi te rédiger un signalement du bug à envoyer à l'auteur sur GitHub, si tu veux qu'il le corrige
