@@ -1,0 +1,35 @@
+Je n'ai modifié aucun fichier du dépôt GitHub : git status le confirme. J'ai seulement ajouté des fichiers à côté, pour qu'un git pull ne provoque jamais de conflit.
+
+Dans ~/phare (le dépôt)
+
+1. docker-compose.adria.yml, utilisé à la place du docker-compose.yml d'origine
+
+Point	GitHub	ADRIA	Pourquoi
+Réseau	network_mode: host	réseau proxy-net	Pour que nginx-proxy joigne Phare par son nom (phare:8777). Le port 8777 n'est pas ouvert sur le réseau local : on passe forcément par HTTPS.
+Traps SNMP	port 162 ouvert automatiquement (mode host)	162:162/udp ouvert explicitement	Hors du mode host, il faut l'ouvrir à la main.
+Données	dossier ./donnees	volume Docker phare_donnees	À ta demande, pour suivre le même modèle que tes autres conteneurs.
+
+Tout le reste est identique à l'original : droit NET_RAW pour le ping, fuseau horaire, montages de config.json et du code en lecture seule, healthcheck, rotation des logs, redémarrage automatique.
+
+2. config.json, copié depuis config.exemple.json comme le demande la doc
+
+Une seule différence : auth.mandataires = ["172.23.0.0/16"]. Ça indique à Phare de faire confiance au proxy de proxy-net pour connaître l'adresse réelle des postes. C'est l'option prévue par la doc (§9 HTTPS). La mise en forme du fichier a changé au passage (indentation), pas le contenu.
+
+3. .git/info/exclude : j'y ai ajouté docker-compose.adria.yml, pour que git ignore ce fichier. config.json et donnees/ étaient déjà ignorés par le dépôt.
+
+Différences dans la façon de lancer
+
+Ton serveur n'a pas docker compose (v2), seulement l'ancien docker-compose 1.29. Les commandes changent donc par rapport à la doc :
+
+Doc GitHub	Chez toi
+docker compose up -d --build	docker build -t phare:2 . puis docker-compose -f docker-compose.adria.yml up -d
+git pull puis docker compose restart phare	git pull puis docker restart phare
+Hors du dépôt (rien à voir avec le GitHub)
+nginx-proxy :
+conf.d/phare.conf : site phare.adria.local en HTTPS, avec redirection depuis HTTP ;
+certs/phare.crt (certificat + AC-ADRIA) et certs/phare.key.
+~/phare-tls/ : la clé, la demande de certificat, le certificat signé et le certificat temporaire de secours.
+Volume phare_donnees : les données. L'ancien dossier est gardé dans ~/phare-donnees.avant-volume.
+Ce que la doc proposait et que je n'ai pas fait
+outils/serveur/phare-port-8777.service (règle iptables qui ferme le port 8777) : inutile, puisque le port n'est pas ouvert.
+Les scripts de outils/ (inventaire des conteneurs exécuté par root via cron, installation de NSClient++, export DHCP) : ils sont facultatifs et je ne les ai pas lus en détail. Je ne les installe pas sans ton accord.
