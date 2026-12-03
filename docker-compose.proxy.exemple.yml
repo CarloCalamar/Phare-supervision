@@ -1,0 +1,72 @@
+# Phare derrière un mandataire inverse HTTPS (nginx-proxy, Traefik…) sur un réseau Docker,
+# au lieu de network_mode: host. Modèle à COPIER, pour qu'un « git pull » ne touche jamais
+# votre version :
+#
+#   cp docker-compose.proxy.exemple.yml docker-compose.local.yml     (ignoré par git)
+#   # réglez le nom du réseau du mandataire (proxy-net ci-dessous), puis :
+#   docker compose -f docker-compose.local.yml up -d --build
+#   (Docker Compose v1 : docker-compose -f docker-compose.local.yml up -d --build)
+#
+# Dans config.json, déclarez le réseau du mandataire dans auth.mandataires, pour que Phare
+# lise l'adresse réelle des postes dans X-Forwarded-For :
+#   docker network inspect proxy-net --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
+#   →  "auth": { "mandataires": ["172.23.0.0/16"] }
+#
+# Ce qui change par rapport à network_mode: host :
+#   - le port 8777 n'est publié nulle part : on n'entre que par le mandataire (HTTPS), et
+#     outils/serveur/phare-port-8777.service devient inutile ;
+#   - Phare joint le parc à travers la traduction d'adresses de Docker : les équipements
+#     voient toujours l'adresse du serveur (à autoriser pour le SNMP et NSClient++) ;
+#   - l'assistant de premier démarrage voit le réseau du conteneur (172.x), pas celui du
+#     serveur : saisissez vos réseaux à la main à l'étape 2 ;
+#   - les traps SNMP (facultatifs) doivent être publiés explicitement (162/udp ci-dessous).
+
+services:
+  phare:
+    build: .
+    image: phare:2
+    container_name: phare
+    restart: unless-stopped
+
+    networks:
+      - proxy-net
+    ports:
+      - "162:162/udp"          # traps SNMP (traps.actif) ; retirez la ligne si vous ne les utilisez pas
+
+    cap_add:
+      - NET_RAW
+
+    environment:
+      TZ: Europe/Paris
+
+    volumes:
+      # créez-le d'abord : cp config.exemple.json config.json (sinon Docker crée un dossier)
+      - ./config.json:/app/config.json:ro
+      # les données : un dossier de l'hôte (simple à sauvegarder) ou un volume nommé, au choix
+      - ./donnees:/app/donnees
+      # - phare_donnees:/app/donnees
+      # le code, monté depuis le dépôt : « git pull » puis « docker restart phare » suffit
+      - ./web:/app/web:ro
+      - ./moteur:/app/moteur:ro
+      - ./Phare.ps1:/app/Phare.ps1:ro
+
+    healthcheck:
+      test: ["CMD", "pwsh", "-NoLogo", "-Command",
+             "if ((Invoke-RestMethod http://127.0.0.1:8777/api/sante -TimeoutSec 5).collecte -eq 'Running') { exit 0 } else { exit 1 }"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy-net:
+    external: true
+
+# volumes:
+#   phare_donnees:

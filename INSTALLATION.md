@@ -128,6 +128,14 @@ docker compose logs -f phare
 curl -s http://127.0.0.1:8777/api/sante        # « collecte » : « Running »
 ```
 
+- **Docker Compose v1** (l'ancien `docker-compose` 1.x, sans l'extension `docker compose`) : les mêmes commandes avec un
+  tiret, `docker-compose up -d --build`, `docker-compose logs -f phare`. Si la construction échoue avec la v1,
+  construisez l'image à part (`docker build -t phare:2 .`), puis `docker-compose up -d`.
+- **Derrière un mandataire, sur un réseau Docker** (nginx-proxy, Traefik… plutôt que `network_mode: host`) : partez de
+  `docker-compose.proxy.exemple.yml`, copié sous le nom `docker-compose.local.yml` (ignoré par git : un `git pull` ne
+  crée jamais de conflit) ; ce qui change est écrit en tête du fichier (port 8777 non publié, traps à publier,
+  réseaux à saisir à la main dans l'assistant, `auth.mandataires`).
+
 Sans Docker (Windows) : `pwsh -File Phare.ps1` (`-Port 8777`, `-Ouvrir` pour ouvrir le navigateur, `-Demo` pour
 un parc fictif sans toucher au réseau). `Lancer Phare.cmd` et `Lancer Phare (démo).cmd` le font d'un double-clic.
 
@@ -174,7 +182,13 @@ autorisée), mot de passe refusé (les agents récents répondent alors « Bad r
 
 `annuaire` en **LDAPS** (indispensable dans le conteneur : pas d'ADSI sous Linux). Avec `auth.actif`, on se connecte
 avec son compte du domaine ; `auth.groupe` restreint l'accès à un groupe ; chaque action est signée du nom de
-l'exploitant dans le journal. Les choix de chacun (graphes, ronds de la vue d'ensemble, chiffres de Sécurité, présentation des pages) sont gardés
+l'exploitant dans le journal.
+
+- **Compte de service** : il ne fait que lire l'annuaire (ordinateurs, sites) ; prenez un compte dédié, utilisateur
+  simple, sans autre usage. Son mot de passe est gardé dans `donnees/config-assistant.json` (ou `config.json`),
+  lisible par son seul propriétaire. L'essai de l'assistant vérifie votre compte **et** le compte de service.
+- **Exiger la connexion plus tard** (assistant terminé sans cocher la case) : `"auth": { "actif": true }` dans
+  `config.json`, puis redémarrez Phare. Une case laissée vide dans l'assistant n'éteint pas ce que `config.json` allume. Les choix de chacun (graphes, ronds de la vue d'ensemble, chiffres de Sécurité, présentation des pages) sont gardés
 par compte (`donnees/preferences.json`).
 
 ## 9. HTTPS
@@ -187,6 +201,11 @@ en `http://…:8777` ne fait plus passer les mots de passe en clair).
 Avec un mandataire sur le même hôte, fermez aussi le port 8777 au réseau local : `outils/serveur/phare-port-8777.service`
 (une règle iptables posée au démarrage ; remplacez `ens192` par l'interface du serveur — la marche à suivre est en tête
 du fichier). Le mandataire, lui, joint Phare par `127.0.0.1`.
+
+Si le mandataire est un conteneur sur un réseau Docker, mettez Phare sur ce réseau
+(`docker-compose.proxy.exemple.yml`) : le mandataire le joint par `phare:8777`, le port 8777 n'est publié nulle part
+(le service iptables est alors inutile) et `auth.mandataires` reçoit le sous-réseau de ce réseau Docker
+(`docker network inspect <réseau>`).
 
 ## 10. Mode télé
 
@@ -248,7 +267,9 @@ commandes de version seulement) et n'écrivent que dans `donnees/` de Phare.
   `reseaux-ignores.json`, réseaux déjà signalés `reseaux-signales.json`, préférences des comptes).
 - **Première mise en service** : pendant 24 heures, Phare apprend en silence les réseaux hors des sites déjà
   présents ; ensuite, seul un nouveau réseau donne une alerte.
-- **Mettre à jour** : `git pull`, puis `docker compose restart phare` (ou relancer `pwsh`). `donnees/` et
-  `config.json` ne sont jamais touchés par une mise à jour du code.
+- **Mettre à jour** : `git pull`, puis `docker compose restart phare` (ou `docker restart phare`, ou relancer `pwsh`).
+  `donnees/` et `config.json` ne sont jamais touchés par une mise à jour du code. Gardez vos adaptations dans des
+  fichiers à vous (`docker-compose.local.yml`, `config.json`) plutôt que dans ceux du dépôt : `git pull` reste sans
+  conflit. Évitez de redémarrer Phare pendant l'assistant de premier démarrage : le redémarrage tire un nouveau code.
 - Santé et réglages : `/api/sante` (collecte, durée des tours et de leurs étapes, commande et requête les plus lentes,
   mémoire), bas de page (version), Réglages.

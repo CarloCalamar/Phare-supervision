@@ -5,6 +5,9 @@
 config.json
 config.json.*
 config.docker.json
+# votre version du compose (copiée de docker-compose.proxy.exemple.yml, par exemple)
+docker-compose.local.yml
+docker-compose.override.yml
 
 # les données du parc : inventaire, journal, historique, sessions, accès (communautés,
 # mots de passe d'agent), canal (webhooks), profil réseau du parc, référentiel…

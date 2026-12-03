@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.46'
+$script:VERSION_PHARE = '2.47'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -7116,8 +7116,17 @@ try {
                     if (-not $servI.Count -or -not $parI.domaine) { $codeI = 400; $repI = [ordered]@{ ok = $false; motif = 'Indiquez le domaine et au moins un contrôleur de domaine' } }
                     else {
                         try {
+                            # (lot 203) la réponse d'un essai RÉUSSI n'a pas de « motif » : lue en .motif sous le
+                            # mode strict, elle levait « propriété introuvable » et la page affichait « Échec » ; lue par
+                            # clé, une clé absente vaut $null
                             $resA = Test-IdentifiantsAnnuaire -Parametres $parI -Utilisateur ([string](Get-ValeurConfig $qI 'utilisateur' '')) -MotDePasse ([string](Get-ValeurConfig $qI 'motDePasseUtilisateur' '')) -Groupe ([string](Get-ValeurConfig $qI 'groupe' '')) -Empreintes @{}
-                            $repI = [ordered]@{ ok = [bool]$resA.ok; nom = [string]$resA.nom; motif = [string]$resA.motif }
+                            $repI = [ordered]@{ ok = [bool]$resA['ok']; nom = [string]$resA['nom']; motif = [string]$resA['motif'] }
+                            # le compte de service aussi (il lit les ordinateurs et les sites de l'annuaire) : sans cet
+                            # essai, un mauvais mot de passe ne se voyait qu'après l'assistant, dans les journaux
+                            if ($parI.compte -and $parI.motDePasse) {
+                                $resS = Test-IdentifiantsAnnuaire -Parametres $parI -Utilisateur $parI.compte -MotDePasse $parI.motDePasse -Groupe '' -Empreintes @{}
+                                $repI.service = [ordered]@{ ok = [bool]$resS['ok']; motif = [string]$resS['motif'] }
+                            }
                         } catch { $repI = [ordered]@{ ok = $false; motif = $_.Exception.Message } }
                     }
                 }

@@ -236,7 +236,10 @@
       const r = await api('/api/installation/essai-annuaire', { domaine: a.domaine, serveurs: a.serveurs, compte: a.compte, motDePasse: a.motDePasse, groupe: a.groupe, utilisateur: u, motDePasseUtilisateur: p });
       a.teste = !!(r.ok && r.j.ok);
       res.textContent = a.teste ? 'Connexion réussie : ' + (r.j.nom || u) + '. Vous pourrez vous connecter après l’assistant.' : 'Échec : ' + (r.j.motif || r.j.erreur || 'annuaire injoignable');
-      res.className = 'as-note ' + (a.teste ? 'bon' : 'mauvais');
+      // (lot 203) le compte de service, essayé dans la foulée : c'est lui qui lit l'annuaire après l'assistant
+      const sv = r.j && r.j.service;
+      if (sv) res.textContent += sv.ok ? ' Compte de service accepté.' : ' Attention, compte de service refusé : ' + (sv.motif || 'raison inconnue') + '.';
+      res.className = 'as-note ' + (a.teste && (!sv || sv.ok) ? 'bon' : 'mauvais');
       dessinerCases();
     };
     c.append(g2, bE, res, caseC);

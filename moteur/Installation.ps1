@@ -23,9 +23,19 @@ function Read-JsonInstallation {
 }
 
 function Write-JsonInstallation {
-    param([string]$Chemin, $Objet)
+    # -Prive (lot 203) : lisible par son seul propriétaire, comme acces.json — config-assistant.json garde le mot de
+    # passe du compte de service de l'annuaire
+    param([string]$Chemin, $Objet, [switch]$Prive)
     $tmp = "$Chemin.tmp"
-    [IO.File]::WriteAllText($tmp, ($Objet | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+    $octets = [Text.UTF8Encoding]::new($false).GetBytes(($Objet | ConvertTo-Json -Depth 10))
+    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+    if ($Prive -and ($IsLinux -or $IsMacOS)) {
+        $o = [IO.FileStreamOptions]::new(); $o.Mode = [IO.FileMode]::CreateNew; $o.Access = [IO.FileAccess]::Write
+        $o.UnixCreateMode = [IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite
+        $fs = [IO.FileStream]::new($tmp, $o)
+        try { $fs.Write($octets, 0, $octets.Length) } finally { $fs.Dispose() }
+    }
+    else { [IO.File]::WriteAllBytes($tmp, $octets) }
     [IO.File]::Move($tmp, $Chemin, $true)
 }
 
@@ -148,7 +158,7 @@ function Save-Installation {
         auth = [ordered]@{ actif = [bool]$ann.connexion; groupe = ([string]$ann.groupe).Trim(); lectureProtegee = [bool]($ann.connexion -and $ann.lectureProtegee) }
         dnsServeurs = @(& $liste $D.dns | Where-Object { & $ipOk $_ })
     }
-    Write-JsonInstallation (Get-FichierInstallation $Dossier 'config-assistant.json') $cfg; $ecrits.Add('config-assistant.json')
+    Write-JsonInstallation (Get-FichierInstallation $Dossier 'config-assistant.json') $cfg -Prive; $ecrits.Add('config-assistant.json')
     $adrTele = @(& $liste $tele.adresses | Where-Object { & $ipOk $_ })
     if ($adrTele.Count) { $null = Save-AdressesTele -Chemin (Get-FichierInstallation $Dossier 'tele.json') -Adresses $adrTele -Par $Par; $ecrits.Add('tele.json') }
 
@@ -210,15 +220,23 @@ function Save-AdressesTele {
 function Merge-ConfigAssistant {
     param($Config, [string]$Dossier)
     Set-StrictMode -Off
-    $a = Read-JsonInstallation (Get-FichierInstallation $Dossier 'config-assistant.json')
+    $fA = Get-FichierInstallation $Dossier 'config-assistant.json'
+    $a = Read-JsonInstallation $fA
     if (-not $a) { return $Config }
+    # (lot 203) un fichier écrit par une version d'avant reste lisible par tous : il garde le mot de passe du compte de service
+    if ($IsLinux -or $IsMacOS) { try { [IO.File]::SetUnixFileMode($fA, [IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite) } catch {} }
     if (-not $Config) { $Config = [pscustomobject]@{} }
     $poser = { param($o, [string]$k, $v) if ($o.PSObject.Properties.Name -contains $k) { $o.$k = $v } else { $o | Add-Member -NotePropertyName $k -NotePropertyValue $v } }
     foreach ($k in 'organisation', 'sites', 'dnsServeurs') { if ($a.PSObject.Properties.Name -contains $k -and $null -ne $a.$k) { & $poser $Config $k $a.$k } }
     foreach ($k in 'annuaire', 'auth') {
         if (-not ($a.PSObject.Properties.Name -contains $k) -or -not $a.$k) { continue }
         if (-not ($Config.PSObject.Properties.Name -contains $k) -or -not $Config.$k) { & $poser $Config $k ([pscustomobject]@{}) }
-        foreach ($p in $a.$k.PSObject.Properties) { & $poser $Config.$k $p.Name $p.Value }
+        foreach ($p in $a.$k.PSObject.Properties) {
+            # (lot 203) une case NON cochée dans l'assistant n'éteint pas ce que config.json allume : on peut
+            # exiger la connexion plus tard par « auth.actif »: true dans config.json, sans refaire l'assistant
+            if ($k -eq 'auth' -and $p.Name -in 'actif', 'lectureProtegee' -and -not $p.Value) { continue }
+            & $poser $Config.$k $p.Name $p.Value
+        }
     }
     if ($a.decouverte -and $a.decouverte.planification) {
         if (-not ($Config.PSObject.Properties.Name -contains 'decouverte') -or -not $Config.decouverte) { & $poser $Config 'decouverte' ([pscustomobject]@{}) }
