@@ -158,12 +158,19 @@
 
 /* (lot 208) l'impression : la vue seule dans la page, en clair, le plan cadré sur son contenu (branchements.js : imprimer) */
 .bx-imp-tete { display: none; }
+.bx-imp-svg { display: none; }
 @media print {
   @page { size: landscape; margin: 12mm; }
   html.bx-impression body > *:not(.bx-imprime) { display: none !important; }
   html.bx-impression, html.bx-impression body { background: #fff !important; }
   html.bx-impression body { margin: 0 !important; padding: 0 !important; display: block !important; }
-  .bx-imprime { display: block !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* (lot 218) la page en colonne : titre, légende, puis l'image du schéma qui prend toute la place restante ; une marge
+     intérieure de 5 mm, en plus de celle de la page, pour qu'aucun pilote d'imprimante (marges « aucune » ou « minimales »)
+     ne rogne le titre en haut ni la légende à gauche */
+  .bx-imprime { display: flex !important; flex-direction: column; gap: 6px; height: 100vh; box-sizing: border-box; padding: 5mm !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bx-imprime > * { flex: none; }
+  .bx-imprime .bx-toile { display: none !important; }
+  .bx-imprime .bx-imp-svg { display: block !important; flex: 1 1 auto; min-height: 0; width: 100%; height: 100%; border: 1px solid #e2e5e9; border-radius: 8px; }
   html.bx-impression .bx-imprime, html.bx-impression .bx-imprime * { visibility: visible !important; }
   .bx-imprime .bx-imp-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 6px; font-size: 12px; color: #5f6875; }
   .bx-imprime .bx-imp-tete b { font-size: 17px; color: #16191d; }
@@ -173,5 +180,4 @@
      toute la page par le navigateur pour l'y faire entrer : il n'est plus imprimé ; rien ne déborde de la largeur de la page */
   .bx-imprime .bx-titre, .bx-imprime .bx-liaisons { display: none !important; }
   html.bx-impression body, .bx-imprime { width: auto !important; min-width: 0 !important; max-width: 100% !important; overflow: hidden !important; }
-  .bx-imprime .bx-toile { height: auto !important; overflow: hidden !important; resize: none !important; border: 1px solid #e2e5e9; background: #fff !important; break-inside: avoid; }
 }

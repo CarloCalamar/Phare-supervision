@@ -893,8 +893,11 @@ function carteSuivi(m, als) {
         const pctL = maxK ? k / maxK * 100 : null;
         // (lot 192, « pourquoi entrant 100 Mb/s et sortant rien ? on a la même chose en entrée et en sortie ») le lien est
         // symétrique : « sur 100 Mb/s » sur les deux lignes
-        tuile(nomL, debit(k), maxK ? 'sur ' + debit(maxK) : '', pctL != null && pctL >= 95 ? 'critique' : (pctL != null && pctL >= 80 ? 'alerte' : ''), pctL);
-        mes.lastChild.title = 'Débit ' + nomL.toLowerCase() + ' du site : ' + debit(k) + ', ' + titreL;
+        // (lot 219, « des valeurs de fou sur l'entrant/sortant, je ne vois pas ça dans la console UniFi ») le PORT mesuré est écrit
+        // (à la DG : le port 20, celui des VLAN 11 et 18 vers le routeur — pas la liaison montante du switch, que la console met
+        // en avant) ; c'est un débit DU MOMENT (moyenne du contrôleur sur une trentaine de secondes), il saute d'une lecture à l'autre
+        tuile(nomL, debit(k), nomPort(pr.routeurPort) + ' (routeur)' + (maxK ? ' · sur ' + debit(maxK) : ''), pctL != null && pctL >= 95 ? 'critique' : (pctL != null && pctL >= 80 ? 'alerte' : ''), pctL);
+        mes.lastChild.title = 'Débit ' + nomL.toLowerCase() + ' du site : ' + debit(k) + ', ' + titreL + '\nDébit du moment : la moyenne du contrôleur sur une trentaine de secondes (ou de la dernière lecture SNMP), relue toutes les 2 min — il varie beaucoup d’une lecture à l’autre.';
       }
     } else if (pr && pr.uplinkKbps != null) {
       // le débit de sa liaison montante, en jauge sur la vitesse de la prise (lot 191 : une barre, comme les autres lignes)

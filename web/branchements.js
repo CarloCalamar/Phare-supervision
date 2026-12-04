@@ -798,7 +798,8 @@
       // connue (AP1502 de Tigwen, muette depuis le 25/11)
       if (n.m.etat === 'injoignable') {
         const d = n.m.dernierVu ? new Date(n.m.dernierVu) : null;
-        tx.append(el('span', 'bx-sous bx-non', 'ne répond plus' + (d && !isNaN(d) ? ' depuis le ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : '') + ' · dernière place connue'));
+        const muette = el('span', 'bx-sous bx-non', 'ne répond plus' + (d && !isNaN(d) ? ' depuis le ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : ''));
+        muette.title = 'Sa place sur le schéma est la dernière connue'; tx.append(muette);
       }
       c.append(tx, el('i', 'bx-pastille'));
       c.title = nomDe(n.m) + ' — ' + n.m.type + '\n' + adr.join('\n') + (adr.length > 1 ? '\n(le routeur du bâtiment : une adresse par réseau, Wi-Fi et passerelle VRRP comprises)' : '') + (typeof opts.ouvrir === 'function' ? '\nClic : ouvrir sa fiche' : '');
@@ -883,6 +884,7 @@
     const pastilles = [];
     const enLocal = (r, o) => ({ g: (r.left - o.left) / st.zoom, d: (r.right - o.left) / st.zoom, h: (r.top - o.top) / st.zoom, b: (r.bottom - o.top) / st.zoom, x: (r.left + r.width / 2 - o.left) / st.zoom, y: (r.top + r.height / 2 - o.top) / st.zoom });
     const dessinerCables = () => {
+      if (enImpression) return;   // (lot 218) le plan est dans l'image d'impression : ses câbles, déjà tirés, ne bougent pas
       tracerCadres();
       svg.textContent = ''; pastilles.forEach(p => p.remove()); pastilles.length = 0;
       const o = plan.getBoundingClientRect();
@@ -1052,7 +1054,7 @@
     let enImpression = false;
     const imprimer = (format) => {
       if (enImpression || imp) return;
-      const P = PAPIERS[format] || PAPIERS.A4, MARGE_MM = 12, PX_MM = 96 / 25.4;
+      const MARGE_MM = 12;
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const x of nds.values()) { const t = tailles.get(x.n.ip) || { w: 200, h: 80 }; x0 = Math.min(x0, x.x); y0 = Math.min(y0, x.y); x1 = Math.max(x1, x.x + t.w); y1 = Math.max(y1, x.y + t.h); }
       for (const v of baiesEl.values()) { x0 = Math.min(x0, v.b.x); y0 = Math.min(y0, v.b.y); x1 = Math.max(x1, v.b.x + v.b.l); y1 = Math.max(y1, v.b.y + v.b.h); }
@@ -1062,35 +1064,40 @@
       for (const t of (racine._traces || [])) for (const [px, py] of t.route) { x0 = Math.min(x0, px - MARGE - 8); x1 = Math.max(x1, px - MARGE + 8); y0 = Math.min(y0, py - MARGE - 8); y1 = Math.max(y1, py - MARGE + 8); }
       if (!isFinite(x0)) return;
       enImpression = true;
-      const bord = 24, w = x1 - x0 + 2 * bord, h = y1 - y0 + 2 * bord;
-      // la feuille choisie, en paysage, à 12 mm de marge (A4 : 273 × 186 mm = 1031 × 703 px ; A3 : 1497 × 1031 px), moins le
-      // titre et la légende (leur hauteur à l'écran), et du jeu : (lot 212, « le texte est un peu rogné sur la gauche ») rien
-      // ne frôle le bord de la zone imprimable
-      const hLeg = Math.min(170, (leg.offsetHeight || 90) + 34);
-      const L = (P.l - 2 * MARGE_MM) * PX_MM - 40, H = Math.max(360, (P.h - 2 * MARGE_MM) * PX_MM - hLeg - 40);
+      const bord = 24;
+      // le format de la feuille (le navigateur le propose ; certains pilotes d'imprimante gardent le leur — le schéma s'adapte de
+      // toute façon, voir plus bas)
       let stPage = document.getElementById('bx-page');
       if (!stPage) { stPage = document.createElement('style'); stPage.id = 'bx-page'; document.head.append(stPage); }
       stPage.textContent = '@media print { @page { size: ' + (PAPIERS[format] ? format : 'A4') + ' landscape; margin: ' + MARGE_MM + 'mm; } }';
-      const k = Math.min(1.4, L / w, H / h);
       retenir();
-      const parent = racine.parentNode, suivant = racine.nextSibling, z0 = st.zoom;
+      const parent = racine.parentNode, suivant = racine.nextSibling;
       const theme0 = document.documentElement.getAttribute('data-theme');
       const tete = el('div', 'bx-imp-tete'); tete.append(el('b', '', 'Branchements — ' + (s.nom || cle)), el('span', '', 'Phare · ' + new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })));
       racine.prepend(tete);
       document.documentElement.classList.add('bx-impression'); document.documentElement.setAttribute('data-theme', 'light'); racine.classList.add('bx-imprime');
       document.body.append(racine);
-      // le zoom de la vue DEVIENT celui de la feuille : un tracé des câbles relancé pendant l'aperçu (la toile change de largeur)
-      // mesure les prises à la bonne échelle — avec l'ancien zoom, les câbles partaient de travers
-      imp = { k, dx: (bord - x0 - MARGE) * k, dy: (bord - y0 - MARGE) * k, w: w * k, h: h * k };
-      st.zoom = k; dimensionner(); dessinerCables();
+      /* (lot 218, « A4 ou A3 ne change pas mon réglage d'impression, et c'est toujours coupé en haut et à gauche ») le plan passe
+         dans une IMAGE VECTORIELLE (SVG) dont le cadre (viewBox) est exactement son contenu, équipements et câbles : le navigateur
+         la met lui-même à l'échelle de la place qui reste sur la page, centrée — quels que soient le papier choisi dans la fenêtre
+         d'impression, les marges du pilote ou l'échelle. Plus de calcul en pixels pour une feuille supposée. */
+      const z = { t: plan.style.transform, l: plan.style.left, h: plan.style.top };
+      plan.style.transform = 'none'; plan.style.left = '0px'; plan.style.top = '0px';
+      const svgImp = document.createElementNS(SVG, 'svg'); svgImp.setAttribute('class', 'bx-imp-svg');
+      svgImp.setAttribute('viewBox', [x0 + MARGE - bord, y0 + MARGE - bord, x1 - x0 + 2 * bord, y1 - y0 + 2 * bord].map(v => Math.round(v)).join(' '));
+      svgImp.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      const fo = document.createElementNS(SVG, 'foreignObject'); fo.setAttribute('x', '0'); fo.setAttribute('y', '0'); fo.setAttribute('width', String(lPlan)); fo.setAttribute('height', String(hPlan));
+      fo.append(plan); svgImp.append(fo); toile.after(svgImp);
       const fin = () => {
         if (!enImpression) return; enImpression = false; imp = null;
         const sp = document.getElementById('bx-page'); if (sp) sp.textContent = '';   // le format ne reste pas aux autres impressions
         window.removeEventListener('afterprint', fin);
+        dim.append(plan); svgImp.remove();
+        plan.style.transform = z.t; plan.style.left = z.l; plan.style.top = z.h;
         document.documentElement.classList.remove('bx-impression'); racine.classList.remove('bx-imprime'); tete.remove();
         if (theme0) document.documentElement.setAttribute('data-theme', theme0); else document.documentElement.removeAttribute('data-theme');
         if (parent) parent.insertBefore(racine, suivant);
-        st.zoom = z0; dimensionner(); revenir(); redessiner();
+        dimensionner(); revenir(); redessiner();
       };
       window.addEventListener('afterprint', fin);
       setTimeout(() => { try { window.print(); } finally { setTimeout(fin, 300); } }, 60);
@@ -1248,7 +1255,7 @@
       tPorts.textContent = '';
       const n = M.parIp.get(st.choisi); if (!n || !n.ports.length) return;
       const h = el('div', 'bx-ports-tete');
-      h.append(el('h4', '', 'Ports de ' + nomDe(n.m)), el('span', 'bx-muet', [n.ip, (n.m.identite && n.m.identite.produit) || ''].filter(Boolean).join(' · ')));
+      h.append(el('h4', '', 'Ports de ' + nomDe(n.m)), el('span', 'bx-muet', [n.ip, (n.m.identite && n.m.identite.produit) || ''].filter(Boolean).join(' · ') + (st.choisiParClic ? '' : ' · cliquer un autre switch du schéma pour voir ses ports')));
       const lab = el('label', 'bx-inactifs'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = st.sansInactifs;
       cb.onchange = () => { st.sansInactifs = cb.checked; lsEcrire('phare-br-inactifs', cb.checked); remplirPorts(); };
       lab.append(cb, document.createTextNode(' Masquer les ports où rien n’est branché')); h.append(lab);
@@ -1274,11 +1281,13 @@
         tr.append(tbr); tb.append(tr);
       }
       t.append(tb); tw.append(t); tPorts.append(tw);
+      // (lot 218, « pourquoi j'ai un switch entouré en bleu et l'autre non ? ») le cadre ne marque que le switch CLIQUÉ (ses ports
+      // dans le tableau) ; celui choisi d'office à l'ouverture (le maître, sinon le premier) n'est pas encadré
       for (const x of plan.querySelectorAll('.bx-choisi')) x.classList.remove('bx-choisi');
-      const ne = nds.get(n.ip); if (ne) ne.e.classList.add('bx-choisi');
+      const ne = nds.get(n.ip); if (ne && st.choisiParClic) ne.e.classList.add('bx-choisi');
     };
     const choisir = (ip, index) => {
-      st.choisi = ip; remplirPorts(index);
+      st.choisi = ip; st.choisiParClic = true; remplirPorts(index);
       if (index != null) { const tr = tPorts.querySelector('tr[data-index="' + index + '"]'); if (tr) { tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); tr.classList.add('bx-flash'); setTimeout(() => tr.classList.remove('bx-flash'), 1600); } }
     };
 

@@ -147,7 +147,12 @@ try {
 
     # 0. reserve aux serveurs : un poste qui recevrait la strategie par erreur n'est pas touche
     $os = Get-WmiObject Win32_OperatingSystem
-    if ($os.ProductType -eq 1 -and -not $Demander) { exit 0 }
+    if ($os.ProductType -eq 1 -and -not $Demander) {
+        # (04/12) lance a la main depuis un poste (le partage NETLOGON ouvert sur son PC) : il le dit, au lieu de sortir sans un mot
+        if ($bavard) { Write-Host "Ce poste ($env:COMPUTERNAME) n'est pas un serveur : rien n'est fait. A lancer SUR le serveur (bureau a distance), en administrateur." }
+        exit 0
+    }
+    if ($bavard) { Write-Host "NSClient++ $version pour Phare ($phare) sur $env:COMPUTERNAME - journal : $journal" }
 
     # 1. deja fait ? On repare seulement ce qu'une installation interrompue a pu laisser (17/11) : la regle
     #    de pare-feu et le service arrete. Rien n'est note au journal quand tout est en ordre.
