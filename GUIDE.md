@@ -167,32 +167,54 @@ de chez nous ou de chez eux.
 - Un clic sur un site ouvre **son plan** : routeur, switchs, bornes, et les machines branchées sur chaque port.
 - En haut du plan, **Plan | Branchements** : « Branchements » montre le bâtiment comme un schéma de baie. Chaque switch
   y apparaît en **façade**, port par port : le cadre d'un port est la couleur de son VLAN natif, la barrette du bas ses
-  VLAN étiquetés, un **point jaune** dans le coin signale un port qui délivre du PoE, les pointillés un port où rien n'est
+  VLAN étiquetés, un port **en jaune** délivre du PoE, les pointillés un port où rien n'est
   branché et ▲ le port vers l'amont. Les ports d'un **agrégat** (LAG) sont sous un cadre commun « LAG 2 Gb/s ». Les
   routeurs, serveurs, NAS, onduleurs, autocoms, **bornes** et **équipements surveillés ou importants** sont en cartes ;
-  le **routeur** du bâtiment n'a qu'une carte (toutes ses adresses), encadrée, avec la mention « sortie Internet du
-  bâtiment », et les ports où il est branché sont cerclés. Les bornes sur des ports qui se suivent sont regroupées
+  le **routeur** du bâtiment n'a qu'une carte (toutes ses adresses), encadrée, au nom du routeur **nominal**, avec la
+  mention « sortie Internet du bâtiment », et les ports où il est branché sont cerclés ; les câbles où ne passe que le
+  routeur de **secours** (son nom, ses adresses MAC) sont **estompés**. Les **copieurs** sont aussi au schéma ; ceux dont
+  la prise n'est pas connue n'y sont pas, la ligne du résumé les compte (« 2 copieurs sans prise connue », la liste au
+  survol) ; un **autocom** que Phare ne joint pas mais que
+  le contrôleur UniFi voit sous ce nom (« Autocom », « IPBX »…) a sa carte sur sa prise. Les bornes sur des ports qui se suivent sont regroupées
   (« 13 bornes Wi-Fi », un seul câble, leurs ports sous un cadre en tirets) ; celles dont le port est inconnu (adresse MAC
   inconnue de Phare) en une seule carte « port inconnu ». Une **box usagers** (port seul dans le VLAN des usagers) et les
-  **switchs tiers** vus en LLDP ont leur carte.
+  **switchs tiers** vus en LLDP ont leur carte ; la box usagers ressort, encadrée à la couleur de son VLAN. Un
+  **hyperviseur** (ESXi, Hyper-V, Proxmox… : icône de serveur) a le câble du port ;
+  les machines virtuelles vues sur ce même port (reconnues à leur adresse MAC VMware, Hyper-V, KVM…) ont chacune leur carte,
+  reliée à l'hyperviseur par un **lien en pointillés ronds** (ce n'est pas un câble : il n'a pas de numéro), aux couleurs
+  des VLAN de la machine (une petite pastille « VM » en montre les carrés : SRV-FOG, VLAN 1 et VLAN 4) ; la bulle du
+  port dit « hyperviseur, avec 2 machines virtuelles ». Quand un port d'un switch UniFi voit une **autre carte réseau d'une
+  de ces machines virtuelles** (même début d'adresse MAC VMware), Phare en déduit un deuxième câble vers l'hyperviseur
+  (DG : SW0110 port 8, la carte de SRV-FOG dans le VLAN de déploiement).
 - **Les câbles** relient les ports exacts (LLDP, contrôleur UniFi, tables d'adresses) en contournant les équipements, avec
   une pastille numérotée et le débit. Leur couleur dit leur rôle : **bleu** pour une rocade (entre switchs, ou vers le
   routeur), **jaune** pour un câble qui alimente en PoE, sinon la couleur de son VLAN natif (téléphonie en vert, usagers
   en violet, NAC en rouge, reconnus à leur nom). Un **trunk** est plus épais, ses VLAN étiquetés en petits tirets au
   centre et en petits carrés dans sa pastille ; un agrégat n'a qu'un câble (« 2 Gb/s · agrégat »). Pointillés : le port
-  n'est pas connu. Le tableau **Liaisons** en dessous donne pour chacun le VLAN natif, les étiquetés, et si les réglages
-  sont les mêmes aux deux bouts.
-- Survoler un port donne son détail (VLAN, PoE, agrégat, ce qui y est branché) ; un clic montre les ports du switch dans le
-  tableau. Un clic sur un VLAN de la légende le masque ou le montre. Glisser la toile pour se déplacer, molette pour
+  n'est pas connu. Plusieurs câbles qui partent d'une même carte (le routeur) sortent chacun à leur place le long du bord,
+  et deux câbles parallèles gardent un jour entre eux : ils ne se superposent plus. Le **rond numéroté** d'une pastille a la
+  couleur de son câble et se pose dessus ; **survoler une pastille** fait ressortir son câble. Le tableau **Liaisons** en dessous
+  donne pour chacun le VLAN natif, les étiquetés, et si les réglages sont les mêmes aux deux bouts.
+- **Équipements** (dans la légende) : un clic sur une famille la cache ou la montre — bornes, serveurs, téléphonie,
+  copieurs, onduleurs, gestion ; caméras, bâtiment (GTC, alarme, appel malade), écrans et métier sont cachés d'office.
+  Le choix est retenu sur le poste, pour tous les bâtiments. Les switchs et le routeur restent toujours.
+- **Chercher** (dans la barre) : un nom, une adresse, une MAC — les cartes et les **ports** où se trouve ce qui est cherché
+  (un poste, une imprimante branchés sur un switch) sont cerclés, le reste s'estompe ; **Entrée** passe au suivant,
+  **Échap** efface. Ce qui est caché par le filtre est compté à part.
+- Survoler un port donne son détail (VLAN, PoE, agrégat, ce qui y est branché, ce que le contrôleur UniFi y voit sous un nom) ;
+  un clic montre les ports du switch dans le tableau. Un clic sur un VLAN de la légende le masque ou le montre. Glisser la toile pour se déplacer, molette pour
   zoomer, « Ajuster » pour tout voir ; le cadre du schéma s'étire par son coin bas-droit. **Imprimer** sort le schéma et
   sa légende sur une page paysage, au format choisi à côté (**A4** ou **A3**), à l'échelle de la feuille.
 - **Modifier la disposition** (connecté) : glisser les équipements à la souris (au-delà du bord, le plan s'agrandit), les
-  câbles suivent ; **+ Baie** ajoute un encart (✎ ou double-clic sur son nom pour le changer, coin bas-droit pour sa
+  câbles suivent ; **+ Baie** ajoute un encart qui suit la souris : un clic le pose où l'on veut, Échap l'annule (✎ ou double-clic sur son nom pour le changer, **A− / A+** pour la taille du nom, glisser le nom pour le décaler dans l'en-tête, coin bas-droit pour sa
   taille, le déplacer par son en-tête emmène ce qu'il contient) ; **Ctrl+Z** annule la dernière modification et **Ctrl+Y**
   (ou Ctrl+Maj+Z) la rétablit, comme les boutons ↶ ↷ ; **Disposition automatique** range tout : le routeur au-dessus ou au-dessous du
   switch de cœur selon la rangée de ses ports, les switchs en rangée (sur deux lignes pour un grand bâtiment), les
-  équipements de chaque switch au-dessus ou au-dessous de leur port ; **Enregistrer** la garde pour tout le monde, une
-  seule par bâtiment, et le note au journal.
+  équipements de chaque switch au-dessus ou au-dessous de leur port. **Chaque modification s'enregistre toute seule**
+  (« Enregistré à 11:56 »), pour tout le monde — une disposition par bâtiment, notée au journal ; **Terminer** quitte la
+  modification. Deux câbles ne se superposent jamais : s'il n'y a vraiment pas la place entre deux équipements, la barre le
+  dit (« ⚠ Liaisons 1 et 12 : elles se longent faute de place — écartez les équipements »). Les câbles du routeur de
+  secours n'ont, dans leur pastille, que leur numéro et leur vitesse.
 - Plusieurs sous-réseaux d'un même bâtiment sont regroupés sous ce bâtiment.
 
 ### Relevé réseau (7)

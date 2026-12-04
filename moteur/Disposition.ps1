@@ -48,7 +48,9 @@ function ConvertTo-DispositionValide {
         if ($props.Count -gt $script:DISPO_MAX_EQUIPEMENTS) { return @{ ok = $false; erreur = "trop d'équipements ($($props.Count))" } }
         foreach ($ip in $props) {
             # (lot 209) une adresse, ou « lldp:<MAC> » : un switch hors Phare vu en LLDP
-            if ([string]$ip -notmatch '^(\d{1,3}(\.\d{1,3}){3}|lldp:([0-9a-f]{2}:){5}[0-9a-f]{2}|box:\d{1,3}(\.\d{1,3}){3}:\d{1,5})$') { continue }
+            # (lot 229, « quand je déplace l'autocom, il reprend sa position d'avant ») « ctrl:<MAC> » : un appareil nommé dans le
+            # contrôleur UniFi que Phare ne connaît pas (l'autocom de la DG) — sa place était jetée sans un mot
+            if ([string]$ip -notmatch '^(\d{1,3}(\.\d{1,3}){3}|lldp:([0-9a-f]{2}:){5}[0-9a-f]{2}|ctrl:([0-9a-f]{2}:){5}[0-9a-f]{2}|box:\d{1,3}(\.\d{1,3}){3}:\d{1,5})$') { continue }
             $p = $Envoi.equipements.$ip
             $x = & $nombre $p.x (-$script:DISPO_MAX_COORD) $script:DISPO_MAX_COORD; $y = & $nombre $p.y (-$script:DISPO_MAX_COORD) $script:DISPO_MAX_COORD
             if ($null -eq $x -or $null -eq $y) { continue }
@@ -65,7 +67,12 @@ function ConvertTo-DispositionValide {
         $nom = ([string]$b.nom -replace '[\x00-\x1f]', ' ').Trim(); if ($nom.Length -gt 60) { $nom = $nom.Substring(0, 60) }
         if (-not $nom) { $nom = "Baie $($baies.Count + 1)" }
         $id = [string]$b.id; if ($id -notmatch '^[A-Za-z0-9_-]{1,40}$') { $id = 'b' + [guid]::NewGuid().ToString('N').Substring(0, 10) }
-        $baies.Add([ordered]@{ id = $id; nom = $nom; x = $x; y = $y; l = $l; h = $h })
+        $baie = [ordered]@{ id = $id; nom = $nom; x = $x; y = $y; l = $l; h = $h }
+        # (lot 230, « pouvoir modifier la taille des noms des baies ») la taille du nom, en pixels (10 à 40 ; absente = 12)
+        $tb = & $nombre $b.t 10 40; if ($null -ne $tb) { $baie.t = [math]::Round($tb) }
+        # (lot 233, « déplacer horizontalement le nom de la baie ») son décalage dans l'en-tête, en pixels (0 à la largeur de la baie)
+        $nxb = & $nombre $b.nx 0 20000; if ($null -ne $nxb -and $nxb -gt 0) { $baie.nx = [math]::Round($nxb) }
+        $baies.Add($baie)
     }
     return @{ ok = $true; disposition = [ordered]@{ equipements = $eqs; baies = @($baies) } }
 }

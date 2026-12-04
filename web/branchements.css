@@ -28,9 +28,46 @@
 
 /* (lot 212) le code couleur de la Fondation : rocade en bleu, PoE en jaune — un ton par thème (lisible sur les deux fonds) */
 /* (lot 213 bis, « ça pique un peu les yeux ») des tons un peu adoucis, toujours francs : bleu et jaune restent reconnaissables */
-.bx { --bx-rocade: #3d6fd1; --bx-poe: #c99a22; --bx-poe-fond: #f5d364; --bx-poe-encre: #2a2000; }
-:root:not([data-theme="light"]) .bx { @media (prefers-color-scheme: dark) { --bx-rocade: #5b8def; --bx-poe: #dcb13e; --bx-poe-fond: #d9b44a; } }
-:root[data-theme="dark"] .bx { --bx-rocade: #5b8def; --bx-poe: #dcb13e; --bx-poe-fond: #d9b44a; }
+.bx { --bx-rocade: #3d6fd1; --bx-poe: #c99a22; --bx-poe-fond: #f5d364; --bx-poe-encre: #2a2000; --bx-vm: #64748b; }
+:root:not([data-theme="light"]) .bx { @media (prefers-color-scheme: dark) { --bx-rocade: #5b8def; --bx-poe: #dcb13e; --bx-poe-fond: #d9b44a; --bx-vm: #a3b0c2; } }
+:root[data-theme="dark"] .bx { --bx-rocade: #5b8def; --bx-poe: #dcb13e; --bx-poe-fond: #d9b44a; --bx-vm: #a3b0c2; }
+/* (lot 226) la box usagers ressort comme le routeur, à la couleur de SON VLAN (--vc, posée par la carte) */
+.bx-carte.bx-box { border: 2.5px solid var(--vc, var(--bord-fort)); background: color-mix(in srgb, var(--vc, transparent) 13%, var(--fond-carte)); box-shadow: 0 0 0 5px color-mix(in srgb, var(--vc, transparent) 22%, transparent); }
+.bx-carte.bx-box .bx-tx b { font-size: 15px; }
+/* (lot 226) les câbles du routeur de secours en transparence ; leur pastille aussi, un peu ; l'icône serveur de l'hyperviseur */
+.bx-pastille-secours { opacity: .7; }
+.bx-c-secours i { background: var(--bx-rocade) !important; opacity: .35; }
+.bx-ic-svg { display: block; color: var(--texte); }
+/* (lot 227) la recherche : les trouvés cerclés, le reste estompé ; les familles d'équipements de la légende */
+.bx-cherche { width: 230px; max-width: 100%; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 13px; }
+.bx-cherche:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bx-cherche-tx { font-size: 12px; color: var(--texte-doux); white-space: nowrap; }
+.bx-cherche-actif .bx-n:not(.bx-trouve):not(.bx-contient) { opacity: .28; }
+.bx-cherche-actif .bx-cables, .bx-cherche-actif .bx-pastille-c { opacity: .28; }
+.bx-n.bx-trouve { outline: 3px solid var(--accent); outline-offset: 4px; }
+.bx-ports .bx-port.bx-trouve { outline: 3px solid var(--accent); outline-offset: 2px; z-index: 3; }
+.bx-fam-tx { font-size: 12.5px; color: var(--texte-doux); align-self: center; }
+.bx-fchip b { font-weight: 600; }
+/* (lot 228) une nouvelle baie qui suit la souris jusqu'au clic : en pointillés, le pointeur en croix */
+.bx-toile.bx-pose { cursor: crosshair; }
+.bx-baie.bx-baie-pose { border-style: dashed; opacity: .85; pointer-events: none; }
+/* (lot 229) les liaisons qui se longent faute de place — (lot 230) en badge posé sur le coin haut-droit du plan, sans hauteur à
+   lui : il n'en décale rien quand il apparaît ou disparaît */
+.bx-alerte-cables { position: relative; height: 0; z-index: 7; }
+.bx-alerte-cables > span { position: absolute; right: 22px; top: 10px; max-width: min(560px, 80%); padding: 5px 10px; border-radius: 8px; border: 1px solid var(--alerte, #b45309);
+  background: var(--fond-carte); color: var(--alerte, #b45309); font-size: 12.5px; font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, .12); }
+.bx-alerte-cables > span:empty { display: none; }
+/* (lot 230) l'état de l'enregistrement, de largeur fixe ; l'aide sur une seule ligne (le reste au survol) : la barre ne change
+   plus de hauteur à chaque enregistrement */
+.bx-etat-sauve { display: inline-block; min-width: 11.5em; white-space: nowrap; font-size: 12.5px; color: var(--texte-faible); font-variant-numeric: tabular-nums; }
+.bx-etat-sauve.bx-non { color: var(--critique, #c62828); font-weight: 600; }
+.bx-edition .bx-msg { flex: 1 1 220px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (lot 228) « 2 copieurs sans prise connue » dans le résumé : la liste au survol */
+.bx-sans-prise { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+/* (lot 227) la pastille d'un lien virtuel : « VM » et les carrés de ses VLAN, plus discrète qu'une liaison */
+.bx-pastille-vm { padding: 1px 7px; border-style: dashed; }
+/* (lot 225) le lien hyperviseur → machine virtuelle : des points, dans la légende aussi */
+.bx-c-vm i { height: 0 !important; background: none !important; border-top: 3px dotted var(--bx-vm); }
 .bx-pv { display: inline-flex; gap: 2px; margin-left: 4px; }
 .bx-pv i { width: 7px; height: 7px; border-radius: 2px; }
 .bx-code { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -45,8 +82,9 @@
 .bx-ports .bx-port.bx-vers-routeur { box-shadow: 0 0 0 2px var(--fond-carte), 0 0 0 4.5px var(--bx-rocade); z-index: 1; }
 .bx-c-routeur i { width: 14px !important; height: 10px !important; border-radius: 3px; background: color-mix(in srgb, var(--bx-rocade) 13%, var(--fond-carte)) !important; box-shadow: 0 0 0 2px var(--bx-rocade); }
 .bx-papier { padding: 4px 6px; border-radius: 8px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 13px; }
-/* (lot 213 bis, « les ports en full jaune, je ne suis pas fan ») un VOYANT PoE, comme sur le switch : un point jaune dans le coin */
-.bx-ports .bx-port.bx-poe::after { content: ""; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--bx-poe); box-shadow: 0 0 0 1px var(--fond-carte); }
+/* (lot 224, « remets les ports en jaune pour ce qui délivre du PoE, c'était bien visible direct ») le port PoE en JAUNE PLEIN,
+   comme au lot 212 — le voyant du lot 214 se voyait mal ; son cadre garde la couleur de son VLAN */
+.bx-ports .bx-port.bx-poe { background: var(--bx-poe-fond); color: var(--bx-poe-encre); }
 .bx-legende { display: grid; gap: 4px; }
 .bx-vlans { display: flex; flex-wrap: wrap; gap: 6px; }
 .bx-vchip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 7px; border-radius: 999px; border: 1px solid var(--bord); background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 12.5px; cursor: pointer; }
@@ -72,11 +110,14 @@
 .bx-baie { position: absolute; z-index: 2; border: 1.5px dashed var(--bord-fort); border-radius: 12px; background: color-mix(in srgb, var(--texte-faible) 7%, transparent); }
 .bx-baie-tete { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texte-doux); }
 .bx-baie-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bx-baie-sup, .bx-baie-taille, .bx-baie-renommer { display: none; }
+.bx-baie-sup, .bx-baie-taille, .bx-baie-renommer, .bx-baie-police { display: none; }
+/* (lot 230) A− / A+ : la taille du nom de la baie */
+.bx-edition .bx-baie-police { display: inline-grid; place-items: center; min-width: 30px; height: 26px; padding: 0 5px; border-radius: 7px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte-doux); cursor: pointer; font: 700 13px/1 system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+.bx-edition .bx-baie-police:hover { color: var(--accent); border-color: var(--accent); }
 /* (lot 222) le crayon pour renommer une baie, et le nom qui ne se traîne pas (texte, pas déplacement) */
 .bx-edition .bx-baie-renommer { display: inline-grid; place-items: center; width: 22px; height: 20px; border-radius: 6px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte-doux); cursor: pointer; font-size: 12px; line-height: 1; }
 .bx-edition .bx-baie-renommer:hover { color: var(--accent); border-color: var(--accent); }
-.bx-edition .bx-baie-nom { cursor: text; }
+.bx-edition .bx-baie-nom { cursor: ew-resize; }   /* (lot 233) le nom glisse de gauche à droite ; double-clic : le renommer */
 .bx-edition .bx-baie { border-color: var(--accent); }
 .bx-edition .bx-baie-tete { cursor: move; }
 .bx-edition .bx-baie-sup { display: inline-grid; place-items: center; margin-left: auto; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte-doux); cursor: pointer; font-size: 13px; line-height: 1; }
@@ -124,11 +165,26 @@
 .bx-tx { display: grid; min-width: 0; }
 .bx-tx b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bx-carte .bx-pastille { margin-left: auto; }
+/* (lot 224) les machines virtuelles d'un hyperviseur, sur sa carte : leurs noms à la ligne, cliquables, en rouge si en défaut */
+.bx-vms { white-space: normal; }
+.bx-vm { border: 0; background: none; padding: 0; font: inherit; color: var(--texte-doux); font-weight: 600; cursor: pointer; }
+.bx-vm:hover { color: var(--accent); text-decoration: underline; }
+.bx-vm[data-etat="critique"], .bx-vm[data-etat="injoignable"] { color: var(--critique, #c62828); }
+.bx-vm[data-etat="alerte"] { color: var(--alerte, #b45309); }
+.bx-br-vm { padding-left: 12px; }
 
 /* la pastille d'un câble : son numéro et son débit */
 .bx-pastille-c { position: absolute; z-index: 4; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 6px; padding: 2px 9px 2px 3px; border-radius: 999px; background: var(--fond-carte); border: 1px solid var(--bord); font-size: 11.5px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .1); pointer-events: auto; }
 .bx-trunk { font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--texte-faible); }
 .bx-rond { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--accent-encre); font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* (lot 228) sur le plan, le rond numéroté a la couleur de son câble (jaune PoE : chiffre foncé) ; le survol d'une pastille fait
+   ressortir son câble et estompe les autres */
+.bx-pastille-c .bx-rond { background: var(--rc, var(--accent)); color: #fff; min-width: 20px; height: 20px; }
+.bx-pastille-c .bx-rond.bx-rond-clair { color: #2a2000; }
+.bx-survol-cable .bx-cables g.bx-cable:not(.bx-actif) { opacity: .12; }
+.bx-survol-cable .bx-cables g.bx-cable.bx-actif { opacity: 1; }
+.bx-survol-cable .bx-pastille-c:not(.bx-actif) { opacity: .35; }
+.bx-pastille-c.bx-actif { z-index: 6; box-shadow: 0 0 0 2px var(--rc, var(--accent)), 0 2px 8px rgba(0, 0, 0, .2); }
 
 .bx-bulle { position: fixed; z-index: 60; max-width: 340px; background: var(--fond-carte); color: var(--texte); border: 1px solid var(--bord-fort); border-radius: 10px; padding: 9px 12px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); pointer-events: none; }
 .bx-bulle[hidden] { display: none; }
@@ -178,7 +234,7 @@
   html.bx-impression .bx-imprime, html.bx-impression .bx-imprime * { visibility: visible !important; }
   .bx-imprime .bx-imp-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 6px; font-size: 12px; color: #5f6875; }
   .bx-imprime .bx-imp-tete b { font-size: 17px; color: #16191d; }
-  .bx-imprime .bx-barre, .bx-imprime .bx-ports-t, .bx-imprime .bx-fiche, .bx-imprime .bx-baie-sup, .bx-imprime .bx-baie-taille, .bx-imprime .bx-baie-renommer, .bx-imprime .bx-vchip.bx-masque { display: none !important; }
+  .bx-imprime .bx-barre, .bx-imprime .bx-ports-t, .bx-imprime .bx-fiche, .bx-imprime .bx-baie-sup, .bx-imprime .bx-baie-taille, .bx-imprime .bx-baie-renommer, .bx-imprime .bx-baie-police, .bx-imprime .bx-alerte-cables, .bx-imprime .bx-vchip.bx-masque { display: none !important; }
   /* (lot 211, « il manque des équipements, ce n'est pas au milieu, c'est petit ; je n'ai besoin que du schéma et de la légende
      au-dessus ») le tableau des liaisons, plus large que la feuille (ses textes ne passent pas à la ligne), faisait RÉDUIRE
      toute la page par le navigateur pour l'y faire entrer : il n'est plus imprimé ; rien ne déborde de la largeur de la page */

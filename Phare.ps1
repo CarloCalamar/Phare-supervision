@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.54'
+$script:VERSION_PHARE = '2.60'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -2306,6 +2306,24 @@ if ($muettes.Count) {
                     if (-not $machPort[$ks].ContainsKey($kp)) { $machPort[$ks][$kp] = [System.Collections.Generic.List[object]]::new() }
                     $machPort[$ks][$kp].Add([ordered]@{ ip = [string]$rk.ip; nom = $(if ($rk.nom) { ([string]$rk.nom -split '\.')[0] } else { [string]$rk.ip }) })
                 }
+                # (lot 226, « où est branché l'autocom, même si tu ne peux pas le pinger ») mac d'un switch -> index du port ->
+                # appareils FILAIRES qu'un administrateur a nommés dans le contrôleur et que Phare ne connaît pas (3 par port au plus)
+                # (lot 227) les clients ne sont lus que toutes les dix minutes : entre deux lectures, la dernière liste sert (sans quoi
+                # la relecture des ports de 11:30, sans clients, l'écrasait par une liste vide — l'autocom ne venait jamais)
+                $horsPort = @{}
+                if ($resUnifi.avecClients) {
+                    try {
+                        foreach ($c in $clientsU) {
+                            if (-not $c.filaire -or -not $c.alias -or -not $c.swMac -or -not $c.swPort -or ($c.ip -and $hotes.Contains([string]$c.ip))) { continue }
+                            $km = [string]$c.swMac; $kp = [string]$c.swPort
+                            if (-not $horsPort.ContainsKey($km)) { $horsPort[$km] = @{} }
+                            if (-not $horsPort[$km].ContainsKey($kp)) { $horsPort[$km][$kp] = [System.Collections.Generic.List[object]]::new() }
+                            if ($horsPort[$km][$kp].Count -lt 3) { $horsPort[$km][$kp].Add([ordered]@{ nom = [string]$c.alias; ip = [string]$c.ip; mac = [string]$c.mac; fabricant = [string]$c.fabricant; vlan = $c.vlan }) }
+                        }
+                        $horlogeUnifi.horsPort = $horsPort
+                    } catch {}
+                }
+                elseif ($horlogeUnifi.horsPort) { $horsPort = $horlogeUnifi.horsPort }
                 $branchesParSwitch = @{}
                 try { $branchesParSwitch = & $branchesDesSwitchs } catch {}
                 foreach ($ap in $lies) {
@@ -2313,7 +2331,7 @@ if ($muettes.Count) {
                     $rs = $hotes[[string]$ap.ip]
                     # (un switch aux données inattendues ne doit pas coûter la lecture du contrôleur)
                     try {
-                    $pu = ConvertTo-PortsUnifi -Appareil $ap -Taux $tauxUnifi[[string]$ap.mac] -Voisins $sousU[[string]$ap.mac] -Machines $machPort[[string]$ap.ip]
+                    $pu = ConvertTo-PortsUnifi -Appareil $ap -Taux $tauxUnifi[[string]$ap.mac] -Voisins $sousU[[string]$ap.mac] -Machines $machPort[[string]$ap.ip] -Hors $horsPort[[string]$ap.mac]
                     # La prise d'un simple poste qui bagotte n'est plus une alerte (05/11).
                     # (le tri ne doit pas coûter les ports du switch : en cas d'ennui, rien n'est écarté)
                     try {

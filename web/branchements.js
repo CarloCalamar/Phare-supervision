@@ -18,15 +18,36 @@
   // les équipements « de baie » (le reste — postes, bornes, imprimantes — se lit sur les ports)
   const TYPES_BAIE = new Set(['Routeur', 'Pare-feu', 'Equipement reseau', 'Serveur Windows', 'Serveur Linux', 'Serveur web', 'Hyperviseur',
     'NAS / stockage', 'NAS', 'Onduleur', 'Serveur telephonie', 'Interface de gestion']);
-  const ICO = { 'Routeur': '⇆', 'Pare-feu': '🛡️', 'Serveur Windows': '🗄️', 'Serveur Linux': '🐧', 'Serveur web': '🌐', 'Hyperviseur': '🧱',
+  const ICO = { 'Routeur': '⇆', 'Pare-feu': '🛡️', 'Serveur Windows': '🗄️', 'Serveur Linux': '🐧', 'Serveur web': '🌐', 'Hyperviseur': '▦',
     'NAS / stockage': '💾', 'NAS': '💾', 'Onduleur': '🔋', 'Serveur telephonie': '☎️', 'Interface de gestion': '🔧', 'Equipement reseau': '🔀',
     'Borne Wi-Fi': '📶', 'Imprimante': '🖨️', 'Camera': '📷', 'Telephone IP': '📞', 'Appel malade': '🔔', 'Automate GTC': '🌡️', 'Televiseur': '📺',
-    'Affichage dynamique': '🖥️', 'Poste Windows': '💻', 'Machine Windows': '💻', 'Hote Linux / SSH': '🐧', 'Equipement metier': '⚙️', 'Terminal de paiement': '💳' };
+    'Affichage dynamique': '🖥️', 'Poste Windows': '💻', 'Machine Windows': '💻', 'Hote Linux / SSH': '🐧', 'Equipement metier': '⚙️', 'Terminal de paiement': '💳',
+    'Controleur de domaine': '🔑', 'Base de donnees': '🛢️', 'Alarme': '🚨' };
+  // (lot 227, « les copieurs à rajouter à tous les plans des sites, et autre équipement qui te semble utile, et pouvoir filtrer
+  // les équipements qu'on souhaite voir ») les FAMILLES du schéma : chacune se montre ou se cache d'un clic dans la légende
+  // (choix retenu sur ce poste). Les switchs et le routeur restent toujours. Montrées d'office : réseau, bornes, serveurs,
+  // téléphonie, copieurs, onduleurs, gestion ; cachées d'office (une case à cocher) : caméras, bâtiment, écrans, métier.
+  const FAMILLES = [
+    { cle: 'bornes', nom: 'Bornes Wi-Fi', types: ['Borne Wi-Fi'] },
+    { cle: 'serveurs', nom: 'Serveurs', types: ['Serveur Windows', 'Serveur Linux', 'Serveur web', 'Hyperviseur', 'Controleur de domaine', 'Base de donnees', 'NAS / stockage', 'NAS'], ajout: true },
+    { cle: 'telephonie', nom: 'Téléphonie', types: ['Serveur telephonie'] },
+    { cle: 'copieurs', nom: 'Copieurs', un: 'copieur', types: ['Imprimante'], ajout: true, grouper: true },
+    { cle: 'energie', nom: 'Onduleurs', types: ['Onduleur'] },
+    { cle: 'gestion', nom: 'Gestion (iLO…)', types: ['Interface de gestion'] },
+    { cle: 'cameras', nom: 'Caméras', un: 'caméra', types: ['Camera'], ajout: true, cache: true, grouper: true },
+    { cle: 'batiment', nom: 'Bâtiment (GTC, alarme, appel malade)', un: 'équipement du bâtiment', types: ['Automate GTC', 'Alarme', 'Appel malade'], ajout: true, cache: true, grouper: true },
+    { cle: 'ecrans', nom: 'Écrans', un: 'écran', types: ['Televiseur', 'Affichage dynamique'], ajout: true, cache: true, grouper: true },
+    { cle: 'metier', nom: 'Métier (paiement…)', un: 'équipement métier', types: ['Equipement metier', 'Terminal de paiement'], ajout: true, cache: true, grouper: true },
+    { cle: 'autres', nom: 'Autres suivis', types: [] }
+  ];
+  const familleDe = (m) => { if (/^(Routeur|Pare-feu|Equipement reseau)$/.test(String(m.type || ''))) return 'reseau'; const f = FAMILLES.find(x => x.types.includes(String(m.type || ''))); return f ? f.cle : 'autres'; };
+  const TYPES_AJOUT = new Set(FAMILLES.filter(f => f.ajout).flatMap(f => f.types));
+  const famillesCachees = () => new Set(lsLire('phare-bx-familles-cachees', FAMILLES.filter(f => f.cache).map(f => f.cle)));
   // (lot 206, « on peut rajouter les équipements surveillés qui apparaissent sur le plan ») : de baie, ou surveillé
   // (lot 209, « les bornes Wi-Fi sur le plan, et tout équipement mis en important ») : les bornes, et ce qui est important (la
   // case de la fiche, ou l'importance que Phare donne à un switch qui dessert des bornes) ou suivi de près
   const important = (m) => m.important === true || (m.important !== false && !!(m.importance || ''));
-  const auSchema = (m) => TYPES_BAIE.has(m.type) || !!m.surveille || m.type === 'Borne Wi-Fi' || important(m) || !!m.epingle;
+  const auSchema = (m) => TYPES_BAIE.has(m.type) || TYPES_AJOUT.has(m.type) || !!m.surveille || m.type === 'Borne Wi-Fi' || important(m) || !!m.epingle;
   // les couleurs des VLAN, dans l'ordre de leurs numéros (les mêmes que le plan du lycée de Kerbernez pour 1 et la suite)
   // (lot 209, « une autre couleur pour le VLAN 29, on dirait un port éteint en gris ») la 6e teinte n'est plus le gris ardoise
   // (#64748b) mais un ocre : la candidate la plus éloignée des 9 autres en vision normale (ΔE 16,4) qui reste lisible sur les
@@ -39,7 +60,19 @@
   const PAPIERS = { A4: { l: 297, h: 210 }, A3: { l: 420, h: 297 } };
   const VLAN_ROLES =[[/t[ée]l[ée]phon|\bvoip\b|\bvoice\b|\btoip\b/i, '#16a34a'], [/invit|usager|guest|visiteur/i, '#8b5cf6'], [/\bnac\b/i, '#dc2626']];
   const PALETTE = ['#0e7490', '#db2777', '#ea580c', '#c026d3', '#92400e', '#be185d', '#0d9488'];   // (la sarcelle, trop près du cyan, en dernier)
+  // (lot 226) l'icône d'un hyperviseur : un serveur en baie (trois tiroirs, leurs voyants), à la couleur du texte
+  const icoServeur = () => {
+    const s = document.createElementNS(SVG, 'svg'); s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('width', '20'); s.setAttribute('height', '20');
+    s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'bx-ic-svg');
+    s.innerHTML = '<g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2" width="15" height="4.6" rx="1.2"/><rect x="2.5" y="7.7" width="15" height="4.6" rx="1.2"/><rect x="2.5" y="13.4" width="15" height="4.6" rx="1.2"/></g>'
+      + '<g fill="#16a34a"><circle cx="5.4" cy="4.3" r="1"/><circle cx="5.4" cy="10" r="1"/><circle cx="5.4" cy="15.7" r="1"/></g>'
+      + '<path d="M9 4.3h6M9 10h6M9 15.7h6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>';
+    return s;
+  };
+  // (lot 226) un appareil que le contrôleur UniFi connaît sous un nom de standard téléphonique (l'autocom de la DG)
+  const AUTOCOM_RE = /autocom|\bi?pbx\b|\boxe\b|standard t[ée]l|mivoice|\bmx-?one\b/i;
   const GRILLE = 10, MARGE = 70;
+  const BUDGET_TRACES = 150000;   // (lot 225) tracés essayés par dessin, au plus (voir chercher)
   const fr1 = (x) => (Math.round(x * 10) / 10).toLocaleString('fr-FR');
   const vitesse = (v) => !v ? '' : v >= 1000 ? fr1(v / 1000) + ' Gb/s' : v + ' Mb/s';
   const court = (n) => (typeof portCourt === 'function' ? portCourt(n) : String(n || ''));   // eslint-disable-line no-undef
@@ -47,6 +80,16 @@
   const etatDe = (m) => { try { return typeof etatPlan === 'function' ? etatPlan(m) : (m.etat === 'ok' ? 'ok' : 'inconnu'); } catch (e) { return 'inconnu'; } };   // eslint-disable-line no-undef
   const numIp = (ip) => String(ip).split('.').reduce((a, b) => a * 256 + (+b || 0), 0);
   const virtuelle = (mac) => /^(00[:-]00[:-]5e[:-]00[:-]0[12]|00[:-]00[:-]0c[:-]07[:-]ac|00[:-]00[:-]0c[:-]9f[:-]f)/i.test(String(mac || ''));
+  // (lot 224, « 3 équipements branchés sur un seul port ? ») une machine virtuelle se reconnaît à sa MAC : VMware, Hyper-V,
+  // KVM / Proxmox, Xen, VirtualBox, Parallels. Sur la prise d'un hyperviseur, elle passe par SON câble.
+  const macDeVm = (mac) => /^(00[:-]0c[:-]29|00[:-]50[:-]56|00[:-]05[:-]69|00[:-]1c[:-]14|00[:-]15[:-]5d|52[:-]54[:-]00|00[:-]16[:-]3e|08[:-]00[:-]27|00[:-]1c[:-]42)/i.test(String(mac || ''));
+  const estVm = (m) => !!m && m.type !== 'Hyperviseur' && !/^(Routeur|Pare-feu|Equipement reseau)$/.test(String(m.type || '')) && macDeVm(m.mac);
+  // ceux d'une prise, l'hyperviseur d'abord avec ses machines virtuelles : [{ m, vms }]
+  const rangerOccupants = (o) => {
+    const h = o.find(m => m.type === 'Hyperviseur');
+    const vms = h ? o.filter(estVm) : [];
+    return (h ? [{ m: h, vms }] : []).concat(o.filter(m => m !== h && !vms.includes(m)).map(m => ({ m, vms: [] })));
+  };
   const physique = (p) => !/^(vlan|trk|lag|po\d|port-?channel|null|lo\d|loopback|cpu|mgmt|bridge|bond|br\d|tunnel)/i.test(String(p.nom || ''));
   const etiquettePort = (p) => { const n = court(p.nom); if (/^\d+$/.test(n)) return n; const m = n.match(/(\d+)\s*$/); return m ? (/^[A-Za-z]\d+$/.test(n) ? n : m[1]) : n.slice(0, 3); };
   const natifDe = (p) => { const s = [].concat(p.vlansSans ?? []); return s.length ? +s[0] : (p.vlanNatif != null && +p.vlanNatif > 0 ? +p.vlanNatif : null); };
@@ -75,7 +118,7 @@
   }
 
   // ------------------------------------------------------------------------------------------------- le modèle ---
-  function modele(eqs, details, tous) {
+  function modele(eqs, details, tous, famCachees) {
     const noeuds = [], parIp = new Map(), parMac = new Map();
     // (lot 209, « le VLAN 100, rien sur le routeur ? ») une adresse du routeur d'un AUTRE réseau (la téléphonie, 172.16.10.150)
     // branchée sur un switch du bâtiment : c'est le même routeur, par une autre prise (SW1003 port 23, au site 10)
@@ -111,7 +154,10 @@
     const principal = boites.get('routeur');
     if (principal) {
       // son nom : celui que l'on a donné à l'une de ses adresses (« Routeur Orange », « Rtr Nominal »…), sinon « Routeur »
-      const nomme = routeurs.find(n => n.m.nom && !/^\d{1,3}(\.\d{1,3}){3}$/.test(String(n.m.nom)));
+      // (lot 226, « comment ça, Rtr Secours ? ») le nom du NOMINAL d'abord, puis un nom qui n'est ni le secours ni l'adresse
+      // virtuelle (VIP) : la carte de la DG s'appelait « Rtr Secours », le premier nom trouvé (ses adresses ont une prise connue)
+      const noms = routeurs.filter(n => n.m.nom && !/^\d{1,3}(\.\d{1,3}){3}$/.test(String(n.m.nom)));
+      const nomme = noms.find(n => /nominal|principal|\bmain\b/i.test(n.m.nom)) || noms.find(n => !/secours|backup|spare|\bvip\b/i.test(n.m.nom)) || noms[0];
       principal.titre = nomme ? nomDe(nomme.m) : 'Routeur';
     }
     if (alias.size) {
@@ -126,6 +172,30 @@
       const r = String(ref).replace(/^port\s*/i, '').trim();
       return n.ports.find(p => String(p.nom) === r) || n.ports.find(p => String(p.index) === r) || n.ports.find(p => court(p.nom) === court(r)) || null;
     };
+    // (lot 224, « 3 équipements branchés sur un seul port ? » — esxifmt-infra, SRV-FOG et arbiter sur le port 18 de SW0108) un
+    // hyperviseur et les machines virtuelles vues sur SA prise : un seul câble, celui du serveur physique. (lot 225, « pour
+    // les VM, j'aurais plutôt vu 2 liens qui repartent de l'ESXi ») chaque VM garde sa carte, reliée à son hyperviseur par un
+    // lien VIRTUEL (pointillés, sans numéro : ce n'est pas un câble) ; plus de câble de la prise vers la VM. Une VM vue
+    // ailleurs, ou sans hyperviseur connu, reste comme avant.
+    const virtuels = [];
+    {
+      const prise = (m) => {
+        const br = m.branchement; if (!br || !br.switchIp || br.port == null || br.port === '') return '';
+        const S = parIp.get(br.switchIp), p = S ? trouverPort(S, br.port) : null;
+        return br.switchIp + '|' + (p ? p.index : String(br.port));
+      };
+      const hyps = new Map();
+      for (const n of noeuds) if (n.m.type === 'Hyperviseur') { const k = prise(n.m); if (k && !hyps.has(k)) hyps.set(k, n); }
+      if (hyps.size) for (const n of noeuds) {
+        if (n.facade || !estVm(n.m)) continue;
+        const H = hyps.get(prise(n.m)); if (!H) continue;
+        (H.vms = H.vms || []).push(n.m); n.vmDe = H.ip;
+      }
+      for (const H of hyps.values()) if (H.vms) {
+        H.vms.sort((a, b) => numIp(a.ip) - numIp(b.ip));
+        for (const m of H.vms) virtuels.push({ a: H.ip, b: m.ip, pa: null, pb: null, virtuel: true, natif: null, etiq: [], vitesse: null, sources: ['machine virtuelle'] });
+      }
+    }
     // les câbles : une paire d'équipements = un câble ; LLDP d'abord (les deux ports), puis le contrôleur UniFi, puis les tables MAC
     const cables = new Map();
     const ajouter = (ipA, refA, ipB, refB, source) => {
@@ -164,6 +234,7 @@
       if (c.pb && A.facade) versSwitch.set(c.b + '|' + c.pb.index, c.a);
     }
     for (const n0 of tousNoeuds) {
+      if (n0.vmDe) continue;   // (lot 225) une VM passe par le câble de son hyperviseur, reliée à lui par un lien virtuel
       // (lot 208) chaque adresse d'un boîtier compte : les passerelles VRRP d'un bâtiment, vues sur plusieurs prises
       const n = Object.assign({}, n0, { ip: parIp.get(n0.ip).ip });
       const br = n.m.branchement;
@@ -176,7 +247,10 @@
       // montant le remplace plus bas
       if (n.m.type === 'Routeur' && br.source === 'unifi') {
         const S0 = parIp.get(br.switchIp), p0 = trouverPort(S0, br.port);
-        if (p0 && S0.m.unifi && !S0.m.unifi.uplinkMac && p0.macs === 0 && !p0.uplink && S0.ports.some(x => x.uplink && x.up)) continue;
+        // (lot 227, « pourquoi pas de lien pour ce port ? » — SW0108 port 9, 172.16.1.253, le routeur de SECOURS en VLAN 100) une
+        // interface de secours VRRP se tait : 0 adresse sur la prise, mais le contrôleur l'y a vue il y a peu — sa place est bonne
+        const vuRecemment = !!br.vu && (Date.now() - Date.parse(br.vu)) < 24 * 3600e3;
+        if (p0 && S0.m.unifi && !S0.m.unifi.uplinkMac && p0.macs === 0 && !p0.uplink && !vuRecemment && S0.ports.some(x => x.uplink && x.up)) continue;
       }
       const S = parIp.get(br.switchIp), p = trouverPort(S, br.port);
       const der = p ? versSwitch.get(S.ip + '|' + p.index) : null;
@@ -285,6 +359,79 @@
         if (surs.length) for (const k of ks) if (!surs.includes(k)) cables.delete(k);
       }
     }
+    // (lot 225, « je veux aussi un lien physique où est branché le port 8 du SW0110 ») une prise où le contrôleur UniFi voit une
+    // MAC que Phare ne connaît pas (macVue), de la même machine virtuelle qu'une VM connue — une MAC VMware automatique
+    // (00:0c:29) garde ses cinq premiers octets d'une carte à l'autre : 00:0c:29:e9:07:36 (SRV-FOG) puis …:07:40 (sa 2e carte,
+    // VLAN 4 DEPLOIEMENT) — : un câble de cette prise vers l'HYPERVISEUR de la VM, le serveur physique au bout du câble
+    {
+      const vmParCle = new Map();
+      for (const n of noeuds) if (n.vmDe && /^00:0c:29/.test(String(n.m.mac || '').toLowerCase().replace(/-/g, ':'))) vmParCle.set(String(n.m.mac).toLowerCase().replace(/-/g, ':').slice(0, 14), n);
+      if (vmParCle.size) for (const S of noeuds) {
+        if (!S.facade) continue;
+        for (const p of S.ports) {
+          const mac = String(p.macVue || '').toLowerCase().replace(/-/g, ':');
+          if (!p.up || p.uplink || mac.length !== 17 || (Array.isArray(p.machines) && p.machines.length)) continue;
+          const vm = vmParCle.get(mac.slice(0, 14)); if (!vm || String(vm.m.mac).toLowerCase().replace(/-/g, ':') === mac) continue;
+          if ([...cables.values()].some(c => (c.a === S.ip && c.pa && +c.pa.index === +p.index) || (c.b === S.ip && c.pb && +c.pb.index === +p.index))) continue;
+          const H = parIp.get(vm.vmDe); if (!H || H.ip === S.ip) continue;
+          const [a, pa, b, pb] = numIp(S.ip) < numIp(H.ip) ? [S.ip, p, H.ip, null] : [H.ip, null, S.ip, p];
+          cables.set(a + '|' + b + '|carte:' + mac, { a, b, pa, pb, sources: ['déduit : 2e carte réseau de ' + nomDe(vm.m) + ' (même machine virtuelle, MAC ' + mac + ')'] });
+          (H.cartesVm = H.cartesVm || []).push({ vm: vm.m, mac, switchIp: S.ip, port: court(p.nom), natif: natifDe(p) });
+        }
+      }
+    }
+    // (lot 226, « où est branché l'autocom sur le plan, même si tu ne peux pas le pinger : c'est un équipement important de la
+    // baie ») un appareil FILAIRE qu'un administrateur a nommé dans le contrôleur UniFi et que Phare ne connaît pas (port.hors) :
+    // s'il se nomme comme un standard téléphonique (autocom, IPBX, OXE…), une carte sur sa prise — l'autocom de la DG, Mitel,
+    // 172.16.1.1 en VLAN 100, port 7 de SW0108 ; les autres restent dans la bulle du port
+    const AUTOCOM = AUTOCOM_RE;
+    if (!(famCachees && famCachees.has('telephonie'))) for (const S of noeuds.slice()) {
+      if (!S.facade) continue;
+      for (const p of S.ports) {
+        for (const h of (Array.isArray(p.hors) ? p.hors : [])) {
+          // (une machine que Phare connaît sur la même prise ne l'empêche pas, sauf si elle est déjà au schéma : à la DG, 172.16.1.2,
+          // un autre Mitel du port 7 que Phare range en « téléphone IP » — sans doute une 2e interface de l'autocom)
+          const aussi = (Array.isArray(p.machines) ? p.machines : []).filter(x => x && x.ip);
+          if (!h || !AUTOCOM.test(String(h.nom || '')) || aussi.some(x => parIp.has(x.ip))) continue;
+          const ip = 'ctrl:' + String(h.mac || h.ip).toLowerCase();
+          if (parIp.has(ip)) continue;
+          const t = { ip, m: { ip: h.ip || '', nom: h.nom, type: 'Serveur telephonie', mac: h.mac || '', fabricant: h.fabricant || '', etat: 'inconnu' },
+            d: null, ports: [], facade: false, hors: true, vlan: h.vlan, aussi: aussi.map(x => x.nom && x.nom !== x.ip ? x.nom + ' (' + x.ip + ')' : x.ip) };
+          noeuds.push(t); parIp.set(ip, t);
+          ajouter(S.ip, p.index, ip, null, 'contrôleur UniFi (appareil nommé « ' + h.nom + ' »)');
+        }
+      }
+    }
+    // (lot 226, « Rtr Secours ? Ce que je pensais, c'est de mettre les liens de secours un peu en transparence, pour faire
+    // comprendre que ce n'est pas leur utilité en priorité ») les câbles du routeur où ne passent QUE des adresses du routeur de
+    // secours : son nom (« Rtr Secours »), sa MAC, ou la même fin d'adresse dans les autres réseaux (.153) — pas l'adresse
+    // virtuelle VRRP. À la DG : SW0108 ports 2 et 19 (secours) ; le port 20 porte le nominal et le VIP.
+    if (principal && routeurs.length > 1) {
+      const sec = (m) => /secours|backup|spare/i.test(String(m.nom || ''));
+      const fin = (ip) => String(ip).split('.').pop();
+      const secMacs = new Set(routeurs.filter(n => sec(n.m) && n.m.mac && !virtuelle(n.m.mac)).map(n => String(n.m.mac).toLowerCase()));
+      const secFins = new Set(routeurs.filter(n => sec(n.m)).map(n => fin(n.ip)));
+      const autresFins = new Set(routeurs.filter(n => n.m.nom && !sec(n.m)).map(n => fin(n.ip)));
+      // (lot 227) une interface du même boîtier : même fabricant (3 premiers octets) et deux des trois derniers octets en commun —
+      // le secours de la DG répond en 70:fc:8c:28:6a:fd, 30:6a:fd et 2c:6a:fd selon le réseau (172.16.1.253, port 9)
+      const parente = (a, b) => { const x = String(a).toLowerCase().split(/[:-]/), y = String(b).toLowerCase().split(/[:-]/); if (x.length !== 6 || y.length !== 6 || x.slice(0, 3).join() !== y.slice(0, 3).join()) return false; return [3, 4, 5].filter(k => x[k] === y[k]).length >= 2; };
+      const deSecours = (n) => sec(n.m) || (!!n.m.mac && !virtuelle(n.m.mac) && ([...secMacs].some(s => parente(s, n.m.mac)) || (secFins.has(fin(n.ip)) && !autresFins.has(fin(n.ip)))));
+      if (secFins.size) {
+        const parPrise = new Map();
+        for (const r of routeurs) {
+          const br = r.m.branchement; if (!br || !br.switchIp || !parIp.has(br.switchIp)) continue;
+          const S = parIp.get(br.switchIp), p = trouverPort(S, br.port); if (!p) continue;
+          const k = S.ip + '|' + p.index; if (!parPrise.has(k)) parPrise.set(k, []); parPrise.get(k).push(r);
+        }
+        for (const c of cables.values()) {
+          const [S, p] = c.a === principal.ip ? [c.b, c.pb] : c.b === principal.ip ? [c.a, c.pa] : [null, null];
+          if (!S || !p) continue;
+          const l = parPrise.get(S + '|' + p.index) || [];
+          if (l.length && l.every(deSecours)) c.secours = true;
+        }
+        const ns = routeurs.find(n => sec(n.m)); principal.secours = ns ? nomDe(ns.m) : 'secours';
+      }
+    }
     /* (lot 210, « quand il y a plein de bornes comme à Tigwen : si les ports se suivent, un seul gros lien qui englobe tout, avec
        au bout le nombre de bornes ») Les bornes d'un switch sur des prises QUI SE SUIVENT — une prise vide ou dont l'occupant
        n'est pas au schéma ne coupe pas la suite ; une prise câblée vers autre chose la coupe — : dès 3, UNE carte « N bornes
@@ -328,6 +475,7 @@
     // (lot 215, « pourquoi à Kerborchis mes bornes n'ont pas de lien ? ») les bornes dont Phare ne connaît pas la prise — ni leur
     // adresse MAC (Aerohive hors contrôleur, site distant, pas de LLDP) — : UNE carte « N bornes Wi-Fi · prise inconnue », la
     // liste au survol, au lieu de 48 cartes éparpillées en bas du plan
+    const sansPrise = [];   // (lot 228) les familles ajoutées dont la prise n'est pas connue : hors du schéma, dans le résumé
     {
       const lies = new Set(); for (const c of cables.values()) { lies.add(c.a); lies.add(c.b); }
       const seules = noeuds.filter(n => !n.facade && !n.groupe && n.m.type === 'Borne Wi-Fi' && !lies.has(n.ip));
@@ -337,6 +485,15 @@
           d: null, ports: [], facade: false, groupe: membres, sansPrise: true, sansMac: membres.filter(m => !m.mac).length };
         for (const n of seules) { const i = noeuds.indexOf(n); if (i >= 0) noeuds.splice(i, 1); parIp.set(n.ip, G); }
         noeuds.push(G); parIp.set(ip, G);
+      }
+      // (lot 228, « si tu ne sais pas où les mettre, ne les mets pas sur le schéma, ou alors en info à côté ») les copieurs,
+      // caméras, automates… dont la prise n'est pas connue (66 copieurs sur 115) ne vont pas au schéma : la ligne du résumé les
+      // compte (« 2 copieurs sans prise connue »), la liste au survol ; la recherche les trouve encore. Un équipement épinglé reste.
+      for (const f of FAMILLES.filter(x => x.grouper)) {
+        const sans = noeuds.filter(n => !n.facade && !n.groupe && f.types.includes(String(n.m.type)) && !lies.has(n.ip) && !n.m.epingle);
+        if (!sans.length) continue;
+        for (const n of sans) { const i = noeuds.indexOf(n); if (i >= 0) noeuds.splice(i, 1); parIp.delete(n.ip); }
+        sansPrise.push({ un: f.un || f.nom.toLowerCase(), membres: sans.map(n => n.m) });
       }
     }
     // ce qui est branché sur chaque port (toutes les machines du parc, pas seulement celles de baie)
@@ -375,7 +532,18 @@
       c.accord = (c.pa && c.pb && (natifDe(c.pa) != null || etiqDe(c.pa).length) && (natifDe(c.pb) != null || etiqDe(c.pb).length))
         ? (natifDe(c.pa) === natifDe(c.pb) && etiqDe(c.pa).sort().join(',') === etiqDe(c.pb).sort().join(',') ? 'oui' : 'non') : '';
     }
-    return { noeuds, parIp, cables: liste, occupants, vlans, couleurs, ids, relations: relations.filter(r => parIp.has(r.a) && parIp.has(r.b) && r.a !== r.b) };
+    // (lot 227) les VLAN d'une VM, sur son lien virtuel : celui de la prise de son serveur (natif, la prise n'étant pas un
+    // trunk), puis ceux de ses autres cartes vues ailleurs (SRV-FOG : VLAN 1 par SW0108 port 18, VLAN 4 par SW0110 port 8)
+    for (const v of virtuels) {
+      const vm = parIp.get(v.b), H = parIp.get(v.a); if (!vm || !H) continue;
+      const l = [], br = vm.m.branchement;
+      if (br && br.switchIp && parIp.has(br.switchIp)) { const p = trouverPort(parIp.get(br.switchIp), br.port); if (p && !etiqDe(p).length && natifDe(p) != null) l.push(natifDe(p)); }
+      v.cartes = (H.cartesVm || []).filter(x => x.vm === vm.m);
+      for (const x of v.cartes) if (x.natif != null && !l.includes(x.natif)) l.push(x.natif);
+      v.vlans = l;
+    }
+    return { noeuds, parIp, cables: liste, occupants, vlans, couleurs, ids, relations: relations.filter(r => parIp.has(r.a) && parIp.has(r.b) && r.a !== r.b),
+      virtuels: virtuels.filter(v => parIp.has(v.a) && parIp.has(v.b) && noeuds.includes(parIp.get(v.b))), sansPrise };
   }
 
   // ------------------------------------------------------------------ la disposition automatique, depuis le routeur ---
@@ -394,6 +562,7 @@
     const lien = (a, b, port, rang) => { if (!adj.has(a)) adj.set(a, []); if (!adj.get(a).some(e => e.ip === b)) adj.get(a).push({ ip: b, port, rang }); };
     for (const c of M.cables) { lien(c.a, c.b, c.pa ? +c.pa.index : 999, rangDe(c.a, c.pa)); lien(c.b, c.a, c.pb ? +c.pb.index : 999, rangDe(c.b, c.pb)); }
     for (const r of (M.relations || [])) { lien(r.a, r.b, 999); lien(r.b, r.a, 999); }
+    for (const v of (M.virtuels || [])) { lien(v.a, v.b, 999); lien(v.b, v.a, 999); }   // (lot 225) une VM près de son hyperviseur
     const parIp = new Map(M.noeuds.map(n => [n.ip, n]));
     const libres = M.noeuds.filter(n => !fixes.has(n.ip));
     const pos = new Map();
@@ -583,7 +752,15 @@
     if (!etats.has(cle)) etats.set(cle, { zoom: 0.8, x: null, y: null, place: false, choisi: '', sansInactifs: lsLire('phare-br-inactifs', false), edition: false, brouillon: null, masques: new Set(lsLire('phare-br-masques-' + cle, [])) });
     const st = etats.get(cle);
     // en cours de modification : rien n'est refait sous la main de celui qui range
-    if (st.edition && dernier.cle === cle && dernier.el) return dernier.el;
+    // (lot 233, « toujours pas mon autocom ») sauf si un équipement est apparu ou a disparu depuis l'entrée en modification —
+    // la vue figée ne l'aurait jamais montré — et que rien n'est en cours (geste, enregistrement, nom) : elle est refaite, et la
+    // modification continue (ses places sont déjà enregistrées ; seul l'historique Ctrl+Z repart de zéro)
+    if (st.edition && dernier.cle === cle && dernier.el) {
+      if (dernier.el._occupe && dernier.el._occupe()) return dernier.el;
+      const fc0 = famillesCachees();
+      const ips0 = modele(eqs.filter(m => !auSchema(m) || familleDe(m) === 'reseau' || !fc0.has(familleDe(m))), details, opts.tous, fc0).noeuds.map(n => n.ip).sort().join(',');
+      if (ips0 === dernier.ips) return dernier.el;
+    }
     const sig = empreinte(cle, eqs, details, dispo);
     if (dernier.cle === cle && dernier.sig === sig && dernier.el) return dernier.el;
     // les switchs du bâtiment qu'on n'a pas encore lus en détail (UniFi compris) : lus, puis la vue se refait
@@ -592,7 +769,11 @@
       if (manquants.length) Promise.all(manquants.map(m => opts.lireDetail(m.ip).then(d => !!d))).then(r => { if (r.some(Boolean)) relire(); });
     }
     const racine = el('section', 'bx');
-    const M = modele(eqs, details, opts.tous);
+    // (lot 227) le filtre par famille : ce qui est caché ne va pas au schéma (switchs, routeur et pare-feu toujours) ; la
+    // disposition garde la place de ce qui est caché
+    const famCachees = famillesCachees();
+    const candidats = eqs.filter(auSchema);
+    const M = modele(eqs.filter(m => !auSchema(m) || familleDe(m) === 'reseau' || !famCachees.has(familleDe(m))), details, opts.tous, famCachees);
     if (!M.noeuds.length) { racine.append(el('p', 'sd-attente', 'Aucun switch, routeur ni serveur relevé dans ce bâtiment.')); dernier = { cle, sig, el: racine }; return racine; }
     if (!st.choisi || !M.parIp.has(st.choisi)) { const f = M.noeuds.find(n => n.facade && n.ports.length && n.m.roleReseau === 'maitre') || M.noeuds.find(n => n.facade && n.ports.length); st.choisi = f ? f.ip : ''; }
     const coul = (v) => M.couleurs.get(+v) || '#94a3b8';
@@ -613,10 +794,26 @@
     gZoom.append(bouton('−', 'Zoom arrière', () => zoomer(st.zoom / 1.2)), zoomTxt, bouton('+', 'Zoom avant', () => zoomer(st.zoom * 1.2)), bouton('Ajuster', 'Tout le bâtiment dans la fenêtre', () => ajuster()),
       bouton('Imprimer', 'Imprimer le schéma du bâtiment et sa légende (une page paysage, au format choisi à côté)', () => imprimer(papier.value)), papier);
     const gEd = el('div', 'bx-groupe bx-ed');
-    barre.append(gZoom, gEd);
+    // (lot 227, « pouvoir rechercher un équipement ») un nom, une adresse, une MAC : sur les cartes, et dans ce qui est branché sur
+    // chaque port (un poste, une imprimante…) — les trouvés ressortent, le reste s'estompe ; Entrée : le suivant, Échap : effacer
+    const cherche = el('input', 'bx-cherche'); cherche.type = 'search'; cherche.placeholder = 'Chercher : nom, adresse, MAC…';
+    cherche.setAttribute('aria-label', 'Chercher un équipement sur le schéma'); cherche.value = st.cherche || '';
+    const chercheTx = el('span', 'bx-cherche-tx');
+    const gCherche = el('div', 'bx-groupe bx-groupe-cherche'); gCherche.append(cherche, chercheTx);
+    barre.append(gZoom, gEd, gCherche);
     const pl = (n, un, des) => n + ' ' + (n > 1 ? des : un);
     const res = el('span', 'bx-resume', [pl(M.noeuds.filter(n => n.facade).length, 'switch', 'switchs'), pl(M.noeuds.filter(n => !n.facade).length, 'autre équipement (de baie ou surveillé)', 'autres équipements (de baie ou surveillés)'), pl(M.cables.length, 'liaison', 'liaisons')].join(' · '));
     barre.append(res);
+    // (lot 229) les liaisons qui se longent encore faute de place (rempli au tracé des câbles) — (lot 230) en badge sur le coin du
+    // plan, hors de la barre : son apparition ne décale plus la page
+    const alerteCables = el('div', 'bx-alerte-cables'), alerteTx = el('span', ''); alerteCables.append(alerteTx);
+    // (lot 228) ce qui n'est pas au schéma faute de prise connue : compté ici, la liste au survol
+    for (const g of (M.sansPrise || [])) {
+      const n = g.membres.length, x = el('span', 'bx-sans-prise', ' · ' + n + ' ' + g.un + (n > 1 ? 's' : '') + ' sans prise connue');
+      x.title = (n > 1 ? 'Ces équipements ne sont' : 'Cet équipement n’est') + ' pas au schéma : aucun switch lu par Phare (contrôleur UniFi, tables des switchs) ne les voit — branchés derrière un petit switch, sur un autre réseau, ou éteints.\n'
+        + g.membres.map(m => '· ' + nomDe(m) + ' — ' + m.ip + ((m.identite && m.identite.produit) ? ' · ' + m.identite.produit : '') + (etatDe(m) !== 'ok' ? ' (' + etatDe(m) + ')' : '')).join('\n');
+      res.append(x);
+    }
 
     // --- la légende : les VLAN (un clic les masque ou les montre), et comment lire
     const leg = el('div', 'bx-legende');
@@ -632,11 +829,45 @@
     if (!M.ids.length) lv.append(el('span', 'bx-muet', 'VLAN pas encore lus (lecture détaillée des switchs toutes les 15 minutes)'));
     // (lot 212) le code couleur des câbles, avant les VLAN
     const code = el('div', 'bx-code');
-    for (const [cls, txt, titre] of [['bx-c-rocade', 'Rocade', 'Câble entre switchs, ou vers le routeur'], ['bx-c-poe', 'PoE', 'Câble qui alimente l’équipement en PoE (point jaune dans le coin du port, sur la façade)'],
+    for (const [cls, txt, titre] of [['bx-c-rocade', 'Rocade', 'Câble entre switchs, ou vers le routeur'], ['bx-c-poe', 'PoE', 'Câble qui alimente l’équipement en PoE (le port est en jaune sur la façade)'],
       ['bx-c-routeur', 'Routeur', 'La sortie Internet du bâtiment : sa carte est encadrée, ses prises sont cerclées sur les façades']]) {
       const x = el('span', 'bx-cchip ' + cls); x.title = titre; x.append(el('i'), el('b', '', txt)); code.append(x);
     }
-    leg.append(code, lv, el('p', 'bx-lire', 'Câble : bleu = rocade (switch ↔ switch ou routeur), jaune = alimente en PoE, sinon la couleur de son VLAN natif (une liaison qui ne porte qu’un seul VLAN autre que le 1 — téléphonie, scolaire… — prend sa couleur, même vers un switch ou le routeur) ; un trunk est plus épais, ses VLAN étiquetés en petits tirets au centre (et en petits carrés dans son étiquette) ; pointillés = ports pas encore connus · Port : son cadre = son VLAN natif, point jaune = délivre du PoE, barrette = ses VLAN étiquetés, pointillés = rien de branché, ▲ = vers l’amont · survol : le détail ; clic : ses ports dans le tableau'));
+    if (M.cables.some(c => c.secours)) {   // (lot 226)
+      const x = el('span', 'bx-cchip bx-c-secours'); x.title = 'Câble du routeur de secours : en transparence, il ne sert qu’en cas de panne du nominal';
+      x.append(el('i'), el('b', '', 'Secours')); code.append(x);
+    }
+    if ((M.virtuels || []).length) {   // (lot 225)
+      const x = el('span', 'bx-cchip bx-c-vm'); x.title = 'Lien entre un hyperviseur et une machine virtuelle qu’il héberge : ce n’est pas un câble, la VM passe par le câble de son serveur';
+      x.append(el('i'), el('b', '', 'Machine virtuelle')); code.append(x);
+    }
+    // (lot 227) les familles d'équipements : un clic les cache ou les montre (choix retenu sur ce poste, pour tous les bâtiments)
+    const fam = el('div', 'bx-vlans bx-familles');
+    const compte = new Map(); for (const m of candidats) { const f = familleDe(m); if (f !== 'reseau') compte.set(f, (compte.get(f) || 0) + 1); }
+    // (lot 234, « je ne suis pas en modif mais pas d'autocom ») un autocom vu par le contrôleur compte aussi : sans lui, la puce
+    // « Téléphonie » n'existait pas à la DG — cachée ailleurs (au lycée), la famille restait cachée ici sans moyen de la remontrer
+    for (const m of eqs) {
+      if (m.type !== 'Equipement reseau') continue;
+      const dd = details.get(m.ip);
+      for (const p of ((dd && Array.isArray(dd.ports)) ? dd.ports : [])) for (const h of (Array.isArray(p.hors) ? p.hors : [])) if (h && AUTOCOM_RE.test(String(h.nom || ''))) compte.set('telephonie', (compte.get('telephonie') || 0) + 1);
+    }
+    if (compte.size) {
+      fam.append(el('span', 'bx-fam-tx', 'Équipements :'));
+      for (const f of FAMILLES) {
+        const n = compte.get(f.cle); if (!n) continue;
+        const cache = famCachees.has(f.cle);
+        const b = el('button', 'bx-vchip bx-fchip' + (cache ? ' bx-masque' : '')); b.type = 'button';
+        b.append(el('b', '', f.nom), el('span', '', String(n)));
+        b.title = (cache ? 'Montrer' : 'Cacher') + ' : ' + f.nom.toLowerCase() + ' (' + n + ' dans ce bâtiment) — choix retenu sur ce poste, pour tous les bâtiments';
+        b.onclick = () => {
+          if (st.edition) return;
+          const s2 = famillesCachees(); if (s2.has(f.cle)) s2.delete(f.cle); else s2.add(f.cle);
+          lsEcrire('phare-bx-familles-cachees', [...s2]); relire();
+        };
+        fam.append(b);
+      }
+    }
+    leg.append(code, fam, lv, el('p', 'bx-lire', 'Câble : bleu = rocade (switch ↔ switch ou routeur), jaune = alimente en PoE, sinon la couleur de son VLAN natif (une liaison qui ne porte qu’un seul VLAN autre que le 1 — téléphonie, scolaire… — prend sa couleur, même vers un switch ou le routeur) ; un trunk est plus épais, ses VLAN étiquetés en petits tirets au centre (et en petits carrés dans son étiquette) ; pointillés = ports pas encore connus · Port : son cadre = son VLAN natif, en jaune = délivre du PoE, barrette = ses VLAN étiquetés, pointillés = rien de branché, ▲ = vers l’amont · survol : le détail ; clic : ses ports dans le tableau'));
 
     // --- la toile
     const toile = el('div', 'bx-toile'); toile.tabIndex = 0; toile.setAttribute('aria-label', 'Branchements du bâtiment : glisser pour se déplacer, molette pour zoomer');
@@ -664,7 +895,29 @@
         const tot = p.agregat.ports.map(i => n.ports.find(x => +x.index === +i)).filter(x => x && x.up && x.vitesse).reduce((t, x) => t + +x.vitesse, 0);
         bulle.append(el('div', '', 'Agrégat (LAG) : ports ' + p.agregat.ports.join('+') + (tot ? ', ' + vitesse(tot) + ' en tout' : '') + (+p.agregat.maitre === +p.index ? '' : ' — réglage du port ' + p.agregat.maitre)));
       }
-      const o = occ(n, p); if (o.length) bulle.append(el('div', '', 'Branché : ' + o.slice(0, 6).map(m => nomDe(m) + (m.ip ? ' (' + m.ip + ')' : '')).join(', ') + (o.length > 6 ? ' et ' + (o.length - 6) + ' autre(s)' : '')));
+      const o = rangerOccupants(occ(n, p)), dit = (m) => nomDe(m) + (m.ip ? ' (' + m.ip + ')' : '');
+      if (o.length) bulle.append(el('div', '', 'Branché : ' + o.slice(0, 6).map(x => dit(x.m) + (x.vms.length ? ', hyperviseur' : '')).join(', ') + (o.length > 6 ? ' et ' + (o.length - 6) + ' autre(s)' : '')));
+      // (lot 224) ses machines virtuelles passent par le même câble ; des MAC de VM sans hyperviseur connu : il est derrière la prise
+      for (const x of o) if (x.vms.length) bulle.append(el('div', '', '↳ ' + (x.vms.length > 1 ? x.vms.length + ' machines virtuelles' : '1 machine virtuelle') + ' sur ce serveur, par le même câble : ' + x.vms.slice(0, 6).map(dit).join(', ') + (x.vms.length > 6 ? ' et ' + (x.vms.length - 6) + ' autre(s)' : '')));
+      // (lot 226) ce que le contrôleur UniFi y voit et que Phare ne connaît pas, sous le nom qu'un administrateur lui a donné
+      const hs = Array.isArray(p.hors) ? p.hors.filter(Boolean) : [];
+      if (hs.length) bulle.append(el('div', '', 'Vu par le contrôleur : ' + hs.map(h => h.nom + (h.ip ? ' (' + h.ip + ')' : '') + (h.fabricant ? ', ' + h.fabricant : '')).join(' ; ')));
+      const vmSeules = o.filter(x => estVm(x.m)).length;
+      if (vmSeules) bulle.append(el('div', 'bx-muet', (vmSeules > 1 ? vmSeules + ' machines virtuelles' : '1 machine virtuelle') + ' (MAC de VM) : un hyperviseur est derrière cette prise'));
+      // (lot 232, « pourquoi tu ne me dis pas qui est branché sur ce port ? » — SW0108 port 1, la montée) le câble du schéma qui
+      // part de cette prise (ou de son agrégat, ou d'un groupe de bornes) : son numéro, l'autre bout et son port
+      const ix = +p.index, agr = p.agregat && Array.isArray(p.agregat.ports) ? p.agregat.ports.map(Number) : [ix];
+      M.cables.forEach((c, i) => {
+        const ici = c.a === n.ip ? c.pa : c.b === n.ip ? c.pb : null;
+        const touche = (ici && (agr.includes(+ici.index) || +ici.index === ix)) || (Array.isArray(c.groupe) && (c.a === n.ip || c.b === n.ip) && c.groupe.map(Number).includes(ix));
+        if (!touche) return;
+        const autreIp = c.a === n.ip ? c.b : c.a, pl = c.a === n.ip ? c.pb : c.pa, o2 = M.parIp.get(autreIp);
+        if (!o2) return;
+        const nom2 = o2.groupe ? o2.groupe.length + ' ' + (o2.groupeNom || 'bornes Wi-Fi') : o2.titre ? (c.secours && o2.secours ? o2.secours : o2.titre) : o2.hors ? o2.m.nom : nomDe(o2.m);
+        bulle.append(el('div', '', 'Câble ' + (i + 1) + ' → ' + nom2 + (pl ? prise(pl) : '') + (c.secours ? ' (secours)' : '')));
+      });
+      if (!o.length && !hs.length && p.macVue && !M.cables.some(c => (c.a === n.ip && c.pa && +c.pa.index === ix) || (c.b === n.ip && c.pb && +c.pb.index === ix)))
+        bulle.append(el('div', 'bx-muet', 'Dernier appareil vu par le contrôleur : ' + p.macVue));
       if (p.voisin) bulle.append(el('div', '', 'Voisin LLDP : ' + p.voisin));
       if (p.uplink) bulle.append(el('div', 'bx-muet', 'Port vers l’amont du switch'));
       if (p.coupe) bulle.append(el('div', 'bx-non', 'Port désactivé sur le switch'));
@@ -757,8 +1010,24 @@
     const carte = (n) => {
       const c = el('div', 'bx-n bx-carte'); c.dataset.ip = n.ip; c.dataset.etat = etatDe(n.m); c.dataset.t = n.m.type;
       c.append(el('span', 'bx-ic', ICO[n.m.type] || '•'));
+      // (lot 226, « tu veux pas me mettre un logo de serveur plutôt ? ») un hyperviseur : un serveur en baie, dessiné
+      if (n.m.type === 'Hyperviseur') { c.firstChild.textContent = ''; c.firstChild.append(icoServeur()); }
+      if (n.hors) {
+        // (lot 226) un appareil nommé dans le contrôleur UniFi, que Phare ne joint pas (l'autocom de la DG)
+        c.classList.add('bx-tiers');
+        const tx = el('div', 'bx-tx');
+        tx.append(el('b', '', n.m.nom), el('span', 'bx-sous', [n.m.ip, n.m.fabricant ? n.m.fabricant.replace(/\s+(Corporation|Corp\.?|Inc\.?|International|SAS|S\.A\.)$/i, '') : '', n.vlan ? 'VLAN ' + n.vlan : ''].filter(Boolean).join(' · ')),
+          el('span', 'bx-sous', 'autocom · vu par UniFi, sans ping'));
+        c.append(tx, el('i', 'bx-pastille'));
+        c.title = n.m.nom + ' — standard téléphonique (autocom)\n' + [n.m.ip && 'adresse ' + n.m.ip, n.m.mac && 'MAC ' + n.m.mac, n.m.fabricant].filter(Boolean).join(', ')
+          + '\nNommé « ' + n.m.nom + ' » dans le contrôleur UniFi, qui le voit sur cette prise. Phare ne le joint pas (pas de ping, réseau de la téléphonie) : pas de fiche, pas d’état.'
+          + (n.aussi && n.aussi.length ? '\nAussi sur la même prise : ' + n.aussi.join(', ') : '');
+        return c;
+      }
       if (n.box) {
-        c.classList.add('bx-tiers'); c.firstChild.textContent = '🌐';
+        c.classList.add('bx-tiers', 'bx-box'); c.firstChild.textContent = '🌐';
+        // (lot 226, « les box usagers en surbrillance avec la couleur du VLAN ») comme le routeur, à la couleur de son VLAN
+        if (n.natif != null && !st.masques.has(n.natif)) c.style.setProperty('--vc', coul(n.natif));
         const tx = el('div', 'bx-tx');
         tx.append(el('b', '', 'Box usagers'), el('span', 'bx-sous', 'sortie Internet des usagers · VLAN ' + n.natif), el('span', 'bx-sous', 'déduite : prise seule dans ce VLAN' + (n.derriere > 1 ? ' · ' + n.derriere + ' adresses vues' : '')));
         c.append(tx, el('i', 'bx-pastille'));
@@ -772,13 +1041,16 @@
         const ko = n.groupe.filter(m => etatDe(m) !== 'ok');
         const tx = el('div', 'bx-tx');
         const modTx = mod.size ? [...mod].map(([x, k]) => x + (k > 1 ? ' ×' + k : '')).join(', ') : '';
-        tx.append(el('b', '', n.groupe.length + ' bornes Wi-Fi'), el('span', 'bx-sous', n.sansPrise ? 'prise inconnue' + (modTx ? ' · ' + modTx : '') : 'ports ' + n.plages + (modTx ? ' · ' + modTx : '')));
-        if (n.sansPrise) tx.append(el('span', 'bx-sous', n.sansMac === n.groupe.length ? 'Phare ne connaît pas leur adresse MAC' : n.sansMac + ' sans adresse MAC connue'));
+        // (lot 227) un groupe d'une autre famille (copieurs…) dit son nom ; ses modèles restent dans la bulle (la carte resterait étroite)
+        tx.append(el('b', '', n.groupe.length + ' ' + (n.groupeNom || 'bornes Wi-Fi')), el('span', 'bx-sous', n.sansPrise ? 'prise inconnue' + (modTx && !n.groupeNom ? ' · ' + modTx : '') : 'ports ' + n.plages + (modTx ? ' · ' + modTx : '')));
+        if (n.sansPrise) tx.append(el('span', 'bx-sous', n.groupeNom ? 'vus sur aucune prise des switchs' : n.sansMac === n.groupe.length ? 'Phare ne connaît pas leur adresse MAC' : n.sansMac + ' sans adresse MAC connue'));
         if (ko.length) tx.append(el('span', 'bx-sous bx-non', ko.length + ' à voir : ' + ko.slice(0, 3).map(nomDe).join(', ') + (ko.length > 3 ? '…' : '')));
         c.classList.add('bx-groupe'); c.dataset.etat = ko.length ? (ko.some(m => etatDe(m) === 'critique') ? 'critique' : etatDe(ko[0])) : 'ok';
         c.append(tx, el('i', 'bx-pastille'));
-        const liste = n.groupe.map(m => '· ' + nomDe(m) + ' — ' + m.ip + (etatDe(m) !== 'ok' ? ' (' + etatDe(m) + ')' : '')).join('\n');
-        c.title = n.sansPrise
+        const liste = n.groupe.map(m => '· ' + nomDe(m) + ' — ' + m.ip + ((m.identite && m.identite.produit) && n.groupeNom ? ' · ' + m.identite.produit : '') + (etatDe(m) !== 'ok' ? ' (' + etatDe(m) + ')' : '')).join('\n');
+        c.title = n.groupeNom
+          ? n.groupe.length + ' ' + n.groupeNom + ' dont la prise n’est pas connue : aucun switch lu par Phare (contrôleur UniFi, tables des switchs) ne les voit — branchés derrière un petit switch, un autre réseau, ou éteints.\n' + liste
+          : n.sansPrise
           ? n.groupe.length + ' bornes dont la prise n’est pas connue : sans leur adresse MAC (ni contrôleur UniFi, ni LLDP, ni bail DHCP), Phare ne peut pas les retrouver dans les tables des switchs.\n' + liste
           : n.groupe.length + ' bornes sur les ports ' + n.plages + ' de ' + nomDe(M.parIp.get(n.switchIp).m) + ' :\n' + liste;
         return c;
@@ -798,6 +1070,12 @@
       // (lot 212, « mettre le routeur Orange en surbrillance, qu'on voie où il est branché très vite ») la carte du routeur ressort :
       // cadre épais et halo à la couleur des rocades, mention de la sortie Internet ; ses prises sont cerclées sur les façades
       if (n.m.type === 'Routeur') { c.classList.add('bx-routeur'); tx.append(el('span', 'bx-sous bx-routeur-tx', 'sortie Internet du bâtiment')); }
+      // (lot 226) le nominal et son secours : les câbles du secours sont en transparence
+      if (n.secours && M.cables.some(x => x.secours)) tx.append(el('span', 'bx-sous', 'secours : ' + n.secours + ' (estompé)'));
+      // (lot 225) un hyperviseur compte ses machines virtuelles, chacune sur sa carte au bout d'un lien en pointillés ; une VM dit
+      // de qui elle dépend
+      if (n.vms && n.vms.length) tx.append(el('span', 'bx-sous', n.vms.length > 1 ? n.vms.length + ' machines virtuelles' : '1 machine virtuelle'));
+      if (n.vmDe && M.parIp.get(n.vmDe)) tx.append(el('span', 'bx-sous', 'machine virtuelle · sur ' + nomDe(M.parIp.get(n.vmDe).m)));
       // (lot 212, « pourquoi la borne a des pointillés ? ») un équipement muet le dit, avec depuis quand : sa place est la dernière
       // connue (AP1502 de Tigwen, muette depuis le 25/11)
       if (n.m.etat === 'injoignable') {
@@ -806,11 +1084,55 @@
         muette.title = 'Sa place sur le schéma est la dernière connue'; tx.append(muette);
       }
       c.append(tx, el('i', 'bx-pastille'));
-      c.title = nomDe(n.m) + ' — ' + n.m.type + '\n' + adr.join('\n') + (adr.length > 1 ? '\n(le routeur du bâtiment : une adresse par réseau, Wi-Fi et passerelle VRRP comprises)' : '') + (typeof opts.ouvrir === 'function' ? '\nClic : ouvrir sa fiche' : '');
+      c.title = nomDe(n.m) + ' — ' + n.m.type + '\n' + adr.join('\n') + (adr.length > 1 ? '\n(le routeur du bâtiment : une adresse par réseau, Wi-Fi et passerelle VRRP comprises)' : '')
+        + (n.cartesVm && n.cartesVm.length ? '\nAutre(s) câble(s), déduit(s) d’une 2e carte de machine virtuelle : ' + n.cartesVm.map(x => nomDe(M.parIp.get(x.switchIp).m) + ' port ' + x.port + ' (' + nomDe(x.vm) + ')').join(', ') : '')
+        + (n.vms && n.vms.length ? '\nSes machines virtuelles, sur le même câble :\n' + n.vms.map(m => '· ' + nomDe(m) + ' — ' + m.ip + (etatDe(m) !== 'ok' ? ' (' + etatDe(m) + ')' : '')).join('\n') : '') + (typeof opts.ouvrir ==='function' ? '\nClic : ouvrir sa fiche' : '');
       c.addEventListener('click', () => { if (!st.edition && typeof opts.ouvrir === 'function' && /^\d/.test(n.ip)) opts.ouvrir(n.ip); });
       return c;
     };
     for (const n of M.noeuds) { const e = n.facade ? facade(n) : carte(n); plan.append(e); nds.set(n.ip, { n, e, x: 0, y: 0 }); }
+
+    // --- (lot 227) la recherche : cartes et ports dont un nom, une adresse, une MAC (ou ce qui y est branché) contient le texte
+    const norm = (t) => String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+    const dit = (m) => m ? [m.nom, m.ip, m.mac, m.type, m.fabricant].map(norm).join(' ') : '';
+    let trouves = [], iTrouve = -1, attenteCherche = 0;
+    const centrerSur = (x) => {
+      const r = x.getBoundingClientRect(), t = toile.getBoundingClientRect();
+      toile.scrollLeft += (r.left + r.width / 2) - (t.left + t.width / 2); toile.scrollTop += (r.top + r.height / 2) - (t.top + t.height / 2);
+    };
+    const rechercher = (centrer) => {
+      const q = norm(cherche.value.trim()); st.cherche = cherche.value;
+      racine.querySelectorAll('.bx-trouve, .bx-contient').forEach(x => x.classList.remove('bx-trouve', 'bx-contient'));
+      racine.classList.toggle('bx-cherche-actif', !!q);
+      trouves = []; iTrouve = -1;
+      if (!q) { chercheTx.textContent = ''; return; }
+      for (const [, x] of nds) {
+        const n = x.n;
+        const texte = [dit(n.m), norm(n.titre), norm((n.adresses || []).join(' ')), ...(n.groupe || []).map(dit), ...(n.vms || []).map(dit)].join(' ');
+        if (texte.includes(q)) { x.e.classList.add('bx-trouve'); trouves.push(x.e); }
+        for (const p of n.ports) {
+          const occ = M.occupants.get(n.ip + '|' + p.index) || [];
+          const t2 = [norm(p.alias), norm(p.voisin), norm(p.macVue), ...occ.map(dit), ...(Array.isArray(p.hors) ? p.hors : []).map(h => norm([h.nom, h.ip, h.mac].join(' ')))].join(' ');
+          if (t2.includes(q)) { const b = portsEl.get(n.ip + '|' + p.index); if (b) { b.classList.add('bx-trouve'); x.e.classList.add('bx-contient'); trouves.push(b); } }
+        }
+      }
+      const caches = eqs.filter(m => auSchema(m) && familleDe(m) !== 'reseau' && famCachees.has(familleDe(m)) && dit(m).includes(q)).length
+        // (lot 234) et l'autocom vu par le contrôleur, quand la téléphonie est cachée
+        + (famCachees.has('telephonie') ? eqs.filter(m => m.type === 'Equipement reseau').flatMap(m => { const dd = details.get(m.ip); return ((dd && Array.isArray(dd.ports)) ? dd.ports : []).flatMap(p => (Array.isArray(p.hors) ? p.hors : [])); })
+          .filter(h => h && AUTOCOM_RE.test(String(h.nom || '')) && norm([h.nom, h.ip, h.mac].join(' ')).includes(q)).length : 0);
+      const horsPlan = (M.sansPrise || []).flatMap(g => g.membres).filter(m => dit(m).includes(q));   // (lot 228)
+      chercheTx.textContent = (trouves.length ? trouves.length + (trouves.length > 1 ? ' trouvés' : ' trouvé') : 'rien sur le schéma')
+        + (caches ? ' · ' + caches + ' caché' + (caches > 1 ? 's' : '') + ' par le filtre' : '')
+        + (horsPlan.length ? ' · ' + horsPlan.map(m => nomDe(m)).slice(0, 3).join(', ') + (horsPlan.length > 3 ? '…' : '') + ' : sans prise connue, hors du schéma' : '')
+        + (trouves.length > 1 ? ' · Entrée : suivant' : '');
+      if (centrer && trouves.length) { iTrouve = 0; centrerSur(trouves[0]); }
+    };
+    cherche.addEventListener('input', () => { clearTimeout(attenteCherche); attenteCherche = setTimeout(() => rechercher(true), 220); });
+    cherche.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); if (!trouves.length) rechercher(true); else { iTrouve = (iTrouve + 1) % trouves.length; centrerSur(trouves[iTrouve]); } }
+      else if (e.key === 'Escape') { cherche.value = ''; rechercher(false); }
+    });
+    if (st.cherche) setTimeout(() => rechercher(false), 0);
 
     // les baies
     const baiesEl = new Map();   // id -> { b, e }
@@ -837,6 +1159,21 @@
       ren.onclick = (ev) => { ev.stopPropagation(); renommer(); };
       nm.addEventListener('dblclick', (ev) => { ev.stopPropagation(); renommer(); });
       t.append(ren);
+      // (lot 230, « pouvoir modifier la taille des noms des baies ») A− / A+ : la taille du nom, de 10 à 40 px, propre à chaque baie
+      // et enregistrée avec elle
+      // (lot 233, « déplacer horizontalement le nom de la baie, un lien passe sur le nom ») son décalage dans l'en-tête (nx)
+      const appliquerTaille = () => { nm.style.fontSize = (b.t || 12) + 'px'; nm.style.marginLeft = (b.nx || 0) + 'px'; };
+      nm.title = 'En modification : glisser pour déplacer le nom · double-clic pour le changer';
+      appliquerTaille();
+      for (const [txt, pas, titre] of [['A−', -2, 'Nom plus petit'], ['A+', 2, 'Nom plus grand']]) {
+        const x = el('button', 'bx-baie-police', txt); x.type = 'button'; x.title = titre;
+        x.onclick = (ev) => {
+          ev.stopPropagation(); if (!st.edition) return;
+          const nv = Math.max(10, Math.min(40, (b.t || 12) + pas)); if (nv === (b.t || 12)) return;
+          memoriser(); b.t = nv; appliquerTaille();
+        };
+        t.append(x);
+      }
       const sup = el('button', 'bx-baie-sup', '×'); sup.type = 'button'; sup.title = 'Retirer cette baie (les équipements restent)';
       sup.onclick = (ev) => { ev.stopPropagation(); memoriser(); st.brouillon.baies = st.brouillon.baies.filter(x => x.id !== b.id); e.remove(); baiesEl.delete(b.id); };
       t.append(sup);
@@ -917,20 +1254,39 @@
         }
         return n;
       };
-      const poses = [];   // les segments déjà posés : un câble évite d'en longer un autre
+      const poses = [];   // les segments déjà posés [x1, y1, x2, y2, épaisseur] : un câble évite d'en longer un autre
+      // (lot 224, « trop de câbles qui se marchent dessus, on ne distingue pas la liaison 10 de la 7 et de la 21 ») deux câbles
+      // parallèles se « longent » tant que leurs traits (et leur liseré) ne laissent pas un vrai jour entre eux — un trunk fait
+      // 7 px : à 8 px l'un de l'autre, deux trunks se touchaient
+      // (lot 226) s[5] : le câble à qui appartient le segment (ses propres départs réservés ne le gênent pas)
+      let epCourant = 4, idxCourant = -1, mulLonge = 1000;   // (lot 229) mulLonge : le prix d'un collage (bien plus cher quand on retrace un câble resté collé)
       const longe = (x1, y1, x2, y2) => {
         let n = 0;
         for (const s of poses) {
-          if (y1 === y2 && s[1] === s[3] && Math.abs(s[1] - y1) < 7 && Math.min(Math.max(x1, x2), Math.max(s[0], s[2])) - Math.max(Math.min(x1, x2), Math.min(s[0], s[2])) > 4) n++;
-          else if (x1 === x2 && s[0] === s[2] && Math.abs(s[0] - x1) < 7 && Math.min(Math.max(y1, y2), Math.max(s[1], s[3])) - Math.max(Math.min(y1, y2), Math.min(s[1], s[3])) > 4) n++;
+          if (s[5] === idxCourant) continue;
+          const ecart = Math.max(7, (epCourant + s[4]) / 2 + 7);
+          if (y1 === y2 && s[1] === s[3] && Math.abs(s[1] - y1) < ecart && Math.min(Math.max(x1, x2), Math.max(s[0], s[2])) - Math.max(Math.min(x1, x2), Math.min(s[0], s[2])) > 4) n++;
+          else if (x1 === x2 && s[0] === s[2] && Math.abs(s[0] - x1) < ecart && Math.min(Math.max(y1, y2), Math.max(s[1], s[3])) - Math.max(Math.min(y1, y2), Math.min(s[1], s[3])) > 4) n++;
         }
         return n;
       };
+      // (lot 224) un croisement à angle droit se lit, mais moins il y en a, mieux c'est
+      const croise = (x1, y1, x2, y2) => {
+        let n = 0;
+        for (const s of poses) {
+          if (s[5] === idxCourant) continue;
+          if (y1 === y2 && s[0] === s[2]) { if (s[0] > Math.min(x1, x2) + 1 && s[0] < Math.max(x1, x2) - 1 && y1 > Math.min(s[1], s[3]) + 1 && y1 < Math.max(s[1], s[3]) - 1) n++; }
+          else if (x1 === x2 && s[1] === s[3]) { if (x1 > Math.min(s[0], s[2]) + 1 && x1 < Math.max(s[0], s[2]) - 1 && s[1] > Math.min(y1, y2) + 1 && s[1] < Math.max(y1, y2) - 1) n++; }
+        }
+        return n;
+      };
+      let penalite = 0;   // (lot 224) du dernier tracé évalué : ce qu'il traverse ou longe (sans les croisements)
       const cout = (pts) => {
-        let c = 25 * (pts.length - 2);
+        let c = 25 * (pts.length - 2); penalite = 0;
         for (let i = 0; i + 1 < pts.length; i++) {
           const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
-          c += Math.abs(x2 - x1) + Math.abs(y2 - y1) + 4000 * traverse(x1, y1, x2, y2) + 160 * longe(x1, y1, x2, y2);
+          const p = 4000 * traverse(x1, y1, x2, y2) + mulLonge * longe(x1, y1, x2, y2);
+          penalite += p; c += Math.abs(x2 - x1) + Math.abs(y2 - y1) + p + 40 * croise(x1, y1, x2, y2);
         }
         return c;
       };
@@ -939,18 +1295,34 @@
         const r = rects.get(ip), b = p ? portsEl.get(ip + '|' + p.index) : null;
         // (lot 209) un port de la rangée du haut sort par le haut, un de la rangée du bas par le bas : le câble arrive EN FACE de
         // son port (le port 20, en bas, sortait par le haut, au-dessus du port 19)
-        if (b) { const q = enLocal(b.getBoundingClientRect(), o); const rg = b.dataset.rang; return { c: [q.x, q.y], s: rg === '1' ? [[q.x, r.h - 14]] : rg === '2' ? [[q.x, r.b + 14]] : [[q.x, r.h - 14], [q.x, r.b + 14]] }; }
+        // (lot 225) au pixel près : à un autre zoom, la même prise se mesurait à quelques centièmes près, assez pour changer un tracé
+        if (b) { const q0 = enLocal(b.getBoundingClientRect(), o), q = { x: Math.round(q0.x), y: Math.round(q0.y) }; const rg = b.dataset.rang; return { port: true, c: [q.x, q.y], s: rg === '1' ? [[q.x, r.h - 14]] : rg === '2' ? [[q.x, r.b + 14]] : [[q.x, r.h - 14], [q.x, r.b + 14]] }; }
         const cx = (r.g + r.d) / 2, cy = (r.h + r.b) / 2;
         return { c: [cx, cy], s: [[cx, r.h - 14], [cx, r.b + 14], [r.g - 14, cy], [r.d + 14, cy]] };
       };
+      // (lot 224) une carte d'où partent plusieurs câbles (le routeur de la DG : 4 câbles vers SW0108) : chacun sa sortie, côte à
+      // côte le long du bord, dans l'ordre de leur autre bout (le plus à gauche sort le plus à gauche) — tous partaient du milieu
+      // du bord et descendaient l'un sur l'autre
+      const etaler = (ip, S, t) => {
+        if (S.port || !t || t.n < 2) return S;
+        const r = rects.get(ip), cx = (r.g + r.d) / 2, cy = (r.h + r.b) / 2, w = r.d - r.g, h = r.b - r.h;
+        const sx = Math.min(18, (w - 24) / (t.n - 1)), sy = Math.min(18, Math.max(0, h - 12) / (t.n - 1));
+        const ox = (t.kx - (t.n - 1) / 2) * sx, oy = (t.ky - (t.n - 1) / 2) * sy;
+        return { c: [cx, cy], s: [[cx + ox, r.h - 14], [cx + ox, r.b + 14], [r.g - 14, cy + oy], [r.d + 14, cy + oy]],
+          ancre: (e) => (e[1] < r.h || e[1] > r.b) ? [e[0], cy] : [cx, e[1]] };
+      };
+      const ancre = (S, e) => (S.ancre && e ? S.ancre(e) : S.c);
       // (lot 208, « les plans font planter la page ») une recherche BORNÉE : seuls les équipements voisins du câble, les voies
-      // les plus proches de son milieu, et un budget de temps — au-delà, les câbles restants prennent un tracé simple
-      const t0 = performance.now();
+      // les plus proches de son milieu, et un budget — au-delà, les câbles restants prennent un tracé simple
+      // (lot 225, « quand je zoome dans le plan de la DG, le lien 8 change de place ») le budget se compte en TRACÉS ESSAYÉS, plus
+      // en millisecondes : selon la charge du moment, les derniers câbles avaient ou non droit à la recherche complète, et le
+      // même plan sortait autrement d'un dessin à l'autre. Mêmes places = mêmes tracés ; le temps ne sert plus que de garde-fou.
+      const t0 = performance.now(); let essais = 0;
       const plusProches = (l, ref, n) => l.sort((u, v) => Math.abs(u - ref) - Math.abs(v - ref)).slice(0, n);
       const chercher = (A, B) => {
-        const presse = performance.now() - t0 > 180;
-        let best = null, bestC = Infinity;
-        const essai = (pts) => { const k = cout(pts); if (k < bestC) { bestC = k; best = pts; } };
+        const presse = essais > BUDGET_TRACES || performance.now() - t0 > 2500;
+        let best = null, bestC = Infinity, bestP = 0;
+        const essai = (pts) => { essais++; const k = cout(pts); if (k < bestC) { bestC = k; best = pts; bestP = penalite; } };
         const xs = [...A.s, ...B.s].map(p => p[0]), ys = [...A.s, ...B.s].map(p => p[1]);
         const bx0 = Math.min(...xs) - 280, bx1 = Math.max(...xs) + 280, by0 = Math.min(...ys) - 240, by1 = Math.max(...ys) + 240;
         proches = obstacles.filter(r => r.d > bx0 && r.g < bx1 && r.b > by0 && r.h < by1);
@@ -959,20 +1331,27 @@
         for (const ea of A.s) for (const eb of B.s) {
           const [ax, ay] = ea, [bx, by] = eb, ym = (ay + by) / 2, xm = (ax + bx) / 2;
           essai([ea, [ax, by], eb]); essai([ea, [bx, ay], eb]);
-          for (const y of [ym - 12, ym, ym + 12, ...plusProches(Y.slice(), ym, 40)]) essai([ea, [ax, y], [bx, y], eb]);
-          for (const x of [xm - 12, xm, xm + 12, ...plusProches(X.slice(), xm, 24)]) essai([ea, [x, ay], [x, by], eb]);
+          // (lot 224) des couloirs écartés de 18 px près de chaque bout : plusieurs câbles qui arrivent sous une même rangée de
+          // ports (le routeur de la DG vers le bas de SW0108) ne prennent plus tous la ligne juste sous le switch
+          const yb = [], xb = []; for (const d of [18, 36, 54, 72]) { yb.push(ay - d, ay + d, by - d, by + d); xb.push(ax - d, ax + d, bx - d, bx + d); }
+          for (const y of [ym - 12, ym, ym + 12, ...yb, ...plusProches(Y.slice(), ym, 40)]) essai([ea, [ax, y], [bx, y], eb]);
+          for (const x of [xm - 12, xm, xm + 12, ...xb, ...plusProches(X.slice(), xm, 24)]) essai([ea, [x, ay], [x, by], eb]);
         }
-        if (bestC >= 4000 && !presse) {
-          // aucun tracé simple ne passe : par un couloir vertical, avec deux paliers
+        if (bestP >= 400 && !presse) {
+          // aucun tracé simple ne passe sans traverser un équipement — (lot 224) ni sans longer un autre câble : deux ports l'un
+          // au-dessus de l'autre vers un même switch (DITEP-MLM) — : par un couloir vertical, avec deux paliers
           for (const ea of A.s) for (const eb of B.s) {
             const [ax, ay] = ea, [bx, by] = eb;
-            const ya = plusProches(Y.slice(), ay, 6), yb = plusProches(Y.slice(), by, 6), xc = plusProches(X.slice(), (ax + bx) / 2, 12);
+            const pas = [18, 36, 54, 72];
+            const ya = plusProches(Y.slice(), ay, 6).concat(pas.flatMap(d => [ay - d, ay + d])), yb = plusProches(Y.slice(), by, 6).concat(pas.flatMap(d => [by - d, by + d]));
+            const xc = plusProches(X.slice(), (ax + bx) / 2, 12).concat([ax - 18, ax + 18, bx - 18, bx + 18]);
             for (const x of xc) for (const u of ya) for (const v of yb) essai([ea, [ax, u], [x, u], [x, v], [bx, v], eb]);
           }
         }
+        racine._essais = essais;   // (pour le banc de revue)
         return best;
       };
-      const posees = [];   // les pastilles déjà posées : une nouvelle ne se pose pas dessus
+      pastillesPosees = []; obstaclesPastilles = obstacles;   // les pastilles déjà posées : une nouvelle ne se pose pas dessus
       racine._traces = [];  // (lot 208) les tracés posés, pour le banc de revue des bâtiments (lecture seule)
       // (lot 208) le « groupe VRRP » : un trait fin en pointillés entre les passerelles et les boîtiers de leurs réseaux
       for (const r of (M.relations || [])) {
@@ -982,15 +1361,177 @@
         const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', chemin(route)); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'var(--texte-faible)');
         p.setAttribute('stroke-width', 1.5); p.setAttribute('stroke-dasharray', '3 4'); p.setAttribute('class', 'bx-relation'); svg.append(p);
       }
-      M.cables.forEach((c, i) => {
-        const A = sorties(c.a, c.pa), B = sorties(c.b, c.pb);
-        const best = chercher(A, B);
-        const route = [A.c, ...best, B.c].filter((p, k, l) => !k || p[0] !== l[k - 1][0] || p[1] !== l[k - 1][1]);
-        for (let k = 1; k + 2 < route.length; k++) poses.push([route[k][0], route[k][1], route[k + 1][0], route[k + 1][1]]);
-        racine._traces.push({ i: i + 1, a: c.a, b: c.b, route });
-        const d = chemin(route);
+      // (lot 224) les bouts de chaque câble ; sur une carte, le rang de chaque câble selon la place de son autre bout
+      // (lot 225) les liens virtuels hyperviseur → VM se tracent avec eux (sorties étalées, écarts), après les câbles numérotés
+      const lc = M.cables.concat((M.virtuels || []).filter(v => rects.has(v.a) && rects.has(v.b)));
+      const bouts = lc.map(c => ({ A: sorties(c.a, c.pa), B: sorties(c.b, c.pb) }));
+      // L'ordre des sorties le long d'un bord évite que les câbles se croisent en partant : vers la droite, le câble qui tourne
+      // le plus loin du bord sort le plus à gauche (son coude passe sous les autres), et à égalité celui qui va le plus loin ;
+      // vers la gauche, l'inverse. « Tourner » : là où l'autre bout se prend — la sortie de son port, sinon le centre de sa carte.
+      const parCarte = new Map();
+      const noter = (ip, i, autre) => {
+        const r = rects.get(ip), cx = (r.g + r.d) / 2, cy = (r.h + r.b) / 2;
+        const prise = (S, axe) => S.s.slice().sort((p, q) => Math.abs(p[axe] - (axe ? cy : cx)) - Math.abs(q[axe] - (axe ? cy : cx)))[0];
+        const ly = autre.port ? prise(autre, 1)[1] : autre.c[1], lx = autre.c[0];
+        if (!parCarte.has(ip)) parCarte.set(ip, []);
+        parCarte.get(ip).push({ i, tx: autre.c[0] - cx, ty: autre.c[1] - cy, py: Math.abs(ly - cy), px: Math.abs(lx - cx) });
+      };
+      lc.forEach((c, i) => { const { A, B } = bouts[i]; if (!A.port) noter(c.a, i, B); if (!B.port) noter(c.b, i, A); });
+      const ordre = (l, t, p, ecart) => l.slice().sort((u, v) => {
+        const gu = u[t] < 0 ? 0 : 1, gv = v[t] < 0 ? 0 : 1; if (gu !== gv) return gu - gv;
+        const s = gu ? -1 : 1;   // vers la droite (le bas) : le plus profond d'abord ; vers la gauche (le haut) : en dernier
+        return s * (u[p] - v[p]) || s * (Math.abs(u[t]) - Math.abs(v[t])) || u.i - v.i;
+      }).map((u, k) => [u.i, k]);
+      const rangs = new Map();   // ip|n° du câble -> { n, kx, ky }
+      for (const [ip, l] of parCarte) {
+        const kx = new Map(ordre(l, 'tx', 'py')), ky = new Map(ordre(l, 'ty', 'px'));
+        for (const u of l) rangs.set(ip + '|' + u.i, { n: l.length, kx: kx.get(u.i), ky: ky.get(u.i) });
+      }
+      // (lot 224) les câbles les plus courts d'abord : ils prennent les couloirs les plus proches, les longs passent autour
+      const longueur = (i) => Math.abs(bouts[i].A.c[0] - bouts[i].B.c[0]) + Math.abs(bouts[i].A.c[1] - bouts[i].B.c[1]);
+      const aPoser = lc.map((c, i) => i).sort((u, v) => longueur(u) - longueur(v) || u - v);
+      // (lot 226, l'autocom de la DG : son câble, posé avant, prenait le couloir juste au-dessus du port 1, d'où le câble 5 part
+      // forcément) le départ de CHAQUE port câblé est réservé d'avance, 24 px au-delà de sa sortie : les autres câbles ne le
+      // longent pas, et le traverser compte un croisement — plus de câble qui file le long d'une rangée de ports
+      lc.forEach((c, i) => {
+        for (const S of [bouts[i].A, bouts[i].B]) {
+          if (!S.port || S.s.length !== 1) continue;
+          const [ex, ey] = S.s[0], dy = Math.sign(ey - S.c[1]);
+          poses.push([S.c[0], S.c[1], ex, ey + dy * 24, 4, i]);
+        }
+      });
+      // (lot 229, « il y a toujours des liens qui se superposent, il faudrait interdire cela sur tous les plans ») deux passes :
+      // tous les tracés d'abord, puis un tronçon INTÉRIEUR (ni le départ ni l'arrivée d'une prise) encore collé à un autre est
+      // décalé de côté jusqu'à laisser un vrai jour, sans traverser d'équipement ni en coller un troisième ; ensuite on dessine
+      const R = new Map(), rangPose = new Map(aPoser.map((i, k) => [i, k]));
+      const ecartDe = (a, b) => Math.max(7, (a + b) / 2 + 7);
+      const ecarter = () => {
+        proches = obstacles;
+        const troncons = () => {
+          const l = [];
+          for (const [i, r] of R) {
+            const p = r.route, n = p.length;
+            for (let k = 1; k + 2 < n; k++) {
+              const [x1, y1] = p[k], [x2, y2] = p[k + 1]; if (x1 !== x2 && y1 !== y2) continue;
+              const h = y1 === y2, a = Math.min(h ? x1 : y1, h ? x2 : y2), b = Math.max(h ? x1 : y1, h ? x2 : y2);
+              if (b - a > 4) l.push({ i, k, h, c: h ? y1 : x1, a, b, ep: r.ep });
+            }
+          }
+          return l;
+        };
+        const colle = (s, t) => s.i !== t.i && s.h === t.h && Math.abs(s.c - t.c) < ecartDe(s.ep, t.ep) && Math.min(s.b, t.b) - Math.max(s.a, t.a) > 4;
+        // un tronçon intérieur se déplace librement ; un tronçon soudé à une sortie (le bas d'un L) seulement s'il est perpendiculaire
+        // au départ et s'écarte VERS L'EXTÉRIEUR : la sortie est gardée, un petit coude prolonge le départ (Avelgenwerzh)
+        const permis = (t, c) => {
+          const p = R.get(t.i).route, n = p.length;
+          const bout = (s0, s1) => { const vert = p[s0][0] === p[s1][0], ax = vert ? 1 : 0; return t.h === vert && (c - p[s1][ax]) * Math.sign(p[s1][ax] - p[s0][ax]) > 0; };
+          if (t.k === 1 && !bout(0, 1)) return false;
+          if (t.k + 1 === n - 2 && !bout(n - 1, n - 2)) return false;
+          return true;
+        };
+        const deplacer = (t, c) => {
+          const p = R.get(t.i).route, n = p.length, q = p.map(x => x.slice()), ax = t.h ? 1 : 0;
+          q[t.k][ax] = c; q[t.k + 1][ax] = c;
+          if (t.k + 1 === n - 2) q.splice(n - 1, 0, p[n - 2].slice());   // la sortie B gardée, le coude avant elle
+          if (t.k === 1) q.splice(1, 0, p[1].slice());                     // la sortie A gardée, le coude après elle
+          return q;
+        };
+        // pas plus d'équipements traversés qu'avant (un tracé qui en traversait déjà un, faute de mieux, peut encore s'écarter)
+        const nbTraverse = (q) => { let s = 0; for (let j = 1; j + 2 < q.length; j++) { const [x1, y1] = q[j], [x2, y2] = q[j + 1]; s += traverse(x1, y1, x2, y2); } return s; };
+        const valide = (q, avant) => nbTraverse(q) <= nbTraverse(avant);
+        // dernier recours : le câble est retracé de bout en bout, un collage coûtant cette fois plus cher qu'un long détour (au lycée,
+        // le couloir sous la rangée de switchs, ~40 px, portait déjà quatre câbles) ; gardé seulement s'il ne colle plus à rien
+        const retraces = new Set();
+        const retracer = (j) => {
+          const r = R.get(j); epCourant = r.ep; idxCourant = j; mulLonge = 30000;
+          const best = chercher(r.A, r.B);
+          mulLonge = 1000; idxCourant = -1;
+          if (!best) return false;
+          const q = [ancre(r.A, best[0]), ...best, ancre(r.B, best[best.length - 1])].filter((p, k, l2) => !k || p[0] !== l2[k - 1][0] || p[1] !== l2[k - 1][1]);
+          const ancien = r.route; r.route = q;
+          const l2 = troncons();
+          if (l2.some(s2 => s2.i === j && l2.some(u => colle(s2, u))) || nbTraverse(q) > nbTraverse(ancien)) { r.route = ancien; return false; }
+          for (let k = poses.length - 1; k >= 0; k--) if (poses[k][5] === j && poses[k][6]) poses.splice(k, 1);
+          for (let k = 1; k + 2 < q.length; k++) poses.push([q[k][0], q[k][1], q[k + 1][0], q[k + 1][1], r.ep, j, true]);
+          return true;
+        };
+        for (let n = 0; n < 80; n++) {
+          const l = troncons(); let fait = false;
+          paires: for (const s of l) for (const t of l) {
+            if (!colle(s, t)) continue;
+            // le câble posé le plus tard (le plus long) s'écarte d'abord, sinon l'autre ; deux départs soudés l'un contre l'autre : rien
+            const couple = rangPose.get(t.i) > rangPose.get(s.i) ? [[t, s], [s, t]] : [[s, t], [t, s]];
+            for (const [m, f] of couple) {
+              const e = ecartDe(m.ep, f.ep);
+              for (const mult of [1, 1.6, 2.3, 3, 4, 5.5, 7]) for (const sg of (m.c >= f.c ? [1, -1] : [-1, 1])) {
+                const nc = Math.round(f.c + sg * e * mult);
+                if (!permis(m, nc)) continue;
+                const q = deplacer(m, nc);
+                if (!valide(q, R.get(m.i).route)) continue;
+                const nm = Object.assign({}, m, { c: nc });
+                if (l.some(u => u.i !== m.i && colle(nm, u))) continue;
+                R.get(m.i).route = q; fait = true; break paires;
+              }
+            }
+            for (const [m] of couple) if (!retraces.has(m.i)) { retraces.add(m.i); if (retracer(m.i)) { fait = true; break paires; } }
+          }
+          if (!fait) break;
+        }
+        // ce qui reste collé, faute de place entre les équipements, se dit dans la barre : on sait quoi écarter
+        const l = troncons(), vus = new Set(), restes = [];
+        for (const s of l) for (const t of l) {
+          if (!colle(s, t) || lc[s.i].virtuel || lc[t.i].virtuel) continue;
+          const a = Math.min(s.i, t.i) + 1, b = Math.max(s.i, t.i) + 1, k = a + '-' + b;
+          if (!vus.has(k)) { vus.add(k); restes.push(a + ' et ' + b); }
+        }
+        alerteTx.textContent = restes.length ? '⚠ Liaisons ' + restes.join(', ') + ' : elles se longent faute de place — écartez les équipements (Modifier la disposition)' : '';
+      };
+      aPoser.forEach((i) => { const c = lc[i];
+        const A = etaler(c.a, bouts[i].A, rangs.get(c.a + '|' + i)), B = etaler(c.b, bouts[i].B, rangs.get(c.b + '|' + i));
         const ve = vis(c.etiq).slice(0, 6), trunk = ve.length > 0;
-        let ep = c.vitesse >= 2500 ? 6 : c.vitesse >= 1000 ? 4 : c.vitesse ? 2.5 : 3; if (trunk) ep = Math.max(ep, 7);
+        let ep = c.virtuel ? 2.5 : c.vitesse >= 2500 ? 6 : c.vitesse >= 1000 ? 4 : c.vitesse ? 2.5 : 3; if (trunk) ep = Math.max(ep, 7);
+        epCourant = ep; idxCourant = i;
+        const best = chercher(A, B);
+        const route = [ancre(A, best[0]), ...best, ancre(B, best[best.length - 1])].filter((p, k, l) => !k || p[0] !== l[k - 1][0] || p[1] !== l[k - 1][1]);
+        idxCourant = -1;   // posé : il gêne désormais les suivants, départs compris
+        for (let k = 1; k + 2 < route.length; k++) poses.push([route[k][0], route[k][1], route[k + 1][0], route[k + 1][1], ep, i, true]);
+        // (lot 224) ses deux départs aussi (du port ou de la carte jusqu'à la sortie, 6 px au-delà) : un câble qui passerait en
+        // travers de la sortie d'un autre — le long du bord du routeur — compte un croisement
+        const depasse = (p, q) => [q[0] + Math.sign(q[0] - p[0]) * 6, q[1] + Math.sign(q[1] - p[1]) * 6];
+        if (route.length > 2) {
+          const n = route.length, e1 = depasse(route[0], route[1]), e2 = depasse(route[n - 1], route[n - 2]);
+          poses.push([route[0][0], route[0][1], e1[0], e1[1], ep, i, true], [route[n - 1][0], route[n - 1][1], e2[0], e2[1], ep, i, true]);
+        }
+        R.set(i, { route, A, B, ve, trunk, ep });
+      });
+      ecarter();
+      aPoser.forEach((i) => { const c = lc[i]; const { route, A, B, ve, trunk, ep } = R.get(i);   // (lot 229) puis on dessine
+        racine._traces.push({ i: c.virtuel ? 'vm' : i + 1, a: c.a, b: c.b, route });
+        const d = chemin(route);
+        // (lot 225) un lien virtuel hyperviseur → machine virtuelle : des points, sans numéro — ce n'est pas un câble
+        // (lot 227, « faire comprendre que le VLAN de déploiement est aussi sur le serveur FOG ») ses points prennent les couleurs
+        // des VLAN de la VM — celui de la prise de son serveur, et ceux de ses autres cartes (SRV-FOG : VLAN 1 et VLAN 4) —, et une
+        // petite pastille « VM » en montre les carrés
+        if (c.virtuel) {
+          const vv = vis(c.vlans || []), per = 7 * Math.max(1, vv.length);
+          const pts = vv.length ? vv.map((v, k) => [coul(v), String(-k * 7)]) : [['var(--bx-vm)', '']];
+          const tracer = (stroke, w, dash, decal) => {
+            const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', stroke); p.setAttribute('stroke-width', w);
+            p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round'); if (dash) p.setAttribute('stroke-dasharray', dash); if (decal) p.setAttribute('stroke-dashoffset', decal);
+            p.setAttribute('class', 'bx-lien-vm'); svg.append(p);
+          };
+          tracer('var(--fond-doux)', 6, '');
+          for (const [col, dec] of pts) tracer(col, 3.4, '0.1 ' + (per - 0.1), dec);
+          if (vv.length) {
+            const e = el('div', 'bx-pastille-c bx-pastille-vm'); e.append(el('span', 'bx-trunk', 'VM'));
+            const pv = el('span', 'bx-pv'); for (const v of vv) { const q = el('i'); q.style.background = coul(v); q.title = 'VLAN ' + v; pv.append(q); } e.append(pv);
+            const vm = M.parIp.get(c.b), H = M.parIp.get(c.a);
+            e.title = 'Machine virtuelle ' + nomDe(vm.m) + ' sur ' + nomDe(H.m) + ' (pas un câble)\n' + vv.map(v => 'VLAN ' + v + (M.vlans.get(+v) ? ' · ' + M.vlans.get(+v) : '')
+              + ((c.cartes || []).find(x => +x.natif === +v) ? ' — sa carte ' + (c.cartes.find(x => +x.natif === +v).mac) + ', ' + nomDe(M.parIp.get(c.cartes.find(x => +x.natif === +v).switchIp).m) + ' port ' + c.cartes.find(x => +x.natif === +v).port : ' — par la prise de son serveur')).join('\n');
+            poserPastille(e, route, A, B);
+          }
+          return;
+        }
         // (lot 212) la couleur du câble dit son RÔLE : rocade (switch, routeur, pare-feu des deux côtés) en bleu, câble qui
         // alimente en PoE en jaune, sinon la couleur de son VLAN natif ; les VLAN étiquetés restent en rayures au centre
         // (lot 221, « pourquoi le lien pour la téléphonie n'est pas en vert ? ») un câble qui ne porte QU'UN VLAN de rôle (téléphonie,
@@ -1004,9 +1545,14 @@
         const vlanDeRole = !trunk && c.natif != null && !st.masques.has(c.natif) && (VLAN_ROLES.some(([re]) => re.test(nomNatif)) || !parDefaut);
         const role = vlanDeRole ? '' : roleCable(c);
         const col = role === 'rocade' ? 'var(--bx-rocade)' : role === 'poe' ? 'var(--bx-poe)' : (c.natif != null && !st.masques.has(c.natif) ? coul(c.natif) : 'var(--texte-faible)');
+        // (lot 226) un câble du routeur de secours : tout le câble (liseré, couleur, tirets) en transparence, d'un bloc
+        // (lot 228) chaque câble dans son groupe : le survol de sa pastille le fait ressortir
+        const dans = document.createElementNS(SVG, 'g'); dans.setAttribute('class', 'bx-cable' + (c.secours ? ' bx-secours' : '')); dans.setAttribute('data-i', String(i));
+        if (c.secours) dans.setAttribute('opacity', '0.35');
+        svg.append(dans);
         const trait = (stroke, w, dash, decal, bout) => {
           const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', stroke); p.setAttribute('stroke-width', w);
-          p.setAttribute('stroke-linecap', bout || 'round'); p.setAttribute('stroke-linejoin', 'round'); if (dash) p.setAttribute('stroke-dasharray', dash); if (decal) p.setAttribute('stroke-dashoffset', decal); svg.append(p);
+          p.setAttribute('stroke-linecap', bout || 'round'); p.setAttribute('stroke-linejoin', 'round'); if (dash) p.setAttribute('stroke-dasharray', dash); if (decal) p.setAttribute('stroke-dashoffset', decal); dans.append(p);
         };
         trait('var(--fond-doux)', ep + 4); trait(col, ep, c.pa || c.pb ? '' : '7 5');
         // (lot 206, « je ne vois pas mes trunks ») un trunk porte ses VLAN étiquetés au centre — (lot 213, « le lien est jaune pour
@@ -1019,40 +1565,62 @@
           const s = 6, g = 8, per = ve.length * (s + g);
           ve.forEach((v, k) => trait(coul(v), 2.2, s + ' ' + (per - s), String(-k * (s + g)), 'butt'));
         }
-        // la pastille : sur un segment du tracé, au milieu du plus long d'abord, là où elle ne recouvre ni une autre pastille
-        // ni un équipement
-        const segs = [];
-        for (let k = 1; k + 2 < route.length; k++) { const [x1, y1] = route[k], [x2, y2] = route[k + 1]; segs.push({ x1, y1, x2, y2, l: Math.abs(x2 - x1) + Math.abs(y2 - y1) }); }
-        segs.sort((u, v) => v.l - u.l);
-        const libre = (x, y) => !posees.some(p => Math.abs(p[0] - x) < 66 && Math.abs(p[1] - y) < 20) && !obstacles.some(r => x > r.g - 34 && x < r.d + 34 && y > r.h - 12 && y < r.b + 12);
-        let px = (A.c[0] + B.c[0]) / 2, py = (A.c[1] + B.c[1]) / 2, trouve = false;
-        for (const sg of segs) {
-          for (const f of [0.5, 0.3, 0.7, 0.18, 0.82]) { const x = sg.x1 + (sg.x2 - sg.x1) * f, y = sg.y1 + (sg.y2 - sg.y1) * f; if (libre(x, y)) { px = x; py = y; trouve = true; break; } }
-          if (trouve) break;
-        }
-        if (!trouve && segs.length) { px = (segs[0].x1 + segs[0].x2) / 2; py = (segs[0].y1 + segs[0].y2) / 2; }
-        posees.push([px, py]);
-        const e = el('div', 'bx-pastille-c'); e.append(el('span', 'bx-rond', String(i + 1)));
+        // (lot 228, « difficile de s'y retrouver dans les numéros des liens ») le rond numéroté prend la couleur de SON câble, se
+        // pose sur lui (poserPastille), et survoler la pastille fait ressortir le câble, les autres s'estompent
+        const e = el('div', 'bx-pastille-c'); const rond = el('span', 'bx-rond', String(i + 1));
+        e.style.setProperty('--rc', col); if (role === 'poe') rond.classList.add('bx-rond-clair');
+        e.append(rond); e.dataset.i = String(i);
+        e.addEventListener('mouseenter', () => { const g = svg.querySelector('g.bx-cable[data-i="' + i + '"]'); racine.classList.add('bx-survol-cable'); if (g) g.classList.add('bx-actif'); e.classList.add('bx-actif'); });
+        e.addEventListener('mouseleave', () => { racine.classList.remove('bx-survol-cable'); svg.querySelectorAll('g.bx-actif').forEach(x => x.classList.remove('bx-actif')); e.classList.remove('bx-actif'); });
         if (c.vitesse) e.append(el('b', c.vitesse < 1000 ? 'bx-lent' : '', vitesse(c.vitesse)));
-        if (trunk) {
+        // (lot 229, « pour les liens de secours, enlève toute la partie trunk, couleurs des VLAN, secours : juste le numéro et la
+        // vitesse ») une pastille du secours se réduit à son numéro et sa vitesse ; le détail reste au survol
+        if (trunk && !c.secours) {
           e.append(el('span', 'bx-trunk', 'trunk'));
           const pv = el('span', 'bx-pv'); for (const v of ve) { const i = el('i'); i.style.background = coul(v); i.title = 'VLAN ' + v; pv.append(i); } e.append(pv);
         }
-        if (c.agregat) e.append(el('span', 'bx-trunk', 'agrégat'));
+        if (c.agregat && !c.secours) e.append(el('span', 'bx-trunk', 'agrégat'));
         if (c.nGroupe) e.append(el('span', 'bx-trunk', c.nGroupe + ' bornes'));
-        e.style.left = px + 'px'; e.style.top = py + 'px';
+        if (c.secours) e.classList.add('bx-pastille-secours');
         e.title = 'Liaison ' + (i + 1) + ' : ' + libelleCable(c) + (trunk ? '\nTrunk : natif ' + c.natif + ', étiquetés ' + ve.join(' ') : '')
           + (c.agregat ? '\nAgrégat de ' + c.agregat.length + ' prises (' + c.agregat.join('+') + ') : un seul lien logique' : '')
           + (!c.pa && !c.pb ? '\nPointillés : la prise n’est pas connue (' + (c.sources || []).join(', ') + ')' : '');
-        plan.append(e); pastilles.push(e);
+        poserPastille(e, route, A, B);
       });
     };
+    // la pastille : sur un segment du tracé, au milieu du plus long d'abord, là où elle ne recouvre ni une autre pastille ni un
+    // équipement. (lot 227, « 8 et 9 se marchent dessus à la DG ») elle est MESURÉE avant d'être posée : la place libre se juge
+    // sur sa vraie largeur (« 1 Gb/s TRUNK ■■ SECOURS » fait près de 200 px), plus sur 66 px fixes de part et d'autre
+    const poserPastille = (e, route, A, B) => {
+      const segs = [];
+      for (let k = 1; k + 2 < route.length; k++) { const [x1, y1] = route[k], [x2, y2] = route[k + 1]; segs.push({ x1, y1, x2, y2, l: Math.abs(x2 - x1) + Math.abs(y2 - y1) }); }
+      segs.sort((u, v) => v.l - u.l);
+      e.style.visibility = 'hidden'; plan.append(e);
+      const pw = e.offsetWidth + 10, ph = e.offsetHeight + 6, posees = pastillesPosees, obstacles = obstaclesPastilles;
+      // (lot 228) sur un tronçon VERTICAL, le rond numéroté se pose sur le câble et le texte part à droite : dans un faisceau, le
+      // numéro est sur son câble, pas à cheval sur les voisins
+      const rd = e.querySelector('.bx-rond'), dec = rd ? e.offsetWidth / 2 - (rd.offsetLeft + rd.offsetWidth / 2) : 0;
+      const libre = (x, y) => !posees.some(p => Math.abs(p[0] - x) < (p[2] + pw) / 2 && Math.abs(p[1] - y) < (p[3] + ph) / 2)
+        && !obstacles.some(r => x + pw / 2 > r.g - 4 && x - pw / 2 < r.d + 4 && y + ph / 2 > r.h - 4 && y - ph / 2 < r.b + 4);
+      let px = (A.c[0] + B.c[0]) / 2, py = (A.c[1] + B.c[1]) / 2, trouve = false;
+      for (const sg of segs) {
+        for (const f of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) { const x = sg.x1 + (sg.x2 - sg.x1) * f + (sg.x1 === sg.x2 ? dec : 0), y = sg.y1 + (sg.y2 - sg.y1) * f; if (libre(x, y)) { px = x; py = y; trouve = true; break; } }
+        if (trouve) break;
+      }
+      if (!trouve && segs.length) { px = (segs[0].x1 + segs[0].x2) / 2 + (segs[0].x1 === segs[0].x2 ? dec : 0); py = (segs[0].y1 + segs[0].y2) / 2; }
+      posees.push([px, py, pw, ph]);
+      e.style.visibility = '';
+      e.style.left = px + 'px'; e.style.top = py + 'px';
+      pastilles.push(e);
+    };
+    let pastillesPosees = [], obstaclesPastilles = [];
     const roleCable = (c) => enReseau(M.parIp.get(c.a)) && enReseau(M.parIp.get(c.b)) ? 'rocade' : (poeDe(c.pa) || poeDe(c.pb) ? 'poe' : '');
     const prise = (p) => !p ? '' :(p.agregat && Array.isArray(p.agregat.ports) && p.agregat.ports.length > 1 ? ' ports ' + p.agregat.ports.join('+') : ' port ' + court(p.nom));
     const libelleCable = (c) => {
       const G = c.groupe ? (M.parIp.get(c.a).groupe ? M.parIp.get(c.a) : M.parIp.get(c.b)) : null;
-      const bout = (ip, p) => { const n = M.parIp.get(ip); return (n.groupe ? n.groupe.length + ' bornes Wi-Fi' : nomDe(n.m)) + (G && p ? ' ports ' + G.plages : prise(p)); };
-      return bout(c.a, c.pa) + ' ↔ ' + bout(c.b, c.pb);
+      // (lot 226) la carte du routeur sous son nom (« Rtr Nominal ») ; un câble du secours sous le nom du secours
+      const bout = (ip, p) => { const n = M.parIp.get(ip); return (n.groupe ? n.groupe.length + ' bornes Wi-Fi' : n.titre ? (c.secours && n.secours ? n.secours : n.titre) : n.hors ? n.m.nom : nomDe(n.m)) + (G && p ? ' ports ' + G.plages : prise(p)); };
+      return bout(c.a, c.pa) + ' ↔ ' + bout(c.b, c.pb) + (c.secours ? ' (routeur de secours)' : '');
     };
     let attente = 0;
     const redessiner = () => { cancelAnimationFrame(attente); attente = requestAnimationFrame(dessinerCables); };
@@ -1064,7 +1632,9 @@
       const px = cx == null ? r.width / 2 : cx - r.left, py = cy == null ? r.height / 2 : cy - r.top;
       const lx = (toile.scrollLeft + px - marge.x) / st.zoom, ly = (toile.scrollTop + py - marge.y) / st.zoom;
       st.zoom = z; zoomTxt.textContent = Math.round(z * 100) + ' %'; dimensionner();
-      toile.scrollLeft = lx * z + marge.x - px; toile.scrollTop = ly * z + marge.y - py; redessiner();
+      // (lot 225) zoomer ne déplace rien sur le plan : les câbles, tirés à l'échelle du plan, grandissent avec lui — on ne les
+      // recalcule plus (seulement s'ils n'ont encore jamais été tirés)
+      toile.scrollLeft = lx * z + marge.x - px; toile.scrollTop = ly * z + marge.y - py; if (!racine._traces) redessiner();
     };
     const ajuster = () => {
       const r = toile.getBoundingClientRect(); if (!r.width) return;
@@ -1131,6 +1701,11 @@
 
     // --- modifier la disposition
     const msg = el('span', 'bx-msg'); msg.setAttribute('role', 'status');
+    const AIDE_EDITION = 'Glisser un équipement ou une baie (par son en-tête) · ✎ ou double-clic sur le nom d’une baie · coin bas-droit pour sa taille · Ctrl+Z / Ctrl+Y';
+    // (lot 230, « la page bouge vers le haut et le bas lors de la sauvegarde auto ») l'état de l'enregistrement dans une zone de
+    // largeur fixe, à part de l'aide (qui ne change plus) : la barre garde sa hauteur, le plan ne saute plus
+    const etatSauve = el('span', 'bx-etat-sauve'); etatSauve.setAttribute('role', 'status');
+    const direEtat = (t, erreur, detail) => { etatSauve.textContent = t; etatSauve.classList.toggle('bx-non', !!erreur); etatSauve.title = detail || t; };
     const majBarreEdition = () => {
       gEd.textContent = '';
       if (!st.edition) {
@@ -1144,9 +1719,9 @@
       gEd.append(bouton('+ Baie', 'Ajouter un encart de baie au milieu de la vue', () => { memoriser(); ajouterBaie(); }),
         bouton('Disposition automatique', 'Le routeur au-dessus du cœur, les switchs en rangée, les équipements de chaque switch au-dessus ou au-dessous de leur port (les baies restent)', () => { memoriser(); st.brouillon.equipements = {}; appliquerPositions(st.brouillon); redessiner(); }),
         bAnnuler, bRefaire,
-        bouton('Quitter sans enregistrer', 'Revenir à la disposition enregistrée', () => sortir(false)),
-        bouton('Enregistrer', 'Enregistrer la disposition pour tout le monde', () => enregistrer(), 'bx-btn-fort'), msg);
-      msg.textContent = 'Glisser un équipement ou une baie (par son en-tête) · ✎ ou double-clic sur le nom d’une baie pour le changer · coin bas-droit pour sa taille · Ctrl+Z / Ctrl+Y';
+        bouton('Terminer', 'Quitter la modification (chaque déplacement est déjà enregistré, pour tout le monde)', () => terminer(), 'bx-btn-fort'), etatSauve, msg);
+      direEtat('');
+      msg.textContent = 'Chaque déplacement s’enregistre tout seul · ' + AIDE_EDITION; msg.title = msg.textContent;
       majHist();
     };
     /* (lot 222, « les retours arrière et avant avec les raccourcis clavier ») l'historique des modifications du brouillon : avant
@@ -1156,13 +1731,13 @@
     let bAnnuler = null, bRefaire = null;
     const etatCourant = () => ({ eq: [...nds].map(([ip, x]) => [ip, x.x, x.y]), baies: JSON.parse(JSON.stringify((st.brouillon && st.brouillon.baies) || [])) });
     const majHist = () => { if (bAnnuler) bAnnuler.disabled = !hist.avant.length; if (bRefaire) bRefaire.disabled = !hist.apres.length; };
-    const memoriser = (etat) => { if (!st.edition) return; hist.avant.push(etat || etatCourant()); if (hist.avant.length > 100) hist.avant.shift(); hist.apres = []; majHist(); };
+    const memoriser = (etat) => { if (!st.edition) return; hist.avant.push(etat || etatCourant()); if (hist.avant.length > 100) hist.avant.shift(); hist.apres = []; majHist(); sauverBientot(); };
     const restaurer = (e) => {
       for (const [ip, x, y] of e.eq) { const n = nds.get(ip); if (n) { n.x = x; n.y = y; poser(n); } }
       st.brouillon.baies = e.baies;
       for (const v of baiesEl.values()) v.e.remove(); baiesEl.clear();
       for (const b of st.brouillon.baies) dessinerBaie(b);
-      dimensionner(); redessiner(); majHist();
+      dimensionner(); redessiner(); majHist(); sauverBientot();   // (lot 229) un Ctrl+Z / Ctrl+Y s'enregistre aussi
     };
     const annulerModif = () => { if (!st.edition || !hist.avant.length) return; hist.apres.push(etatCourant()); restaurer(hist.avant.pop()); };
     const refaireModif = () => { if (!st.edition || !hist.apres.length) return; hist.avant.push(etatCourant()); restaurer(hist.apres.pop()); };
@@ -1191,24 +1766,54 @@
       appliquerPositions(src); redessiner(); majBarreEdition();
     };
     const ajouterBaie = () => {
+      if (geste && geste.type === 'pose') { const g0 = geste; geste = null; g0.fin(); }   // une baie encore en main : posée où elle est
       const r = toile.getBoundingClientRect();
-      const cx = (toile.scrollLeft + r.width / 2) / st.zoom - MARGE, cy = (toile.scrollTop + r.height / 2) / st.zoom - MARGE;
+      // (lot 228) le centre de la VUE, marge de travail comprise — elle était oubliée : la baie arrivait en bas à droite
+      const cx = (toile.scrollLeft - marge.x + r.width / 2) / st.zoom - MARGE, cy = (toile.scrollTop - marge.y + r.height / 2) / st.zoom - MARGE;
       const b = { id: 'b' + Date.now().toString(36), nom: 'Baie ' + (st.brouillon.baies.length + 1), x: Math.round((cx - 230) / GRILLE) * GRILLE, y: Math.round((cy - 150) / GRILLE) * GRILLE, l: 460, h: 300 };
       st.brouillon.baies.push(b); dessinerBaie(b); dimensionner();
+      // (lot 228, « quand on ajoute une baie, on ne sait pas où elle arrive : il faudrait la placer avec la souris où on veut ») la
+      // nouvelle baie suit la souris (son en-tête sous le pointeur) ; un clic dans le plan la pose, Échap l'annule
+      const v = baiesEl.get(b.id); if (!v) return;
+      v.e.classList.add('bx-baie-pose'); toile.classList.add('bx-pose');
+      const texte = msg.textContent; msg.textContent = 'Cliquez dans le plan pour poser la nouvelle baie · Échap : annuler';
+      const esc = (ev) => {
+        if (ev.key !== 'Escape' || !geste || geste.type !== 'pose') return;
+        ev.preventDefault(); ev.stopPropagation(); geste = null;
+        st.brouillon.baies = st.brouillon.baies.filter(x => x.id !== b.id); v.e.remove(); baiesEl.delete(b.id); hist.avant.pop(); majHist(); fin(); sauverBientot();
+      };
+      const fin = () => { v.e.classList.remove('bx-baie-pose'); toile.classList.remove('bx-pose'); msg.textContent = texte; document.removeEventListener('keydown', esc, true); };
+      document.addEventListener('keydown', esc, true);
+      geste = { type: 'pose', v, fin, p0: { x: 0, y: 0 } };
     };
-    const enregistrer = () => {
+    // (lot 229, « le bouton Enregistrer, c'est même chiant : que les déplacements soient sauvegardés direct ») chaque modification
+    // s'enregistre seule, 0,7 s après (déplacer, taille, ajouter / retirer / renommer une baie, disposition automatique,
+    // Ctrl+Z / Ctrl+Y) ; « Terminer » enregistre ce qui reste et quitte la modification
+    let attenteSauve = 0, sauveEnCours = null, sauveErreur = '';
+    const sauver = () => {
+      clearTimeout(attenteSauve); attenteSauve = 0;
       const corps = { cle, equipements: {}, baies: st.brouillon.baies };
       for (const [ip, x] of nds) corps.equipements[ip] = { x: x.x, y: x.y };
-      // les équipements absents de cette vue (un autre réseau du bâtiment) gardent leur place
+      // les équipements absents de cette vue (un autre réseau du bâtiment, une famille cachée) gardent leur place
       for (const [ip, p] of Object.entries(dispo.d.equipements || {})) if (!nds.has(ip)) corps.equipements[ip] = p;
-      msg.textContent = 'Enregistrement…';
-      fetch('/api/disposition', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })
+      direEtat('Enregistrement…');
+      sauveEnCours = fetch('/api/disposition', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })
         .then(r => r.json().then(j => ({ r, j }))).then(({ r, j }) => {
-          if (!r.ok || !j.ok) { msg.textContent = 'Non enregistré : ' + ((j && j.erreur) || ('erreur ' + r.status)); return; }
-          dispo.d = j.disposition; dispo.d.equipements = dispo.d.equipements || {}; dispo.d.baies = dispo.d.baies || [];
-          sortir(true); dernier.sig = empreinte(cle, eqs, details, dispo);
-          msg.textContent = 'Disposition enregistrée pour tout le monde.';
-        }).catch(() => { msg.textContent = 'Non enregistré : Phare injoignable'; });
+          if (!r.ok || !j.ok) { sauveErreur = (j && j.erreur) || ('erreur ' + r.status); direEtat('Non enregistré', true, 'Non enregistré : ' + sauveErreur); return false; }
+          sauveErreur = ''; dispo.d = j.disposition; dispo.d.equipements = dispo.d.equipements || {}; dispo.d.baies = dispo.d.baies || [];
+          if (st.edition) direEtat('Enregistré à ' + new Date().toLocaleTimeString('fr-FR'), false, 'Disposition enregistrée pour tout le monde');
+          return true;
+        }).catch(() => { sauveErreur = 'Phare injoignable'; direEtat('Non enregistré', true, 'Non enregistré : Phare injoignable'); return false; });
+      return sauveEnCours;
+    };
+    const sauverBientot = () => { if (!st.edition) return; clearTimeout(attenteSauve); attenteSauve = setTimeout(sauver, 700); direEtat('Modifié…'); };
+    const terminer = () => {
+      if (geste && geste.type === 'pose') { const g0 = geste; geste = null; g0.fin(); sauverBientot(); }
+      Promise.resolve(attenteSauve ? sauver() : (sauveEnCours || true)).then(ok => {
+        if (ok === false || sauveErreur) { direEtat('Non enregistré', true, 'Non enregistré : ' + (sauveErreur || 'erreur') + ' — la modification reste ouverte'); return; }
+        sortir(true); dernier.sig = empreinte(cle, eqs, details, dispo);
+        msg.textContent = 'Disposition enregistrée pour tout le monde.';
+      });
     };
 
     // --- les gestes : déplacer la toile, un équipement, une baie (et ce qu'elle contient), sa taille
@@ -1219,9 +1824,23 @@
       if (e.button !== 0) return;
       bulle.hidden = true;
       const pt = versLocal(e);
+      // (lot 228) une nouvelle baie qui suit la souris : ce clic la pose là
+      if (geste && geste.type === 'pose') {
+        e.preventDefault(); const g = geste, b = g.v.b;
+        b.x = aimant(pt.x - 40); b.y = aimant(pt.y - 16); placerBaie(g.v.e, b);
+        lacher(); g.fin(); sauverBientot(); return;
+      }
       if (st.edition) {
         const poi = e.target.closest('.bx-baie-taille'), tb = e.target.closest('.bx-baie-tete'), nd = e.target.closest('.bx-n');
-        if (e.target.closest('.bx-baie-sup, .bx-baie-saisie, .bx-baie-nom, .bx-baie-renommer')) return;   // (lot 222) le nom se renomme, ne se traîne pas
+        // (lot 233) le nom d'une baie glisse de gauche à droite dans son en-tête ; tant qu'il n'a pas bougé de 4 px, rien n'est
+        // capturé : le double-clic qui le renomme passe toujours
+        const nomB = e.target.closest('.bx-baie-nom');
+        if (nomB) {
+          const vb = baiesEl.get((nomB.closest('.bx-baie') || {}).dataset ? nomB.closest('.bx-baie').dataset.id : '');
+          if (vb) geste = { type: 'nom', v: vb, nm: nomB, p0: pt, x0: vb.b.nx || 0, id: e.pointerId, bouge: false, avant: etatCourant() };
+          return;
+        }
+        if (e.target.closest('.bx-baie-sup, .bx-baie-saisie, .bx-baie-nom, .bx-baie-renommer, .bx-baie-police')) return;   // (lot 231) A− / A+ aussi : sinon l'appui lançait le déplacement de la baie, qui captait la souris, et le clic n'arrivait jamais au bouton   // (lot 222) le nom se renomme, ne se traîne pas
         if (poi) { const v = baiesEl.get(poi.parentElement.dataset.id); geste = { type: 'taille', v, p0: pt, l0: v.b.l, h0: v.b.h, id: e.pointerId }; }
         else if (tb) {
           const v = baiesEl.get(tb.parentElement.dataset.id);
@@ -1230,7 +1849,7 @@
         } else if (nd) { const x = nds.get(nd.dataset.ip); geste = { type: 'equipement', x, p0: pt, x0: x.x, y0: x.y, id: e.pointerId }; nd.classList.add('bx-prise'); }
         if (geste) { geste.avant = etatCourant(); try { toile.setPointerCapture(e.pointerId); } catch (er) { /* rien */ } e.preventDefault(); return; }
       }
-      if (e.target.closest('.bx-port, .bx-nom, .bx-fiche')) return;
+      if (e.target.closest('.bx-port, .bx-nom, .bx-fiche, .bx-vm')) return;
       geste = { type: 'toile', cx: e.clientX, cy: e.clientY, sl: toile.scrollLeft, st: toile.scrollTop, bouge: false, id: e.pointerId };
     });
     toile.addEventListener('pointermove', (e) => {
@@ -1242,7 +1861,15 @@
         return;
       }
       const pt = versLocal(e), dx = pt.x - geste.p0.x, dy = pt.y - geste.p0.y;
+      if (geste.type === 'nom') {   // (lot 233)
+        if (!geste.bouge && Math.abs(dx) < 4) return;
+        if (!geste.bouge) { geste.bouge = true; try { toile.setPointerCapture(geste.id); } catch (er) { /* rien */ } }
+        const b = geste.v.b, max = Math.max(0, b.l - geste.nm.offsetWidth - 120);
+        b.nx = Math.round(Math.max(0, Math.min(max, geste.x0 + dx))); geste.nm.style.marginLeft = b.nx + 'px';
+        return;
+      }
       // (lot 212, « je ne peux pas le mettre plus haut dans la page ») plus de butée en haut ni à gauche : le plan s'agrandit au lâcher
+      if (geste.type === 'pose') { const b = geste.v.b; b.x = aimant(pt.x - 40); b.y = aimant(pt.y - 16); placerBaie(geste.v.e, b); return; }   // (lot 228)
       if (geste.type === 'equipement') { geste.x.x = Math.max(-3000, aimant(geste.x0 + dx)); geste.x.y = Math.max(-3000, aimant(geste.y0 + dy)); poser(geste.x); }
       else if (geste.type === 'baie') {
         const b = geste.v.b; b.x = Math.max(-3000, aimant(geste.x0 + dx)); b.y = Math.max(-3000, aimant(geste.y0 + dy)); placerBaie(geste.v.e, b);
@@ -1333,7 +1960,9 @@
         const nv = natifDe(p); const tn = el('td'); if (nv != null) tn.append(chip(nv)); else tn.append(el('span', 'bx-muet', '—')); tr.append(tn);
         const te = el('td'); const ev = el('div', 'bx-vlans-l'); const ve = vis(etiqDe(p)); if (ve.length) ve.forEach(v => ev.append(chip(v))); else ev.append(el('span', 'bx-muet', etiqDe(p).length ? 'masqués' : 'aucun')); te.append(ev); tr.append(te);
         const tbr = el('td'); const o = occ(n, p);
-        for (const m of o.slice(0, 8)) { const d = el('div', 'bx-br'); d.append(el('b', '', nomDe(m))); if (m.ip) d.append(' ', el('span', 'bx-mono', m.ip)); if (m.type) d.append(el('span', 'bx-muet', ' · ' + m.type)); tbr.append(d); }
+        // (lot 224) l'hyperviseur d'abord, ses machines virtuelles en retrait dessous
+        const lignes = rangerOccupants(o).flatMap(x => [{ m: x.m }].concat(x.vms.map(m => ({ m, vm: true }))));
+        for (const { m, vm } of lignes.slice(0, 8)) { const d = el('div', 'bx-br' + (vm ? ' bx-br-vm' : '')); if (vm) d.append('↳ '); d.append(el('b', '', nomDe(m))); if (m.ip) d.append(' ', el('span', 'bx-mono', m.ip)); if (m.type) d.append(el('span', 'bx-muet', ' · ' + m.type + (vm || estVm(m) ? ' (machine virtuelle)' : ''))); tbr.append(d); }
         if (o.length > 8) tbr.append(el('div', 'bx-muet', 'et ' + (o.length - 8) + ' autre(s)'));
         if (!o.length && p.voisin) tbr.append(el('div', '', 'voisin LLDP : ' + p.voisin));
         if (!o.length && !p.voisin && p.up) tbr.append(el('span', 'bx-muet', p.macs ? p.macs + ' adresse(s) vue(s), non identifiée(s)' : 'aucun appareil identifié'));
@@ -1350,7 +1979,7 @@
       if (index != null) { const tr = tPorts.querySelector('tr[data-index="' + index + '"]'); if (tr) { tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); tr.classList.add('bx-flash'); setTimeout(() => tr.classList.remove('bx-flash'), 1600); } }
     };
 
-    racine.append(barre, leg, toile, el('h4', 'bx-titre', 'Liaisons'), tLiaisons, tPorts);
+    racine.append(barre, leg, alerteCables, toile, el('h4', 'bx-titre', 'Liaisons'), tLiaisons, tPorts);
     if (st.edition) racine.classList.add('bx-edition');
     majBarreEdition();
     remplirPorts();
@@ -1369,7 +1998,8 @@
         if (!imp && !enImpression && racine.isConnected && h > 200 && toile.dataset.h && Math.abs(h - +toile.dataset.h) > 2) { toile.dataset.h = String(h); lsEcrire('phare-bx-hauteur', h); dimensionner(); }
       }).observe(toile);
     }
-    dernier = { cle, sig, el: racine };
+    dernier = { cle, sig, el: racine, ips: M.noeuds.map(n => n.ip).sort().join(',') };
+    racine._occupe = () => !!geste || !!attenteSauve || !!racine.querySelector('.bx-baie-saisie');   // (lot 233) un geste, un enregistrement ou un nom en cours
     return racine;
   }
 

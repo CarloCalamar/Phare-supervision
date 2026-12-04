@@ -4115,7 +4115,12 @@ function ouvrirPlanSite(site, o) {
   planRetourVers = (o && o.retour) || 'carte';
   majBoutonRetourPlan();
   planSwitchVise = (o && o.ip) ? { ip: String(o.ip), jusqua: Date.now() + 6000, defile: false } : null;
+  // (lot 231, « depuis la carte, la vue d'un bâtiment s'ouvre parfois tout en bas de la page ») la page gardait la hauteur de la
+  // vue d'avant (la carte descendue sur sa liste de sites) : venue d'une autre page, la vue du bâtiment part d'en haut — un
+  // changement d'onglet de réseau, à l'intérieur du bâtiment, ne bouge rien
+  const venuDAilleurs = $('#vuePlan').hidden;
   basculerVue('plan');
+  if (venuDAilleurs) window.scrollTo(0, 0);
   rendrePlanSite();
   chargerMachines().then(() => rendrePlanSite());
 }
@@ -5876,6 +5881,14 @@ window.PhareSite = { construire: construirePlanSite, etat: etatPlan, ipDans, bat
    montante, petit switch non supervisé, boucle. Lu dans /api/switch — servi à
    part de l'inventaire (quelques Ko par switch) — et gardé une minute. */
 const detailsSwitchCache = new Map();   // ip -> { t, d } (d = null : pas encore lu)
+let relectureDetailsPlan = false;       // (lot 230) une relecture du détail des switchs d'un plan en cours
+// (lot 231, « toujours pas mon autocom sur le plan ») la relecture ne se faisait qu'au moment où le plan se redessinait : un plan
+// simplement regardé ne la déclenchait jamais. Toutes les minutes, tant que le schéma « Branchements » est à l'écran, il se
+// redessine — ce qui relit le détail de plus d'une minute (le schéma ne change que si le détail a changé ; jamais pendant une
+// modification de la disposition)
+setInterval(() => {
+  try { if (!document.hidden && sitePlanOrigine && !$('#vuePlan').hidden && vuePrefs('plan') === 'branchements') rendrePlanSite(); } catch { /* rien */ }
+}, 60000);
 let bullePortOuverte = null;            // { ip, index } de la bulle affichée
 function portCourt(nom) { return String(nom || '').replace('GigabitEthernet', 'Gi').replace('FastEthernet', 'Fa').replace(/\s*Interface$/i, ''); }
 async function lireDetailSwitch(ip) {
@@ -6131,6 +6144,14 @@ function rendrePlanSite() {
     // (lot 205) le schéma de chaque bâtiment, façades et câbles (branchements.js) ; sa disposition est celle du BÂTIMENT (son
     // nom déclaré, sinon son premier réseau), quel que soit l'onglet de réseau ouvert
     const cleDisp = bat.length > 1 ? 'bat:' + (String(bat[0].batiment || '').trim().toLowerCase() || bat[0].cidr) : s.cidr;
+    // (lot 230, « pourquoi l'autocom met du temps à apparaître ? ») le détail des switchs déjà lus était gardé tant que la page
+    // restait ouverte : relu dès qu'il a plus d'une minute, puis le schéma se refait (s'il a changé)
+    const vieux = eqs.filter(m => m.type === 'Equipement reseau' && m.ip).map(m => m.ip)
+      .filter(ip => { const c = detailsSwitchCache.get(ip); return c && c.d && Date.now() - c.t >= 60000; });
+    if (vieux.length && !relectureDetailsPlan) {
+      relectureDetailsPlan = true;
+      Promise.all(vieux.map(ip => lireDetailSwitch(ip))).finally(() => { relectureDetailsPlan = false; if (!$('#vuePlan').hidden && sitePlanOrigine) rendrePlanSite(); });
+    }
     const v = window.PhareBranchements.vue(s, eqs, { details, tous: machinesCache, cle: cleDisp, lireDetail: lireDetailSwitch,
       rafraichir: () => { if (!$('#vuePlan').hidden && sitePlanOrigine) rendrePlanSite(); }, ouvrir: (ip) => ouvrirMachineIp(ip) });
     if (corps.firstElementChild !== v || corps.childElementCount !== 1) corps.replaceChildren(v);

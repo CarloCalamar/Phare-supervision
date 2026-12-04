@@ -322,6 +322,10 @@ function ConvertTo-AppareilsUnifi {
                     kbpsIn = $(if ($null -ne $p.'rx_bytes-r') { [int][math]::Round([double]$p.'rx_bytes-r' * 8 / 1000) } else { $null })
                     kbpsOut = $(if ($null -ne $p.'tx_bytes-r') { [int][math]::Round([double]$p.'tx_bytes-r' * 8 / 1000) } else { $null })
                     macs = $(if ($null -ne $p.mac_table_count) { [int]$p.mac_table_count } else { 0 })
+                    # (lot 225, « je veux un lien physique où est branché le port 8 du SW0110 ») le dernier appareil vu
+                    # sur la prise, même hors des réseaux de Phare : sa MAC (00:0c:29:e9:07:40, 2e carte de SRV-FOG
+                    # dans le VLAN de déploiement)
+                    derniereMac = $(if ($p.up -and $p.last_connection -and $p.last_connection.connected -and $p.last_connection.mac) { ([string]$p.last_connection.mac).ToLowerInvariant() } else { '' })
                     # l'état spanning-tree du port (« forwarding », « blocking »…) : un port
                     # BLOQUÉ garde son lien actif, il ne fait plus passer le trafic (03/11 :
                     # « Port 19: STP Port Blocked » sur SW0110, que Phare taisait)
@@ -474,6 +478,9 @@ function Get-ClientsUnifi {
                     radio = [string]$c.radio; signal = $(if ($null -ne $c.signal) { [int]$c.signal } else { $null })
                     satisfaction = $(if ($null -ne $c.satisfaction -and [int]$c.satisfaction -ge 0) { [int]$c.satisfaction } else { $null })
                     reseau = [string]$c.network; fabricant = [string]$c.oui
+                    # (lot 226, « où est branché l'autocom, même si Phare ne le joint pas ») le nom qu'un ADMINISTRATEUR a donné
+                    # à un appareil FILAIRE dans le contrôleur (« Autocom ») ; jamais celui qu'un appareil se donne lui-même
+                    alias = $(if ($c.is_wired -and $c.name) { [string]$c.name } else { '' })
                     # (12/11) son réseau et son site dans le contrôleur : de quoi lire son VLAN
                     reseauId = [string]$c.network_id; siteU = [string]$st.name
                     # … et le VLAN que le contrôleur lui donne en propre (un client Wi-Fi :
@@ -668,7 +675,7 @@ function Get-AlertesUnifi {
 # @{ nom; ip; borne } (bornes et switchs branchés dessous, d'après leur amont) ;
 # -Machines : index -> machines que les clients du contrôleur y placent.
 function ConvertTo-PortsUnifi {
-    param([Parameter(Mandatory)]$Appareil, $Taux, $Voisins, $Machines, [datetime]$Maintenant = (Get-Date))
+    param([Parameter(Mandatory)]$Appareil, $Taux, $Voisins, $Machines, $Hors, [datetime]$Maintenant = (Get-Date))
     Set-StrictMode -Off
     $sante = [System.Collections.Generic.List[object]]::new()
     $consoW = 0.0; $alim = [System.Collections.Generic.List[int]]::new(); $enErreur = 0
@@ -688,6 +695,7 @@ function ConvertTo-PortsUnifi {
                 kbpsIn = $(if ($p.operUp) { $p.kbpsIn } else { $null }); kbpsOut = $(if ($p.operUp) { $p.kbpsOut } else { $null }); charge = $charge
                 erreursH = $errH; erreursTotal = [uint64]$p.erreurs
                 macs = [int]$p.macs; uplink = [bool]$p.uplink; borne = [bool]($v -and $v.borne); boucle = [string]$p.boucle; stp = [string]$p.stp
+                macVue = $(if ($p.operUp -and -not $p.uplink) { [string]$p.derniereMac } else { '' })   # (lot 225)
                 voisin = $(if ($v) { [string]$v.nom } elseif ($p.lldp -and $p.lldp.nom) { [string]$p.lldp.nom } else { '' }); nbVoisins = $(if ($v -or $p.lldp) { 1 } else { 0 }); voisinIp = $(if ($v) { [string]$v.ip } else { '' })
                 # (lot 209) le voisin LLDP de la prise, même hors contrôleur (un switch d'un autre réseau) : sa MAC et son port
                 voisinMac = $(if ($p.lldp) { [string]$p.lldp.mac } else { '' }); voisinPort = $(if ($p.lldp) { [string]$p.lldp.port } else { '' })
@@ -700,6 +708,9 @@ function ConvertTo-PortsUnifi {
                 # (une liste même pour une seule machine : « $(if …) { @(…) } » la dépliait
                 # en objet seul, et la fiche d'un switch UniFi s'arrêtait dessus — 06/11)
                 machines = @(if ($Machines -and $Machines.ContainsKey($k)) { $Machines[$k] })
+                # (lot 226) les appareils filaires nommés dans le contrôleur que Phare ne connaît pas (l'autocom de la DG,
+                # 172.16.1.1, sur le port 7 de SW0108) : leur nom, adresse, MAC, fabricant, VLAN
+                hors = @(if ($Hors -and $Hors.ContainsKey($k)) { $Hors[$k] })
             })
     }
     $actifs = @($sante | Where-Object { $_.up })
