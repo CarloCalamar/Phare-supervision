@@ -72,7 +72,11 @@
 .bx-baie { position: absolute; z-index: 2; border: 1.5px dashed var(--bord-fort); border-radius: 12px; background: color-mix(in srgb, var(--texte-faible) 7%, transparent); }
 .bx-baie-tete { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texte-doux); }
 .bx-baie-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bx-baie-sup, .bx-baie-taille { display: none; }
+.bx-baie-sup, .bx-baie-taille, .bx-baie-renommer { display: none; }
+/* (lot 222) le crayon pour renommer une baie, et le nom qui ne se traîne pas (texte, pas déplacement) */
+.bx-edition .bx-baie-renommer { display: inline-grid; place-items: center; width: 22px; height: 20px; border-radius: 6px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte-doux); cursor: pointer; font-size: 12px; line-height: 1; }
+.bx-edition .bx-baie-renommer:hover { color: var(--accent); border-color: var(--accent); }
+.bx-edition .bx-baie-nom { cursor: text; }
 .bx-edition .bx-baie { border-color: var(--accent); }
 .bx-edition .bx-baie-tete { cursor: move; }
 .bx-edition .bx-baie-sup { display: inline-grid; place-items: center; margin-left: auto; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte-doux); cursor: pointer; font-size: 13px; line-height: 1; }
@@ -174,7 +178,7 @@
   html.bx-impression .bx-imprime, html.bx-impression .bx-imprime * { visibility: visible !important; }
   .bx-imprime .bx-imp-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 6px; font-size: 12px; color: #5f6875; }
   .bx-imprime .bx-imp-tete b { font-size: 17px; color: #16191d; }
-  .bx-imprime .bx-barre, .bx-imprime .bx-ports-t, .bx-imprime .bx-fiche, .bx-imprime .bx-baie-sup, .bx-imprime .bx-baie-taille, .bx-imprime .bx-vchip.bx-masque { display: none !important; }
+  .bx-imprime .bx-barre, .bx-imprime .bx-ports-t, .bx-imprime .bx-fiche, .bx-imprime .bx-baie-sup, .bx-imprime .bx-baie-taille, .bx-imprime .bx-baie-renommer, .bx-imprime .bx-vchip.bx-masque { display: none !important; }
   /* (lot 211, « il manque des équipements, ce n'est pas au milieu, c'est petit ; je n'ai besoin que du schéma et de la légende
      au-dessus ») le tableau des liaisons, plus large que la feuille (ses textes ne passent pas à la ligne), faisait RÉDUIRE
      toute la page par le navigateur pour l'y faire entrer : il n'est plus imprimé ; rien ne déborde de la largeur de la page */

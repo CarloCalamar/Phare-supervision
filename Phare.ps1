@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.53'
+$script:VERSION_PHARE = '2.54'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -1061,7 +1061,7 @@ if ($muettes.Count) {
             param([string]$IpSw, $Sante, $Resume)
             if (-not $Resume -or -not $Sante) { return }
             # (lot 194) recalculé après chaque placement : un routeur parti ailleurs quitte ce switch
-            foreach ($kR in 'routeurPort', 'routeurKbpsIn', 'routeurKbpsOut', 'routeurLienMbps') { if ($Resume.Contains($kR)) { $Resume.Remove($kR) } }
+            foreach ($kR in 'routeurPort', 'routeurKbpsIn', 'routeurKbpsOut', 'routeurLienMbps', 'routeurMontante') { if ($Resume.Contains($kR)) { $Resume.Remove($kR) } }
             $pR = $null
             foreach ($rr in @($hotes.Values)) {
                 if ([string]$rr.type -ne 'Routeur' -or -not $rr.branchement -or [string]$rr.branchement.switchIp -ne $IpSw) { continue }
@@ -1070,8 +1070,13 @@ if ($muettes.Count) {
                 if ($pR) { break }
             }
             if (-not $pR) { $pR = @($Sante | Where-Object { $_.voisinIp -and $hotes.Contains([string]$_.voisinIp) -and [string]$hotes[[string]$_.voisinIp].type -eq 'Routeur' })[0] }
+            # (lot 220, « pour moi la liaison montante est sur le port 1 du switch ») le switch est relié au routeur : c'est sa
+            # PRISE MONTANTE (▲) qui est mesurée, quand il en a une en marche — à la DG, le port 1 de SW0108, et non le port 20
+            # où le routeur passe aussi les VLAN 11 et 18 (le routeur y a plusieurs prises)
+            if ($pR) { $mont = @($Sante | Where-Object { $_.uplink -and $_.up })[0]; if ($mont) { $pR = $mont } }
             if ($pR -and $pR.up -and ($null -ne $pR.kbpsIn -or $null -ne $pR.kbpsOut)) {
                 $Resume.routeurPort = [string]$pR.nom; $Resume.routeurKbpsIn = $pR.kbpsIn; $Resume.routeurKbpsOut = $pR.kbpsOut
+                $Resume.routeurMontante = [bool]$pR.uplink
                 $Resume.routeurLienMbps = $(if ($profil.routeurs.lienMbps -gt 0) { [double]$profil.routeurs.lienMbps } elseif ($pR.vitesse -gt 0) { [double]$pR.vitesse } else { $null })
             }
         }
@@ -6141,7 +6146,8 @@ if ($muettes.Count) {
                                 # liaison montante, et ce que le contrôleur UniFi dit d'une borne — l'essentiel seulement
                                 poe = $_.poe
                                 portsResume = $(if ($_.portsResume) { $rP = $_.portsResume; [ordered]@{ uplinkKbps = $rP.uplinkKbps; uplinkNom = [string]$rP.uplinkNom; uplinkVitesse = $rP.uplinkVitesse; lu = $rP.lu
-                                            routeurPort = [string]$rP.routeurPort; routeurKbpsIn = $rP.routeurKbpsIn; routeurKbpsOut = $rP.routeurKbpsOut; routeurLienMbps = $rP.routeurLienMbps } } else { $null })   # (lot 191)
+                                            routeurPort = [string]$rP.routeurPort; routeurKbpsIn = $rP.routeurKbpsIn; routeurKbpsOut = $rP.routeurKbpsOut; routeurLienMbps = $rP.routeurLienMbps
+                                            routeurMontante = [bool]$rP.routeurMontante } } else { $null })   # (lot 191 ; lot 220 : la prise montante)
                                 unifi = $(if ($_.unifi) { $uE = $_.unifi; [ordered]@{ typeUnifi = [string]$uE.typeUnifi; clients = $uE.clients; satisfaction = $uE.satisfaction
                                             uplinkBas = $uE.uplinkBas; uplinkHaut = $uE.uplinkHaut; uplinkVitesse = $uE.uplinkVitesse; uplinkNom = [string]$uE.uplinkNom; uplinkPort = $uE.uplinkPort
                                             poeW = $uE.poeW; temperatureC = $uE.temperatureC; surchauffe = [bool]$uE.surchauffe } } else { $null })

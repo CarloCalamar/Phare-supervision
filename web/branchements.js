@@ -58,6 +58,10 @@
   const lsEcrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* navigation privée : sans mémoire */ } };
 
   // ------------------------------------------------------------------------- la disposition commune, par bâtiment ---
+  // (lot 222) Ctrl+Z / Ctrl+Y pendant la modification d'une disposition : un seul écouteur pour la page, la vue en cours y
+  // répond (chaque vue redessinée remplace la précédente)
+  const raccourcisBx = { vue: null };
+  document.addEventListener('keydown', (e) => { if (raccourcisBx.vue && raccourcisBx.vue(e)) e.preventDefault(); });
   const dispos = new Map();   // cle -> { etat: 'attente'|'pret'|'erreur', d: { equipements, baies, modifie }, modifiable }
   function lireDispo(cle, suite) {
     const x = dispos.get(cle);
@@ -632,7 +636,7 @@
       ['bx-c-routeur', 'Routeur', 'La sortie Internet du bâtiment : sa carte est encadrée, ses prises sont cerclées sur les façades']]) {
       const x = el('span', 'bx-cchip ' + cls); x.title = titre; x.append(el('i'), el('b', '', txt)); code.append(x);
     }
-    leg.append(code, lv, el('p', 'bx-lire', 'Câble : bleu = rocade (switch ↔ switch ou routeur), jaune = alimente en PoE, sinon la couleur de son VLAN natif ; un trunk est plus épais, ses VLAN étiquetés en petits tirets au centre (et en petits carrés dans son étiquette) ; pointillés = ports pas encore connus · Port : son cadre = son VLAN natif, point jaune = délivre du PoE, barrette = ses VLAN étiquetés, pointillés = rien de branché, ▲ = vers l’amont · survol : le détail ; clic : ses ports dans le tableau'));
+    leg.append(code, lv, el('p', 'bx-lire', 'Câble : bleu = rocade (switch ↔ switch ou routeur), jaune = alimente en PoE, sinon la couleur de son VLAN natif (une liaison qui ne porte qu’un seul VLAN autre que le 1 — téléphonie, scolaire… — prend sa couleur, même vers un switch ou le routeur) ; un trunk est plus épais, ses VLAN étiquetés en petits tirets au centre (et en petits carrés dans son étiquette) ; pointillés = ports pas encore connus · Port : son cadre = son VLAN natif, point jaune = délivre du PoE, barrette = ses VLAN étiquetés, pointillés = rien de branché, ▲ = vers l’amont · survol : le détail ; clic : ses ports dans le tableau'));
 
     // --- la toile
     const toile = el('div', 'bx-toile'); toile.tabIndex = 0; toile.setAttribute('aria-label', 'Branchements du bâtiment : glisser pour se déplacer, molette pour zoomer');
@@ -813,16 +817,29 @@
     const dessinerBaie = (b) => {
       const e = el('div', 'bx-baie'); e.dataset.id = b.id;
       const t = el('div', 'bx-baie-tete'); const nm = el('span', 'bx-baie-nom', b.nom); t.append(nm);
-      const sup = el('button', 'bx-baie-sup', '×'); sup.type = 'button'; sup.title = 'Retirer cette baie (les équipements restent)';
-      sup.onclick = (ev) => { ev.stopPropagation(); st.brouillon.baies = st.brouillon.baies.filter(x => x.id !== b.id); e.remove(); baiesEl.delete(b.id); };
-      t.append(sup);
-      nm.addEventListener('dblclick', (ev) => {
-        if (!st.edition) return; ev.stopPropagation();
+      // (lot 222, « pouvoir modifier le nom des baies sur le plan ») le crayon, ou un double-clic sur le nom : le nom devient
+      // modifiable (Entrée garde, Échap renonce). Le double-clic seul ne marchait pas : le clic sur l'en-tête lançait le
+      // déplacement de la baie, qui captait la souris — le nom, lui, ne lance plus de déplacement
+      const ren = el('button', 'bx-baie-renommer', '✎'); ren.type = 'button'; ren.title = 'Renommer cette baie';
+      const renommer = () => {
+        if (!st.edition || !nm.isConnected) return;
         const i = el('input', 'bx-baie-saisie'); i.value = b.nom; i.maxLength = 60; nm.replaceWith(i); i.focus(); i.select();
-        const fin = (garder) => { if (garder) { b.nom = i.value.trim() || b.nom; } nm.textContent = b.nom; i.replaceWith(nm); };
+        let fait = false;
+        const fin = (garder) => {
+          if (fait) return; fait = true;
+          const nv = i.value.trim();
+          if (garder && nv && nv !== b.nom) { memoriser(); b.nom = nv; }
+          nm.textContent = b.nom; i.replaceWith(nm);
+        };
         i.addEventListener('keydown', (k) => { if (k.key === 'Enter') fin(true); else if (k.key === 'Escape') fin(false); k.stopPropagation(); });
         i.addEventListener('blur', () => fin(true));
-      });
+      };
+      ren.onclick = (ev) => { ev.stopPropagation(); renommer(); };
+      nm.addEventListener('dblclick', (ev) => { ev.stopPropagation(); renommer(); });
+      t.append(ren);
+      const sup = el('button', 'bx-baie-sup', '×'); sup.type = 'button'; sup.title = 'Retirer cette baie (les équipements restent)';
+      sup.onclick = (ev) => { ev.stopPropagation(); memoriser(); st.brouillon.baies = st.brouillon.baies.filter(x => x.id !== b.id); e.remove(); baiesEl.delete(b.id); };
+      t.append(sup);
       const poignee = el('span', 'bx-baie-taille'); poignee.title = 'Agrandir ou réduire';
       e.append(t, poignee);
       placerBaie(e, b);
@@ -976,7 +993,16 @@
         let ep = c.vitesse >= 2500 ? 6 : c.vitesse >= 1000 ? 4 : c.vitesse ? 2.5 : 3; if (trunk) ep = Math.max(ep, 7);
         // (lot 212) la couleur du câble dit son RÔLE : rocade (switch, routeur, pare-feu des deux côtés) en bleu, câble qui
         // alimente en PoE en jaune, sinon la couleur de son VLAN natif ; les VLAN étiquetés restent en rayures au centre
-        const role = roleCable(c);
+        // (lot 221, « pourquoi le lien pour la téléphonie n'est pas en vert ? ») un câble qui ne porte QU'UN VLAN de rôle (téléphonie,
+        // usagers, NAC), sans étiqueté, prend la couleur de ce VLAN, même entre le routeur et un switch (DG : ports 8 et 9 de
+        // SW0108, VLAN 100) ; la couleur de rocade reste aux liaisons qui portent le reste du réseau
+        // (lot 223, « quand ce sont des rocades vers des switchs ou un routeur mais qui ne concernent que de l'usager, le lien de
+        // la couleur du VLAN ») tout VLAN SEUL autre que celui par défaut : le VLAN 30 « VLAN SCOLAIRE » du lycée vers ses
+        // switchs tiers (Netgear du réseau scolaire) ; le VLAN 1 seul et les trunks restent des rocades bleues
+        const nomNatif = c.natif != null ? (M.vlans.get(+c.natif) || '') : '';
+        const parDefaut = +c.natif === 1 || /d[ée]fau(l)?t/i.test(nomNatif);
+        const vlanDeRole = !trunk && c.natif != null && !st.masques.has(c.natif) && (VLAN_ROLES.some(([re]) => re.test(nomNatif)) || !parDefaut);
+        const role = vlanDeRole ? '' : roleCable(c);
         const col = role === 'rocade' ? 'var(--bx-rocade)' : role === 'poe' ? 'var(--bx-poe)' : (c.natif != null && !st.masques.has(c.natif) ? coul(c.natif) : 'var(--texte-faible)');
         const trait = (stroke, w, dash, decal, bout) => {
           const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', stroke); p.setAttribute('stroke-width', w);
@@ -1113,14 +1139,44 @@
         if (dispo.d.modifie && dispo.d.modifie.par) msg.textContent = 'Disposition de ' + dispo.d.modifie.par + (typeof horodateCourt === 'function' ? horodateCourt(dispo.d.modifie.le) : '');   // eslint-disable-line no-undef
         return;
       }
-      gEd.append(bouton('+ Baie', 'Ajouter un encart de baie au milieu de la vue', () => ajouterBaie()),
-        bouton('Disposition automatique', 'Le routeur au-dessus du cœur, les switchs en rangée, les équipements de chaque switch au-dessus ou au-dessous de leur port (les baies restent)', () => { st.brouillon.equipements = {}; appliquerPositions(st.brouillon); redessiner(); }),
-        bouton('Annuler', 'Revenir à la disposition enregistrée', () => sortir(false)),
+      bAnnuler = bouton('↶', 'Annuler la dernière modification (Ctrl+Z)', () => annulerModif());
+      bRefaire = bouton('↷', 'Rétablir la modification annulée (Ctrl+Y)', () => refaireModif());
+      gEd.append(bouton('+ Baie', 'Ajouter un encart de baie au milieu de la vue', () => { memoriser(); ajouterBaie(); }),
+        bouton('Disposition automatique', 'Le routeur au-dessus du cœur, les switchs en rangée, les équipements de chaque switch au-dessus ou au-dessous de leur port (les baies restent)', () => { memoriser(); st.brouillon.equipements = {}; appliquerPositions(st.brouillon); redessiner(); }),
+        bAnnuler, bRefaire,
+        bouton('Quitter sans enregistrer', 'Revenir à la disposition enregistrée', () => sortir(false)),
         bouton('Enregistrer', 'Enregistrer la disposition pour tout le monde', () => enregistrer(), 'bx-btn-fort'), msg);
-      msg.textContent = 'Glisser un équipement ou une baie · double-clic sur le nom d’une baie pour le changer · coin bas-droit pour sa taille';
+      msg.textContent = 'Glisser un équipement ou une baie (par son en-tête) · ✎ ou double-clic sur le nom d’une baie pour le changer · coin bas-droit pour sa taille · Ctrl+Z / Ctrl+Y';
+      majHist();
+    };
+    /* (lot 222, « les retours arrière et avant avec les raccourcis clavier ») l'historique des modifications du brouillon : avant
+       chaque changement (glisser un équipement ou une baie, sa taille, ajouter, retirer ou renommer une baie, disposition
+       automatique), l'état d'avant est gardé ; Ctrl+Z y revient, Ctrl+Y (ou Ctrl+Maj+Z) refait. 100 pas au plus. */
+    const hist = { avant: [], apres: [] };
+    let bAnnuler = null, bRefaire = null;
+    const etatCourant = () => ({ eq: [...nds].map(([ip, x]) => [ip, x.x, x.y]), baies: JSON.parse(JSON.stringify((st.brouillon && st.brouillon.baies) || [])) });
+    const majHist = () => { if (bAnnuler) bAnnuler.disabled = !hist.avant.length; if (bRefaire) bRefaire.disabled = !hist.apres.length; };
+    const memoriser = (etat) => { if (!st.edition) return; hist.avant.push(etat || etatCourant()); if (hist.avant.length > 100) hist.avant.shift(); hist.apres = []; majHist(); };
+    const restaurer = (e) => {
+      for (const [ip, x, y] of e.eq) { const n = nds.get(ip); if (n) { n.x = x; n.y = y; poser(n); } }
+      st.brouillon.baies = e.baies;
+      for (const v of baiesEl.values()) v.e.remove(); baiesEl.clear();
+      for (const b of st.brouillon.baies) dessinerBaie(b);
+      dimensionner(); redessiner(); majHist();
+    };
+    const annulerModif = () => { if (!st.edition || !hist.avant.length) return; hist.apres.push(etatCourant()); restaurer(hist.avant.pop()); };
+    const refaireModif = () => { if (!st.edition || !hist.apres.length) return; hist.avant.push(etatCourant()); restaurer(hist.apres.pop()); };
+    raccourcisBx.vue = (e) => {
+      if (!st.edition || !racine.isConnected) return false;
+      if (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable="true"]')) return false;
+      const k = String(e.key || '').toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'z' && !e.shiftKey) { annulerModif(); return true; }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'y' || (k === 'z' && e.shiftKey))) { refaireModif(); return true; }
+      return false;
     };
     const copie = (d) => JSON.parse(JSON.stringify({ equipements: d.equipements || {}, baies: d.baies || [] }));
     const entrer = () => {
+      hist.avant = []; hist.apres = [];
       st.edition = true; st.brouillon = copie(dispo.d);
       for (const [ip, x] of nds) st.brouillon.equipements[ip] = { x: x.x, y: x.y };   // les places automatiques deviennent des places
       racine.classList.add('bx-edition'); majBarreEdition();
@@ -1129,6 +1185,7 @@
       for (const b of st.brouillon.baies) dessinerBaie(b);
     };
     const sortir = (garder) => {
+      hist.avant = []; hist.apres = [];
       st.edition = false; racine.classList.remove('bx-edition');
       const src = garder ? dispo.d : dispo.d; st.brouillon = null;
       appliquerPositions(src); redessiner(); majBarreEdition();
@@ -1164,14 +1221,14 @@
       const pt = versLocal(e);
       if (st.edition) {
         const poi = e.target.closest('.bx-baie-taille'), tb = e.target.closest('.bx-baie-tete'), nd = e.target.closest('.bx-n');
-        if (e.target.closest('.bx-baie-sup, .bx-baie-saisie')) return;
+        if (e.target.closest('.bx-baie-sup, .bx-baie-saisie, .bx-baie-nom, .bx-baie-renommer')) return;   // (lot 222) le nom se renomme, ne se traîne pas
         if (poi) { const v = baiesEl.get(poi.parentElement.dataset.id); geste = { type: 'taille', v, p0: pt, l0: v.b.l, h0: v.b.h, id: e.pointerId }; }
         else if (tb) {
           const v = baiesEl.get(tb.parentElement.dataset.id);
           const dedans = [...nds.values()].filter(x => { const t = tailles.get(x.n.ip) || { w: 0, h: 0 }; const cx = x.x + t.w / 2, cy = x.y + t.h / 2; return cx >= v.b.x && cx <= v.b.x + v.b.l && cy >= v.b.y && cy <= v.b.y + v.b.h; });
           geste = { type: 'baie', v, p0: pt, x0: v.b.x, y0: v.b.y, dedans: dedans.map(x => ({ x, x0: x.x, y0: x.y })), id: e.pointerId };
         } else if (nd) { const x = nds.get(nd.dataset.ip); geste = { type: 'equipement', x, p0: pt, x0: x.x, y0: x.y, id: e.pointerId }; nd.classList.add('bx-prise'); }
-        if (geste) { try { toile.setPointerCapture(e.pointerId); } catch (er) { /* rien */ } e.preventDefault(); return; }
+        if (geste) { geste.avant = etatCourant(); try { toile.setPointerCapture(e.pointerId); } catch (er) { /* rien */ } e.preventDefault(); return; }
       }
       if (e.target.closest('.bx-port, .bx-nom, .bx-fiche')) return;
       geste = { type: 'toile', cx: e.clientX, cy: e.clientY, sl: toile.scrollLeft, st: toile.scrollTop, bouge: false, id: e.pointerId };
@@ -1212,6 +1269,8 @@
         dimensionner();
         if (sx || sy) { toile.scrollLeft += sx * st.zoom; toile.scrollTop += sy * st.zoom; }
         redessiner();
+        // (lot 222) le geste a vraiment changé quelque chose : l'état d'avant entre dans l'historique (Ctrl+Z)
+        if (g.avant && JSON.stringify(etatCourant()) !== JSON.stringify(g.avant)) memoriser(g.avant);
       }
     };
     toile.addEventListener('pointerup', lacher); toile.addEventListener('pointercancel', lacher);

@@ -187,8 +187,9 @@ de chez nous ou de chez eux.
   zoomer, « Ajuster » pour tout voir ; le cadre du schéma s'étire par son coin bas-droit. **Imprimer** sort le schéma et
   sa légende sur une page paysage, au format choisi à côté (**A4** ou **A3**), à l'échelle de la feuille.
 - **Modifier la disposition** (connecté) : glisser les équipements à la souris (au-delà du bord, le plan s'agrandit), les
-  câbles suivent ; **+ Baie** ajoute un encart (double-clic sur son nom pour le changer, coin bas-droit pour sa taille, le
-  déplacer emmène ce qu'il contient) ; **Disposition automatique** range tout : le routeur au-dessus ou au-dessous du
+  câbles suivent ; **+ Baie** ajoute un encart (✎ ou double-clic sur son nom pour le changer, coin bas-droit pour sa
+  taille, le déplacer par son en-tête emmène ce qu'il contient) ; **Ctrl+Z** annule la dernière modification et **Ctrl+Y**
+  (ou Ctrl+Maj+Z) la rétablit, comme les boutons ↶ ↷ ; **Disposition automatique** range tout : le routeur au-dessus ou au-dessous du
   switch de cœur selon la rangée de ses ports, les switchs en rangée (sur deux lignes pour un grand bâtiment), les
   équipements de chaque switch au-dessus ou au-dessous de leur port ; **Enregistrer** la garde pour tout le monde, une
   seule par bâtiment, et le note au journal.

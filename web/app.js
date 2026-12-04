@@ -887,7 +887,7 @@ function carteSuivi(m, als) {
       // la prise du routeur : ce qui entre dans le site (↓) et ce qui en sort (↑), en jauge sur le lien du site
       // (sur une seule ligne « ↓ … ↑ … », le libellé était coupé : deux lignes, chacune sa jauge)
       const maxK = pr.routeurLienMbps ? pr.routeurLienMbps * 1000 : null;
-      const titreL = 'sur la prise du routeur (' + nomPort(pr.routeurPort) + ')' + (maxK ? ', lien du site à ' + debit(maxK) : '') + (hh ? ' — mesuré à ' + hh : '');
+      const titreL = (pr.routeurMontante ? 'sur sa liaison montante vers le routeur (' : 'sur la prise du routeur (') + nomPort(pr.routeurPort) + ')' +(maxK ? ', lien du site à ' + debit(maxK) : '') + (hh ? ' — mesuré à ' + hh : '');
       for (const [nomL, k] of [['Entrant', pr.routeurKbpsIn], ['Sortant', pr.routeurKbpsOut]]) {
         if (k == null) continue;
         const pctL = maxK ? k / maxK * 100 : null;
@@ -896,7 +896,7 @@ function carteSuivi(m, als) {
         // (lot 219, « des valeurs de fou sur l'entrant/sortant, je ne vois pas ça dans la console UniFi ») le PORT mesuré est écrit
         // (à la DG : le port 20, celui des VLAN 11 et 18 vers le routeur — pas la liaison montante du switch, que la console met
         // en avant) ; c'est un débit DU MOMENT (moyenne du contrôleur sur une trentaine de secondes), il saute d'une lecture à l'autre
-        tuile(nomL, debit(k), nomPort(pr.routeurPort) + ' (routeur)' + (maxK ? ' · sur ' + debit(maxK) : ''), pctL != null && pctL >= 95 ? 'critique' : (pctL != null && pctL >= 80 ? 'alerte' : ''), pctL);
+        tuile(nomL, debit(k), nomPort(pr.routeurPort) + (pr.routeurMontante ? ' (montante)' : ' (routeur)') + (maxK ? ' · sur ' + debit(maxK) : ''), pctL != null && pctL >= 95 ? 'critique' : (pctL != null && pctL >= 80 ? 'alerte' : ''), pctL);
         mes.lastChild.title = 'Débit ' + nomL.toLowerCase() + ' du site : ' + debit(k) + ', ' + titreL + '\nDébit du moment : la moyenne du contrôleur sur une trentaine de secondes (ou de la dernière lecture SNMP), relue toutes les 2 min — il varie beaucoup d’une lecture à l’autre.';
       }
     } else if (pr && pr.uplinkKbps != null) {

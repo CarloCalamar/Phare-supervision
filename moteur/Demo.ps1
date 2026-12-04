@@ -21,7 +21,9 @@
 
 $script:DEMO_ORGANISATION = [ordered]@{ nom = 'Association Horizon'; sigle = 'AH' }
 $script:DEMO_SITES = @(
-    [ordered]@{ n = 1;  code = 'BRE'; nom = 'Siège Brest';                commune = 'Brest';             switchs = 2; bornes = 3; postes = 12; impr = 2 }
+    # (lot 220, « il me faudrait dans la démo un schéma comme on fait là ») le Siège montre tout ce que fait la vue
+    # « Branchements » : 3 switchs (dont un qui n'alimente rien), 6 bornes PoE à la suite, un NAS en agrégat, une box usagers
+    [ordered]@{ n = 1;  code = 'BRE'; nom = 'Siège Brest';                commune = 'Brest';             switchs = 3; bornes = 6; postes = 12; impr = 2 }
     [ordered]@{ n = 2;  code = 'MOR'; nom = 'Agence de Morlaix';          commune = 'Morlaix';           switchs = 1; bornes = 2; postes = 7;  impr = 1 }
     [ordered]@{ n = 3;  code = 'LAN'; nom = 'Foyer Les Mouettes';         commune = 'Landerneau';        switchs = 1; bornes = 3; postes = 6;  impr = 1 }
     [ordered]@{ n = 4;  code = 'CHA'; nom = 'Maison Ker Avel';            commune = 'Châteaulin';        switchs = 1; bornes = 2; postes = 5;  impr = 1 }
@@ -179,7 +181,7 @@ function New-ParcDemo {
         $sws = @()
         for ($k = 0; $k -lt $s.switchs; $k++) {
             $ipS = "10.20.$n.$(240 + $k)"
-            $parc[$ipS] = New-SwitchDemo -Ip $ipS -Nom ('SW-{0}-{1:00}' -f $s.code, ($k + 1)) -Site $s -Maitre ($k -eq 0) -Ports $(if ($k -eq 0 -and $s.postes -gt 8) { 26 } else { 10 }) -Maintenant $Maintenant
+            $parc[$ipS] = New-SwitchDemo -Ip $ipS -Nom ('SW-{0}-{1:00}' -f $s.code, ($k + 1)) -Site $s -Maitre ($k -eq 0) -Ports $(if ($k -eq 0 -and $s.postes -gt 8) { 26 } elseif ($n -eq 1 -and $k -eq 1) { 26 } else { 10 }) -Maintenant $Maintenant
             $sws += $parc[$ipS]
         }
         $modeles = @('U6-Pro', 'U7-Pro', 'U6-Lite', 'U6-LR')
@@ -188,7 +190,8 @@ function New-ParcDemo {
             $mod = $modeles[($n + $k) % $modeles.Count]
             $b = New-EnregDemo -Ip $ipB -Nom ('AP-{0}-{1:00}' -f $s.code, ($k + 1)) -Type 'Borne Wi-Fi' -Site $s -Ports @(22, 8080) -Surveille $true -Oui 'f4:92:bf' -Fabricant 'Ubiquiti Inc' -Demo @{ genre = 'borne'; site = $n; clients = 6 + (($n * 5 + $k * 3) % 14) } -Maintenant $Maintenant
             $b.identite = [ordered]@{ produit = "Ubiquiti UniFi $mod"; confiance = 'certain'; preuves = @("Contrôleur UniFi : modèle $mod"); fabricant = 'Ubiquiti' }
-            $sw = $sws[$k % $sws.Count]
+            # (lot 220) au Siège, les bornes sur le second switch, prises 2 à 7 à la suite : la vue les regroupe en une carte
+            $sw = if ($n -eq 1 -and $sws.Count -gt 1) { $sws[1] } else { $sws[$k % $sws.Count] }
             $b.unifi = [ordered]@{ modele = $mod; code = $mod; typeUnifi = 'uap'; version = '6.6.77'; etat = 'connecte'; repondEncore = $false; derriere = 0; site = $s.nom
                 clients = 0; cpuPct = 6.0; memPct = 41.0; temperatureC = $null; surchauffe = $false; uplinkMac = $sw.mac; uplinkPort = (2 + $k); vu = $iso; vuLe = $iso
                 uplinkVitesse = 1000; uplinkMax = $(if ($mod -eq 'U7-Pro') { 2500 } else { 1000 }); uplinkType = 'wire'; uplinkNom = $sw.nom; uplinkBas = 0; uplinkHaut = 0
@@ -223,8 +226,9 @@ function New-ParcDemo {
                 modele = $(if ($k % 3 -eq 0) { 'HP EliteBook 840 G9' } else { 'HP EliteDesk 800 G6' }); fabricant = 'HP'; serie = ('5CG{0:D7}' -f ($n * 100 + $k)); ramMo = 16384; coeurs = 8
                 utilisateur = ('{0}.{1}' -f $pr.Substring(0, 1).ToLowerInvariant(), ($fa -replace "[^A-Za-zÀ-ÿ]", '').ToLowerInvariant()); inventaire = $Maintenant.AddDays(-($k % 6)).ToString('o'); vu = $iso; typeGlpi = 'Computer' }
             if ($p.demo.eteint) { $p.etat = 'injoignable'; $p.ms = -1; $p.dernierVu = $Maintenant.AddHours(-(14 + $k)).ToString('o') }
-            $sw = $sws[$k % $sws.Count]
-            $p.branchement = [ordered]@{ switch = $sw.nom; switchIp = $sw.ip; port = [string](10 + $k); alias = ''; partage = 1; vitesse = 1000; vu = $iso; cache = $false; source = 'demo' }
+            $sw = if ($n -eq 1) { $sws[$k % 2] } else { $sws[$k % $sws.Count] }   # (lot 220) au Siège, sur les deux switchs de 26 prises
+            $portP = if ($n -eq 1) { 10 + [math]::Floor($k / 2) } else { 10 + $k }   # (lot 220) au Siège : prises 10 à 15, l'agrégat (19-20) et la box (23) restent libres
+            $p.branchement = [ordered]@{ switch = $sw.nom; switchIp = $sw.ip; port = [string]$portP; alias = ''; partage = 1; vitesse = 1000; vu = $iso; cache = $false; source = 'demo' }
             $parc[$ipP] = $p
         }
         # le routeur, branché sur la dernière prise cuivre du switch maître
@@ -232,6 +236,16 @@ function New-ParcDemo {
         $parc["10.20.$n.254"].branchement = [ordered]@{ switch = $m.nom; switchIp = $m.ip; port = [string]$m.demo.portRouteur; alias = 'Routeur'; partage = 1; vitesse = 1000; vu = $iso; cache = $false; source = 'demo' }
         # un second switch : derrière le maître
         if ($sws.Count -gt 1) { $sws[1].branchement = [ordered]@{ switch = $m.nom; switchIp = $m.ip; port = $(if ([int]$m.demo.ports -gt 10) { '25' } else { [string]([int]$m.demo.ports - 1) }); alias = 'Liaison ' + $sws[1].nom; partage = 12; vitesse = 1000; vu = $iso; cache = $false; source = 'demo' } }
+        # (lot 220) un troisième switch, derrière le second (sa prise 9), où rien d'autre n'est branché au schéma
+        if ($sws.Count -gt 2) { $sws[2].branchement = [ordered]@{ switch = $sws[1].nom; switchIp = $sws[1].ip; port = '9'; alias = 'Liaison ' + $sws[2].nom; partage = 4; vitesse = 1000; vu = $iso; cache = $false; source = 'demo' } }
+        # (lot 220) au Siège : un NAS en agrégat sur les prises 19 et 20 du switch maître (voir Get-DetailSwitchDemo)
+        if ($n -eq 1) {
+            $nasB = New-EnregDemo -Ip "10.20.$n.40" -Nom 'NAS-BRE' -Type 'NAS / stockage' -Site $s -Ports @(22, 80, 443, 445, 5000) -Surveille $true -Oui '00:11:32' -Fabricant 'Synology Incorporated' -Demo @{ genre = 'nas'; site = $n } -Maintenant $Maintenant
+            $nasB.identite = [ordered]@{ produit = 'Synology DS923+'; confiance = 'certain'; preuves = @('SNMP : description donnée par l''équipement'); fabricant = 'Synology' }
+            $nasB.snmp = [ordered]@{ atteignable = $true; source = 'snmp'; erreur = $null; sysName = 'NAS-BRE'; sysDescr = 'Linux NAS-BRE 4.4.302+ #72806 SMP x86_64'; sysLocation = 'Siège Brest'; uptimeSec = 0; nbPorts = 4; portsActifs = 2 }
+            $nasB.branchement = [ordered]@{ switch = $m.nom; switchIp = $m.ip; port = '19'; alias = 'NAS (agrégat)'; partage = 1; vitesse = 1000; vu = $iso; cache = $false; source = 'demo' }
+            $parc[$nasB.ip] = $nasB
+        }
     }
     # quelques machines suivies de près, d'emblée (le suivi rapproché de l'accueil)
     foreach ($ipE in '10.20.254.12', '10.20.1.240', '10.20.6.200', '10.20.254.250') { if ($parc.Contains($ipE)) { $parc[$ipE].epingle = $true } }
@@ -369,7 +383,11 @@ function Get-DetailSwitchDemo {
         $k = [string]$i; $sur = if ($parPort.ContainsKey($k)) { @($parPort[$k]) } else { @() }
         $vivant = @($sur | Where-Object { [string]$_.etat -eq 'ok' })
         $montante = (-not $b.maitre -and $i -eq [int]$b.ports) -or ($b.maitre -and [int]$b.ports -gt 10 -and $i -eq 25) -or ($b.maitre -and [int]$b.ports -le 10 -and $i -eq [int]$b.ports - 1 -and @($parPort[[string]$i]).Count)
-        $up = ($vivant.Count -gt 0) -or $montante -or (($i * 7 + [int]$b.site) % 5 -eq 0 -and $i -lt [int]$b.ports - 2)
+        # (lot 220) au Siège : le NAS en agrégat sur les prises 19 et 20 du maître, la box usagers seule sur la 23
+        $siege = ($b.maitre -and [int]$b.site -eq 1)
+        $agr = ($siege -and $i -in 19, 20); $box = ($siege -and $i -eq 23)
+        $versSwitch = @($sur | Where-Object { [string]$_.type -eq 'Equipement reseau' }).Count -gt 0
+        $up = ($vivant.Count -gt 0) -or $montante -or $agr -or $box -or (($i * 7 + [int]$b.site) % 5 -eq 0 -and $i -lt [int]$b.ports - 2 -and -not $siege)
         $borne = @($sur | Where-Object { $_.type -eq 'Borne Wi-Fi' }).Count -gt 0
         $routeur = @($sur | Where-Object { $_.type -eq 'Routeur' }).Count -gt 0
         $kIn = $null; $kOut = $null
@@ -381,20 +399,23 @@ function Get-DetailSwitchDemo {
         $poeW = if ($borne -and $up) { [double]($sur | Where-Object { $_.type -eq 'Borne Wi-Fi' } | Select-Object -First 1).unifi.poeW } else { $null }
         # (lot 205) des VLAN variés : liaisons et routeur en trunk (1 natif, 20/30/100 étiquetés), bornes (20/30), téléphones (100)
         $vN = 1; $vE = @()
-        if ($routeur -or $montante) { $vE = @(20, 30, 100) } elseif ($borne) { $vE = @(20, 30) } elseif ($up -and -not $sur.Count) { $vN = 100 }
+        # (lot 220) les liaisons entre switchs et vers le routeur portent aussi le VLAN NAC (999) ; la box usagers est seule dans
+        # le VLAN des invités (30)
+        if ($routeur -or $montante -or $versSwitch) { $vE = @(20, 30, 100, 999) } elseif ($borne) { $vE = @(20, 30) } elseif ($box) { $vN = 30 } elseif ($up -and -not $sur.Count -and -not $agr) { $vN = 100 }
         $vois = $voisins | Where-Object { [int]$_.ifIndex -eq $i } | Select-Object -First 1
         $ports.Add([ordered]@{
                 index = $i; nom = $k; alias = $(if ($routeur) { 'Routeur' } elseif ($montante) { 'Liaison' } elseif ($borne) { 'Borne Wi-Fi' } else { '' }); up = [bool]$up
                 vitesse = $(if ($up) { 1000 } else { $null }); duplex = $(if ($up) { 'full' } else { $null }); vitesseRef = 1000; lent = $false
                 kbpsIn = $kIn; kbpsOut = $kOut; charge = $(if ($null -ne $kIn) { [int][math]::Round([math]::Max($kIn, [int]$kOut) / 10000) } else { $null })
-                erreursH = $(if ($up) { 0 } else { $null }); erreursTotal = 0; macs = $(if ($montante) { 12 } else { $sur.Count }); uplink = [bool]$montante; borne = $borne; boucle = ''
+                erreursH = $(if ($up) { 0 } else { $null }); erreursTotal = 0; macs = $(if ($montante) { 12 } elseif ($box) { 1 } else { $sur.Count }); uplink = [bool]$montante; borne = $borne; boucle = ''
+                agregat = $(if ($agr) { [ordered]@{ maitre = 19; ports = [int[]]@(19, 20) } } else { $null })
                 voisin = $(if ($vois) { [string]$vois.nom } else { '' }); nbVoisins = $(if ($vois) { 1 } else { 0 }); voisinIp = $(if ($vois) { [string]$vois.ip } else { '' }); cache = $false; poe = ($null -ne $poeW); poeW = $poeW
                 vlanNatif = $vN; coupe = $false; vlansSans = [int[]]@($vN); vlansEtiq = [int[]]@($vE)
                 machines = @($sur | ForEach-Object { [ordered]@{ ip = [string]$_.ip; nom = [string]$_.nom } })
             })
     }
     return [ordered]@{ ip = $ip; resume = $Rec.portsResume; poe = $Rec.poe; materiel = $null; voisins = @($voisins)
-        vlans = @([ordered]@{ id = 1; nom = 'Bureautique' }, [ordered]@{ id = 20; nom = 'Wi-Fi' }, [ordered]@{ id = 30; nom = 'Invités' }, [ordered]@{ id = 100; nom = 'Téléphonie' }); ports = $ports.ToArray() }
+        vlans = @([ordered]@{ id = 1; nom = 'Bureautique' }, [ordered]@{ id = 20; nom = 'Wi-Fi' }, [ordered]@{ id = 30; nom = 'Invités' }, [ordered]@{ id = 100; nom = 'Téléphonie' }, [ordered]@{ id = 999; nom = 'NAC' }); ports = $ports.ToArray() }
 }
 
 # --- les conteneurs Docker de la machine (ce qu'écrirait la tâche planifiée de l'hôte) : une liste fraîche à chaque tour ---
