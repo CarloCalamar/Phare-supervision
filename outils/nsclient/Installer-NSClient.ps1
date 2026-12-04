@@ -203,11 +203,28 @@ try {
     }
 
     # 5. l'installation
-    $arguments = '/i "{0}" /qn /norestart /l*v "{1}" ADDLOCAL=MainProgram,CheckPlugins,NSCPlugins CONF_NSCLIENT=1 CONF_CHECKS=1 ALLOWED_HOSTS=127.0.0.1,{2} NSCLIENT_PWD="{3}"' -f $msi, (Join-Path $env:windir 'Temp\nscp-msi.log'), $phare, $mdp
+    # (04/12, code 1603 sur SRV-CONSOLE) depuis la 0.28, les bibliotheques Visual C++ sont une fonctionnalite a part du MSI
+    # (« VCRuntime ») : sans elle, nscp.exe ne demarre pas pendant l'installation (il ecrit la configuration) et le MSI echoue.
+    # Elle n'existe pas dans les MSI d'avant : la demander a une 0.27 ferait echouer celle-ci.
+    $fonctions = 'MainProgram,CheckPlugins,NSCPlugins'
+    try { if ([version]$version -ge [version]'0.28.0') { $fonctions = 'MainProgram,VCRuntime,CheckPlugins,NSCPlugins' } } catch { }
+    $journalMsi = Join-Path $env:windir 'Temp\nscp-msi.log'
+    $arguments = '/i "{0}" /qn /norestart /l*v "{1}" ADDLOCAL={4} CONF_NSCLIENT=1 CONF_CHECKS=1 ALLOWED_HOSTS=127.0.0.1,{2} NSCLIENT_PWD="{3}"' -f $msi, $journalMsi, $phare, $mdp, $fonctions
     $p = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
     if (0, 3010 -notcontains $p.ExitCode) {
         if ($ancienOctets) { [IO.File]::WriteAllBytes($ini, $ancienOctets); Remove-Item $copie -Force -ErrorAction SilentlyContinue; Start-Service nscp -ErrorAction SilentlyContinue }
-        throw "l'installeur a rendu le code $($p.ExitCode) (detail : $env:windir\Temp\nscp-msi.log) ; l'ancienne configuration est remise"
+        # (04/12) ce que l'installeur dit juste avant son echec (« Return value 3 ») : affiche et note, sans aller lire le journal
+        $extrait = ''
+        try {
+            $lignes = @(Get-Content $journalMsi -Encoding Unicode -ErrorAction Stop)
+            $n = ($lignes | Select-String -Pattern 'Return value 3' | Select-Object -First 1)
+            if ($n) {
+                $de = [math]::Max(0, $n.LineNumber - 40)
+                $extrait = (@($lignes[$de..($n.LineNumber - 1)] | Where-Object { $_ -match 'Error|Erreur|CustomAction|failed|echec|Note: 1:|1603|2711|1920|1923|1722' } | Select-Object -Last 8) -join "`r`n")
+            }
+        } catch { }
+        if ($extrait -and $bavard) { Write-Host "Ce que dit l'installeur avant son echec :"; Write-Host $extrait }
+        throw "l'installeur a rendu le code $($p.ExitCode) (detail : $journalMsi) ; l'ancienne configuration est remise" + $(if ($extrait) { "`r`n$extrait" } else { '' })
     }
 
     # 6. l'empreinte publiee : le meme mot de passe que Phare, sur tous les serveurs
