@@ -628,6 +628,46 @@ function Get-SanteSwitch {
     }
 }
 
+# (lot 204) Une MAC virtuelle de redondance de passerelle : la MÊME d'un site à l'autre pour un même numéro de groupe —
+# VRRP IPv4 00:00:5e:00:01:xx et IPv6 00:00:5e:00:02:xx (RFC 5798), HSRP 00:00:0c:07:ac:xx (v1) et 00:00:0c:9f:fx:xx (v2).
+function Test-MacVirtuelle {
+    param([string]$Mac)
+    return ([string]$Mac -match '^(00[:-]00[:-]5e[:-]00[:-]0[12]|00[:-]00[:-]0c[:-]07[:-]ac|00[:-]00[:-]0c[:-]9f[:-]f)')
+}
+
+# (lot 204) Le contrôleur UniFi peut donner PLUSIEURS clients pour une adresse : la passerelle VRRP (sa MAC virtuelle)
+# et les MAC des deux routeurs qui la portent à tour de rôle. Chacun réécrivait la place de la machine et le dernier
+# gagnait : au lycée de Kerbernez, la prise du routeur passait du port 1 au port 5 de SW5002 d'une lecture à l'autre.
+# Un seul client par adresse : celui dont la MAC est celle de la fiche, sinon celui de la place déjà retenue, sinon une
+# MAC réelle (pas VRRP/HSRP), filaire, sur la plus petite prise. Rend les index des clients à garder.
+function Select-ClientsUnifiParIp {
+    param([object[]]$Clients, $Hotes, [hashtable]$ParMacApp)
+    Set-StrictMode -Off
+    $parIp = @{}
+    for ($i = 0; $i -lt $Clients.Count; $i++) {
+        $ip = [string]$Clients[$i].ip; if (-not $ip) { continue }
+        if (-not $parIp.ContainsKey($ip)) { $parIp[$ip] = [System.Collections.Generic.List[int]]::new() }
+        $parIp[$ip].Add($i)
+    }
+    $garder = [System.Collections.Generic.HashSet[int]]::new()
+    foreach ($ip in @($parIp.Keys)) {
+        $l = $parIp[$ip]
+        if ($l.Count -eq 1) { $null = $garder.Add($l[0]); continue }
+        $r = if ($Hotes -and $Hotes.Contains($ip)) { $Hotes[$ip] } else { $null }
+        $b = if ($r -and $r.branchement -and [string]$r.branchement.source -eq 'unifi') { $r.branchement } else { $null }
+        $macR = if ($r -and $r.mac) { ([string]$r.mac).ToLowerInvariant() } else { '' }
+        $premier = @($l | Sort-Object `
+            { if ($macR -and ([string]$Clients[$_].mac).ToLowerInvariant() -eq $macR) { 0 } else { 1 } },
+            { $cl = $Clients[$_]; if ($b -and $cl.filaire -and $cl.swMac -and $ParMacApp -and $ParMacApp.ContainsKey([string]$cl.swMac) -and [string]$ParMacApp[[string]$cl.swMac].nom -eq [string]$b.switch -and [string]$cl.swPort -eq [string]$b.port) { 0 } else { 1 } },
+            { if (Test-MacVirtuelle ([string]$Clients[$_].mac)) { 1 } else { 0 } },
+            { if ($Clients[$_].filaire -and $Clients[$_].swMac) { 0 } else { 1 } },
+            { if ($null -ne $Clients[$_].swPort) { [int]$Clients[$_].swPort } else { 9999 } },
+            { [string]$Clients[$_].mac })[0]
+        $null = $garder.Add([int]$premier)
+    }
+    return , $garder
+}
+
 # Où chaque machine est-elle branchée ? Pour chaque MAC connue (NetBIOS), on
 # cherche le port de switch qui la porte en ayant le MOINS d'adresses : les
 # uplinks voient passer tout le monde, la prise du bureau ne voit que son PC.
@@ -662,10 +702,36 @@ function Update-Branchements {
         $estRouteur = [string]$rec.type -in @('Routeur', 'Pare-feu')
         $cands = @($index[$m] | Where-Object { $estRouteur -or -not $_.montante })
         if (-not $cands.Count) { continue }
+        # (lot 204) le site d'abord : une MAC vue par des switchs de plusieurs sites se place sur un switch du site de la
+        # machine. Une MAC virtuelle VRRP est la même d'un site à l'autre pour un même groupe : 10.10.162.150 (Wi-Fi du lycée
+        # de Kerbernez, groupe 6) et 10.10.1.150 (Siège, groupe 5) étaient « branchés » sur SW1401, à Kerborchis. Si aucun
+        # switch de son site ne la voit, une MAC virtuelle n'est placée nulle part, et sa place prise ailleurs est oubliée.
+        $siteR = [string]$rec.site
+        if ($siteR) {
+            $memeSite = @($cands | Where-Object { [string]$_.sw.site -eq $siteR })
+            if ($memeSite.Count) { $cands = $memeSite }
+            elseif (Test-MacVirtuelle $m) {
+                if ($rec.branchement -and [string]$rec.branchement.source -ne 'unifi' -and $rec -is [System.Collections.IDictionary]) { $rec.Remove('branchement') }
+                continue
+            }
+        }
         # une prise directe passe avant une prise partagée, puis la moins peuplée (un routeur : la moins peuplée seulement —
         # sa prise, box et adresses VRRP comprises, passe vite pour « un petit switch caché », pas la liaison d'un secondaire)
         $c = if ($estRouteur) { @($cands | Sort-Object { [int]$_.port.macs } | Select-Object -First 1)[0] }
         else { @($cands | Sort-Object { [int][bool]$_.port.cache }, { $_.port.macs } | Select-Object -First 1)[0] }
+        # (lot 204) pas de va-et-vient : la place déjà retenue par les tables des switchs est gardée tant qu'elle voit encore
+        # la machine, sauf si une autre est NETTEMENT plus précise — directe (2 adresses au plus) quand l'actuelle ne l'est pas,
+        # deux fois moins peuplée, ou non cachée quand l'actuelle l'est. Les tables vieillissent : le nombre d'adresses d'une
+        # prise montante bouge d'une lecture à l'autre, et le routeur de Missilien passait de SW2303 à SW2305 toutes les
+        # demi-heures (51 changements au journal en trois jours, 78 à Iris-suite, 21 à Tigwen).
+        if ($rec.branchement -and [string]$rec.branchement.source -ne 'unifi') {
+            $act = @($cands | Where-Object { [string]$_.ip -eq [string]$rec.branchement.switchIp -and [string]$_.port.nom -eq [string]$rec.branchement.port })[0]
+            if ($act -and -not [object]::ReferenceEquals($act, $c)) {
+                $mA = [int]$act.port.macs; $mC = [int]$c.port.macs
+                $nettement = ($mA -gt 2 -and ($mC -le 2 -or $mC * 2 -le $mA)) -or ([bool]$act.port.cache -and -not [bool]$c.port.cache)
+                if (-not $nettement) { $c = $act }
+            }
+        }
         # placée par le contrôleur UniFi il y a moins d'une demi-heure : il le sait
         # mieux — un switch HP voit aussi, sur une prise ordinaire, les machines
         # d'un switch UniFi branché derrière.

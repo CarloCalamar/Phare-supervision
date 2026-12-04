@@ -1,9 +1,10 @@
 <#
-  Installer-NSClient.ps1 - met NSClient++ 0.27.0 sur ce serveur, pour Phare. A poser, avec le MSI, dans le partage d'ou une GPO le lance au demarrage des serveurs.
+  Installer-NSClient.ps1 - met NSClient++ 0.28.1 sur ce serveur, pour Phare. A poser, avec le MSI, dans le partage d'ou une GPO le lance au demarrage des serveurs.
 
-  A poser dans le meme dossier que NSCP-0.27.0-x64.msi. Aucun mot de passe en clair ici ni
+  A poser dans le meme dossier que NSCP-0.28.1-x64.msi. Aucun mot de passe en clair ici ni
   sur le partage. D'ou vient le mot de passe de l'agent :
-    - un agent est deja en place : son mot de passe est repris de son nsclient.ini ;
+    - un agent est deja en place : son mot de passe est repris de son nsclient.ini (en clair, ou
+      son empreinte hachee telle quelle, depuis le 03/12) ;
     - aucun agent : l'empreinte HACHEE du mot de passe (mdp-hache.txt, a cote de ce script)
       est posee dans la configuration neuve - sans ce fichier, le serveur n'est pas touche ;
     - quand mdp-hache.txt existe, TOUS les serveurs finissent avec cette meme empreinte :
@@ -24,7 +25,7 @@
 param([switch]$Demander, [switch]$Publier)
 
 $ErrorActionPreference = 'Stop'
-$version = '0.27.0'
+$version = '0.28.1'
 $phare   = 'A.B.C.D'   # A REGLER : l'adresse IP de votre serveur Phare (seule autorisee : allowed hosts et pare-feu)
 $ici     = Split-Path -Parent $MyInvocation.MyCommand.Path
 $msi     = Join-Path $ici ("NSCP-{0}-x64.msi" -f $version)
@@ -33,7 +34,9 @@ $dossier = Join-Path $env:ProgramFiles 'NSClient++'
 $ini     = Join-Path $dossier 'nsclient.ini'
 $journal = Join-Path $env:windir 'Temp\nscp-phare.log'
 $latin1  = [Text.Encoding]::GetEncoding(28591)   # un octet = un caractere : les fichiers relus sont rendus a l'identique
-$bavard  = [bool]($Demander -or $Publier)
+# (03/12, « il n'a pas l'air de s'installer ») lance a la main, il dit ce qu'il fait ; par la GPO (compte SYSTEM, sans
+# session), il ne parle qu'au journal
+$bavard  = [bool]($Demander -or $Publier -or [Environment]::UserInteractive)
 
 function Noter([string]$texte) {
     try { Add-Content -Path $journal -Value ("{0} {1}" -f (Get-Date -Format s), $texte) -Encoding ASCII } catch { }
@@ -156,7 +159,7 @@ try {
             $repare += $(if ((Attendre-Nscp) -eq 'Running') { 'service nscp redemarre' } else { 'ATTENTION : le service nscp ne demarre pas' })
         }
         if ($repare.Count) { Noter ("deja en $version : " + ($repare -join ' ; ')) }
-        elseif ($Demander) { Write-Host "NSClient++ $version est deja installe sur ce serveur." }
+        elseif ($bavard) { Write-Host "NSClient++ $version est deja installe sur ce serveur : rien a faire (pour une autre version, changer `$version en tete du script et poser son MSI a cote)." }
         exit 0
     }
 
@@ -176,6 +179,9 @@ try {
     else {
         $local = Lire-MotDePasse $ancien
         if ($local -and $local -notlike 'pbkdf2-*' -and $local -match '^[\x21-\x7E]+$' -and -not $local.Contains('"')) { $mdp = $local; $origine = "repris de l'agent en place" }
+        # (03/12) une MISE A JOUR d'un agent dont le mot de passe est deja hache : son empreinte est reprise telle quelle (le meme
+        # mot de passe pour Phare), sans mdp-hache.txt — avant, le script s'arretait la sans rien dire
+        elseif ($local -match '^pbkdf2-sha256\$\S+$') { $empreinte = $local; $mdp = 'T' + [guid]::NewGuid().ToString('N'); $origine = "empreinte reprise de l'agent en place" }
         elseif ($empreinte) { $mdp = 'T' + [guid]::NewGuid().ToString('N'); $origine = 'empreinte publiee (mdp-hache.txt)' }
     }
     if (-not $mdp) { Noter "ni agent en place dont reprendre le mot de passe, ni mdp-hache.txt a cote du script : rien n'est fait (voir -Publier, ou -Demander)"; exit 0 }

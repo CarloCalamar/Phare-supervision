@@ -276,9 +276,11 @@
     titreBilan(carte, etatB, titre);
 
     // ce qui ne va pas, par nature
-    const compte = new Map();
+    // (lot 209, « 1 autre alerte, 40 fois… ») UNE famille « autres alertes » : le tableau de secours était refait à chaque
+    // alerte, si bien que chacune comptait à part
+    const compte = new Map(), AUTRE = [null, 'autre alerte', 'autres alertes'];
     for (const a of vivesS) {
-      const f = FAMILLES_SERVEUR.find(([re]) => re.test(String(a.type || ''))) || [null, 'autre alerte', 'autres alertes'];
+      const f = FAMILLES_SERVEUR.find(([re]) => re.test(String(a.type || ''))) || AUTRE;
       compte.set(f, (compte.get(f) || 0) + 1);
     }
     const bouts = [...compte].sort((a, b) => b[1] - a[1]).map(([f, n]) => n + ' ' + (n > 1 ? f[2] : f[1]));

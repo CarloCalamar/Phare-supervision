@@ -768,6 +768,7 @@ function puceSuivi(m, als) {
     bd.onclick = () => { ouvert = !ouvert; poser(ouvert); try { localStorage.setItem('phare.accueil.suivi', ouvert ? 'detail' : ''); } catch { /* tant pis */ } };
   }
 }
+const suiviCorrOuverts = new Set();   // (lot 216) les machines du suivi dont « Comment corriger » est ouvert
 function carteSuivi(m, als) {
   const et = etatSuivi(m);
   const c = document.createElement('article'); c.className = 'ep-carte'; c.dataset.etat = et;
@@ -912,9 +913,23 @@ function carteSuivi(m, als) {
   // les alertes en attente, en toutes lettres : la plus grave d'abord
   if (als.length) {
     const tri = als.slice().sort((a, b) => (a.gravite === 'critique' ? 0 : 1) - (b.gravite === 'critique' ? 0 : 1));
-    const p = document.createElement('p'); p.className = 'ep-alerte'; p.dataset.niveau = tri[0].gravite === 'critique' ? 'critique' : 'alerte';
-    p.textContent = (tri[0].gravite === 'critique' ? '✕ ' : '! ') + tri[0].raison + (tri.length > 1 ? ' (+' + (tri.length - 1) + ')' : '');
-    c.append(p);
+    // (lot 216, « sur le suivi, c'est pareil, le gros pavé ») le problème seul, sans la consigne ni la liste des CVE, sur trois
+    // lignes au plus ; la consigne repliée sous « Comment corriger », le texte entier au survol
+    const brut = String(tri[0].raison || '');
+    const court = problemeCourt(brut).replace(/\s*\((?:CVE|KB)[^)]*\)/g, '').trim();
+    const blocA = document.createElement('div'); blocA.className = 'ep-alerte'; blocA.dataset.niveau = tri[0].gravite === 'critique' ? 'critique' : 'alerte';
+    const p = document.createElement('p'); p.className = 'ep-alerte-pb';
+    p.textContent = (tri[0].gravite === 'critique' ? '✕ ' : '! ') + court + (tri.length > 1 ? ' (+' + (tri.length - 1) + ')' : '');
+    if (court !== brut.trim()) p.title = brut;
+    blocA.append(p);
+    const corr = detailsCorriger(brut, 'ep-corr');
+    if (corr) {
+      // la carte est refaite quand ses mesures bougent : « Comment corriger » reste ouvert si on l'avait ouvert
+      if (suiviCorrOuverts.has(m.ip)) corr.open = true;
+      corr.addEventListener('toggle', () => { if (corr.open) suiviCorrOuverts.add(m.ip); else suiviCorrOuverts.delete(m.ip); });
+      blocA.append(corr);
+    }
+    c.append(blocA);
   }
 
   // le pied : depuis quand elle tourne, ou qu'elle est en silence
@@ -6110,13 +6125,12 @@ function rendrePlanSite() {
   majBasculePlan(vueBr ? 'branchements' : 'plan', !s.dc && !!window.PhareBranchements);
   if (vueBr) {
     fermerBullePort(false);
-    const v = window.PhareBranchements.vue(s, eqs, { details, tous: machinesCache, ouvrir: (ip) => ouvrirMachineIp(ip) });
+    // (lot 205) le schéma de chaque bâtiment, façades et câbles (branchements.js) ; sa disposition est celle du BÂTIMENT (son
+    // nom déclaré, sinon son premier réseau), quel que soit l'onglet de réseau ouvert
+    const cleDisp = bat.length > 1 ? 'bat:' + (String(bat[0].batiment || '').trim().toLowerCase() || bat[0].cidr) : s.cidr;
+    const v = window.PhareBranchements.vue(s, eqs, { details, tous: machinesCache, cle: cleDisp, lireDetail: lireDetailSwitch,
+      rafraichir: () => { if (!$('#vuePlan').hidden && sitePlanOrigine) rendrePlanSite(); }, ouvrir: (ip) => ouvrirMachineIp(ip) });
     if (corps.firstElementChild !== v || corps.childElementCount !== 1) corps.replaceChildren(v);
-    // la lecture LLDP des switchs du site, comme pour le plan : de quoi relier ceux que rien d'autre ne relie
-    const lus = eqs.filter(m => (m.type === 'Routeur' || m.type === 'Equipement reseau') && m.snmp && m.snmp.atteignable && m.snmp.nbPorts);
-    Promise.all(lus.map(sw => lireDetailSwitch(sw.ip).then(d => ({ sw, d })))).then(rs => {
-      if (rs.some(({ sw, d }) => d && !details.has(sw.ip)) && !$('#vuePlan').hidden && sitePlanOrigine) rendrePlanSite();
-    });
     return;
   }
   corps.replaceChildren(construirePlanSite(s, eqs, { interactif: true, alertes: dernierEtat ? dernierEtat.alertes : [], details, batiment: bat,

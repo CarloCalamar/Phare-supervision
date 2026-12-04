@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.47'
+$script:VERSION_PHARE = '2.53'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -158,6 +158,15 @@ $Partage.MachinesVersion = 0
 # détail des ports de chaque switch, servi à part (/api/switch) pour ne pas
 # alourdir l'inventaire
 $Partage.Switchs    = [hashtable]::Synchronized(@{})
+# (lot 208) gardé sur disque (donnees/switchs-detail.json, toutes les 10 minutes) et relu ici, au démarrage : la vue
+# « Branchements » a ses ports et ses VLAN tout de suite après un redémarrage, sans attendre la lecture détaillée suivante
+try {
+    $cheminSD = Join-Path (Join-Path $Racine $NomDonnees) 'switchs-detail.json'
+    if ([IO.File]::Exists($cheminSD)) {
+        $luSD = [IO.File]::ReadAllText($cheminSD) | ConvertFrom-Json -AsHashtable
+        foreach ($kSD in @($luSD.Keys)) { if ([string]$kSD -match '^\d{1,3}(\.\d{1,3}){3}$' -and $luSD[$kSD] -is [string]) { $Partage.Switchs[[string]$kSD] = [string]$luSD[$kSD] } }
+    }
+} catch {}
 # les prises des bornes Wi-Fi et leur verdict pour le BPDU Guard (/api/prises-bornes)
 $Partage.PrisesBornes = '{}'
 # (lot 96) les switchs qui portent des bornes, d'après ces prises : de quoi les dire « importants » (vide jusqu'au premier calcul)
@@ -1702,9 +1711,10 @@ if ($muettes.Count) {
             } catch {}
         }
         $sauverLiensRouteurs = {
-            try { [IO.File]::WriteAllText("$cheminLiensRouteurs.tmp", (ConvertTo-Json -InputObject $liensRouteurs -Depth 4 -Compress)); [IO.File]::Move("$cheminLiensRouteurs.tmp", $cheminLiensRouteurs, $true) } catch {}
+            try { [IO.File]::WriteAllText("$cheminLiensRouteurs.tmp", (ConvertTo-Json -InputObject $liensRouteurs -Depth 6 -Compress)); [IO.File]::Move("$cheminLiensRouteurs.tmp", $cheminLiensRouteurs, $true) } catch {}
         }
         $dernierLiensRouteurs = [datetime]::MinValue
+        $dernierSwitchsDetail = (Get-Date)   # (lot 208) le détail des switchs gardé sur disque, toutes les 10 minutes
         $dernierImportance = [datetime]::MinValue   # les switchs importants (05/11), chaque minute
         $debutImportance = Get-Date                  # (lot 96 : l'importance attend les prises des bornes, calculées 3 minutes après le démarrage)
         # Le sous-réseau relevé et le site d'une adresse : celui d'un site de
@@ -2064,6 +2074,11 @@ if ($muettes.Count) {
                         poeW = $(if ($ap.uplinkMac -and $null -ne $ap.uplinkPort) { $poeParPrise["$([string]$ap.uplinkMac)|$([int]$ap.uplinkPort)"] } else { $null })   # (lot 189)
                         satisfaction = $ap.satisfaction; radios = @($ap.radios); majDisponible = $ap.majDisponible
                     }
+                    # (lot 207, « d'où vient la liaison à 100 Mb/s entre le mini switch 10.10.50.12 et SW5002 ? ») un appareil UniFi ne
+                    # garde pas la place de « client » que le contrôleur lui donnait AVANT son adoption : le Flex .12, branché le temps
+                    # de l'adopter sur le port 12 de SW5002 (100 Mb/s), y restait alors qu'il monte par le Flex .10 à 2,5 Gb/s. Sa
+                    # place, c'est son lien montant (uplinkMac / uplinkPort) ; celle des tables d'un switch HP, elle, reste.
+                    if ($rec.Contains('branchement') -and $rec.branchement -and [string]$rec.branchement.source -eq 'unifi' -and $ap.uplinkMac) { $rec.Remove('branchement') }
                     # ce que le contrôleur en dit : liaison lente, surchauffe, Wi-Fi,
                     # erreurs et coupures des ports (Unifi.ps1). Les bornes, que Phare
                     # ne surveille pas une à une, ont leurs alertes par ce chemin.
@@ -2142,7 +2157,12 @@ if ($muettes.Count) {
                     $surPrise = @{}
                     foreach ($c in $clientsU) { if ($c.filaire -and $c.swMac -and $c.swPort) { $kP = "$($c.swMac)|$($c.swPort)"; $surPrise[$kP] = 1 + [int]$surPrise[$kP] } }
                     $situes = 0
+                    # (lot 204) un seul client par adresse (la passerelle VRRP et ses deux routeurs : Select-ClientsUnifiParIp)
+                    $garderU = Select-ClientsUnifiParIp -Clients $clientsU -Hotes $hotes -ParMacApp $parMacApp
+                    $iU = -1
                     foreach ($c in $clientsU) {
+                        $iU++
+                        if (-not $garderU.Contains($iU)) { continue }
                         $ipC = [string]$c.ip
                         if (-not $hotes.Contains($ipC)) { continue }
                         $rc = $hotes[$ipC]
@@ -2159,7 +2179,9 @@ if ($muettes.Count) {
                             $gardeHp = $false
                             if ($rc.Contains('branchement') -and $rc.branchement -and [string]$rc.branchement.source -ne 'unifi' -and -not $rc.branchement.cache) {
                                 $vuH = $null; try { $vuH = [datetime]$rc.branchement.vu } catch {}
-                                if ($vuH -and ((Get-Date) - $vuH).TotalMinutes -lt 60 -and [int]$rc.branchement.partage -lt [int]$surPrise["$($c.swMac)|$($c.swPort)"]) { $gardeHp = $true }
+                                # (lot 204) à précision ÉGALE aussi : la place déjà retenue reste (Iris-suite : le switch HPE, port 8, et
+                                # SW5102, port 6, une adresse chacun, se reprenaient le routeur toutes les quinze minutes)
+                                if ($vuH -and ((Get-Date) - $vuH).TotalMinutes -lt 60 -and [int]$rc.branchement.partage -le [int]$surPrise["$($c.swMac)|$($c.swPort)"]) { $gardeHp = $true }
                             }
                             if (-not $gardeHp) {
                             $rc.branchement = [ordered]@{
@@ -4371,6 +4393,16 @@ if ($muettes.Count) {
                     }
                 }
 
+                # (lot 208) le détail des ports des switchs sur disque (relu au démarrage) : une copie, écrite d'un coup
+                if (($maintenant - $dernierSwitchsDetail).TotalMinutes -ge 10) {
+                    $dernierSwitchsDetail = $maintenant
+                    try {
+                        $copieSD = @{}; foreach ($kSD in @($Partage.Switchs.Keys)) { $copieSD[[string]$kSD] = [string]$Partage.Switchs[$kSD] }
+                        $cheminSD = Join-Path $dossierDonnees 'switchs-detail.json'
+                        [IO.File]::WriteAllText("$cheminSD.tmp", (ConvertTo-Json -InputObject $copieSD -Compress -Depth 2), [Text.UTF8Encoding]::new($false))
+                        [IO.File]::Move("$cheminSD.tmp", $cheminSD, $true)
+                    } catch {}
+                }
                 # (lot 194) le switch relié au routeur de chaque site, toutes les 5 minutes : un changement CONFIRMÉ (vu deux fois
                 # de suite) est écrit au journal — « Site : le routeur est maintenant branché sur SW…, port … (avant : …) »
                 if (($maintenant - $dernierLiensRouteurs).TotalMinutes -ge 5) {
@@ -4378,6 +4410,9 @@ if ($muettes.Count) {
                     $lrChange = $false
                     $lrApprend = $true; try { $lrApprend = ($maintenant - [datetime]$liensRouteurs.debut).TotalHours -lt 6 } catch {}
                     $lrAnnonces = @{}   # (un routeur qui répond sur plusieurs VLAN, au Siège : une seule ligne par site et par changement)
+                    # (lot 204) un routeur qui n'a plus de place (une MAC virtuelle placée à tort dans un autre site, oubliée) : son lien part
+                    foreach ($kLR in @($liensRouteurs.liens.Keys)) { if ($hotes.Contains($kLR) -and -not $hotes[$kLR].branchement) { $liensRouteurs.liens.Remove($kLR); $lrChange = $true } }
+                    $ilYa7j = $maintenant.AddDays(-7)
                     foreach ($rr in @($hotes.Values | Where-Object { [string]$_.type -eq 'Routeur' -and [string]$_.roleReseau -eq 'routeur' -and $_.branchement -and $_.branchement.switchIp })) {
                         $cleLR = [string]$rr.ip
                         $pLRn = [string]$rr.branchement.port
@@ -4385,14 +4420,24 @@ if ($muettes.Count) {
                         $nomLR = "$([string]$rr.branchement.switch), $(if ($pLRn -match '^\d+$') { 'port ' })$pLRn"
                         $siteLR = if ($rr.site) { [string]$rr.site } else { $cleLR }
                         $pLR = $liensRouteurs.liens[$cleLR]
-                        if (-not $pLR) { $liensRouteurs.liens[$cleLR] = @{ val = $valLR; nom = $nomLR; site = $siteLR; depuis = $maintenant.ToString('o'); candidat = '' }; $lrChange = $true; continue }
-                        if ([string]$pLR.val -eq $valLR) { if ($pLR.candidat) { $pLR.candidat = ''; $lrChange = $true }; continue }
+                        if (-not $pLR) { $liensRouteurs.liens[$cleLR] = @{ val = $valLR; nom = $nomLR; site = $siteLR; depuis = $maintenant.ToString('o'); candidat = ''; vus = @{ $valLR = $maintenant.ToString('o') } }; $lrChange = $true; continue }
+                        # (lot 204) les places RETENUES ces 7 derniers jours : y revenir est un va-et-vient, pas un changement à annoncer
+                        if (-not ($pLR.vus -is [System.Collections.IDictionary])) { $pLR.vus = @{}; if ($pLR.val) { $pLR.vus[[string]$pLR.val] = $maintenant.ToString('o') } }
+                        foreach ($kV in @($pLR.vus.Keys)) { $dV = $null; try { $dV = [datetime]$pLR.vus[$kV] } catch {}; if (-not $dV -or $dV -lt $ilYa7j) { $pLR.vus.Remove($kV) } }
+                        if ([string]$pLR.val -eq $valLR) {
+                            $dVu = $null; if ($pLR.vus.ContainsKey($valLR)) { try { $dVu = [datetime]$pLR.vus[$valLR] } catch {} }
+                            if (-not $dVu -or $dVu -lt $maintenant.AddHours(-1)) { $pLR.vus[$valLR] = $maintenant.ToString('o'); $lrChange = $true }   # (rafraîchi d'heure en heure)
+                            if ($pLR.candidat) { $pLR.candidat = ''; $lrChange = $true }
+                            continue
+                        }
                         if ([string]$pLR.candidat -ne $valLR) { $pLR.candidat = $valLR; $lrChange = $true; continue }
-                        if (-not $lrApprend -and -not $lrAnnonces.ContainsKey("$siteLR|$valLR")) {
+                        $dejaVu = $pLR.vus.ContainsKey($valLR)
+                        if (-not $lrApprend -and -not $dejaVu -and -not $lrAnnonces.ContainsKey("$siteLR|$valLR")) {
                             $lrAnnonces["$siteLR|$valLR"] = $true
                             & $ajouter ([pscustomobject]@{ date = $maintenant.ToString('o'); libelle = "$siteLR : le routeur est maintenant branché sur $nomLR (avant : $([string]$pLR.nom))"; categorie = 'Réseau'; de = $null; vers = 'info' })
                         }
-                        $liensRouteurs.liens[$cleLR] = @{ val = $valLR; nom = $nomLR; site = $siteLR; depuis = $maintenant.ToString('o'); candidat = '' }; $lrChange = $true
+                        $vusLR = $pLR.vus; $vusLR[$valLR] = $maintenant.ToString('o')
+                        $liensRouteurs.liens[$cleLR] = @{ val = $valLR; nom = $nomLR; site = $siteLR; depuis = $maintenant.ToString('o'); candidat = ''; vus = $vusLR }; $lrChange = $true
                     }
                     if ($lrChange) { & $sauverLiensRouteurs }
                 }
@@ -6626,11 +6671,18 @@ if ($muettes.Count) {
                 # (lot 148) un essai des notifications qui vient d'aboutir : son résultat, sans attendre la fin de la pause
                 if ($notifEssaiEtat.enCours -and @($envoisEnVol | Where-Object { $_.essai -and $_.async.IsCompleted }).Count) { break }
                 if ($teamsEssaiEtat.enCours -and @($notifEnVol | Where-Object { $_.essaiTeams -and $_.async.IsCompleted }).Count) { break }   # (lot 149)
-                # (lot 186) un ouvrier a rendu (un pas de relevé, la lecture du contrôleur) : on l'intègre tout de suite
-                if ($ouvrierReleve.async -and $ouvrierReleve.async.IsCompleted) { break }
-                if ($ouvrierUnifi -and $ouvrierUnifi.async -and $ouvrierUnifi.async.IsCompleted) { break }
+                # (lot 209, « pourquoi j'ai des trous sur les graphes ») TANT QUE LA SALVE VOLE, on l'attend : le lot 186
+                # réveillait la boucle dès qu'un pas de relevé rendait, même en plein vol — la salve était « dérangée »,
+                # ses temps de réponse écartés, et pendant les 32 à 38 min d'un tour de relevé (toutes les 2 h) AUCUNE
+                # n'était gardée : plus un point de latence sur les 184 machines suivies (mesuré le 03/12 : trous de
+                # 02:24 à 02:57, 04:24 à 04:57… sur toutes). Un pas de relevé attend la fin de la salve (quelques s).
                 if ($pingEnVol) { if ($pingEnVol.async.IsCompleted -or (Get-Date) -gt $pingEnVol.echeance) { break } }
-                elseif ((Get-Date) -ge $fin) { break }
+                else {
+                    # (lot 186) un ouvrier a rendu (un pas de relevé, la lecture du contrôleur) : on l'intègre tout de suite
+                    if ($ouvrierReleve.async -and $ouvrierReleve.async.IsCompleted) { break }
+                    if ($ouvrierUnifi -and $ouvrierUnifi.async -and $ouvrierUnifi.async.IsCompleted) { break }
+                    if ((Get-Date) -ge $fin) { break }
+                }
                 Start-Sleep -Milliseconds 60
             }
         }
@@ -6784,6 +6836,10 @@ $sessionsEcrites = Get-Date
 # (lot 140) les préférences de chaque compte — les graphes choisis sur les fiches —, gardées sur disque
 $cheminPrefs = Join-Path (Join-Path $Racine $NomDonnees) 'preferences.json'
 $prefsComptes = Read-PreferencesComptes -Chemin $cheminPrefs
+# (lot 205) la disposition de la vue « Branchements » de chaque bâtiment (Disposition.ps1) : commune à tous
+. (Join-Path $Racine 'moteur\Disposition.ps1')
+$cheminDisposition = Join-Path (Join-Path $Racine $NomDonnees) 'disposition-branchements.json'
+$dispositionBr = Read-DispositionBranchements -Chemin $cheminDisposition
 # (lot 148) les notifications au choix (Notifications.ps1) : lues ici, passées à la collecte par $Partage.ReglesNotif
 $cheminNotif = Join-Path (Join-Path $Racine $NomDonnees) 'notifications.json'
 $rn0 = Read-ReglesNotif -Chemin $cheminNotif
@@ -7520,6 +7576,44 @@ try {
                 $ipQ = [string]$ctx.Request.QueryString['ip']
                 $j = if ($ipQ -and $Partage.Switchs.ContainsKey($ipQ)) { $Partage.Switchs[$ipQ] } else { '{}' }
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes($j)) -Type $typesMime['.json']
+            }
+            elseif ($chemin -eq '/api/disposition') {
+                # (lot 205) la disposition de la vue « Branchements » d'un bâtiment (?cle=…) : lue en GET ; en POST (compte connecté
+                # quand la connexion est active), { cle, equipements: { ip: { x, y } }, baies: [ { id, nom, x, y, l, h } ] }
+                $codeD = 200; $repD = $null
+                if ($ctx.Request.HttpMethod -eq 'POST') {
+                    if ($authActive -and -not $session) { $codeD = 401; $repD = [ordered]@{ ok = $false; erreur = 'connexion requise' } }
+                    elseif ($ctx.Request.ContentLength64 -lt 0 -or $ctx.Request.ContentLength64 -gt 262144) { $codeD = 413; $repD = [ordered]@{ ok = $false; erreur = 'envoi sans longueur ou trop gros' } }
+                    else {
+                        $qD = $null; $lecteurD = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8)
+                        try { $qD = $lecteurD.ReadToEnd() | ConvertFrom-Json } catch {} finally { $lecteurD.Close() }
+                        $cleD = if ($qD) { [string]$qD.cle } else { '' }
+                        if (-not (Test-CleDisposition $cleD)) { $codeD = 400; $repD = [ordered]@{ ok = $false; erreur = 'bâtiment illisible' } }
+                        else {
+                            $vD = ConvertTo-DispositionValide -Envoi $qD
+                            if (-not $vD.ok) { $codeD = 400; $repD = [ordered]@{ ok = $false; erreur = $vD.erreur } }
+                            else {
+                                $parD = if ($session) { [string]$session.nom } else { "la page ($ipReq)" }
+                                $nvD = $vD.disposition; $nvD.modifie = [ordered]@{ par = $parD; le = (Get-Date).ToString('o') }
+                                $dispositionBr.batiments[$cleD] = $nvD
+                                if (Save-DispositionBranchements -Disposition $dispositionBr -Chemin $cheminDisposition) {
+                                    Add-JournalHttp "Branchements de « $($cleD -replace '^bat:', '') » : disposition enregistrée ($(@($nvD.equipements.Keys).Count) équipements, $(@($nvD.baies).Count) baie(s)) (par $parD)"
+                                    $repD = [ordered]@{ ok = $true; disposition = $nvD }
+                                } else { $codeD = 500; $repD = [ordered]@{ ok = $false; erreur = 'écriture impossible' } }
+                            }
+                        }
+                    }
+                }
+                else {
+                    $cleD = [string]$ctx.Request.QueryString['cle']
+                    if (-not (Test-CleDisposition $cleD)) { $codeD = 400; $repD = [ordered]@{ ok = $false; erreur = 'bâtiment illisible' } }
+                    else {
+                        $dD = $dispositionBr.batiments[$cleD]
+                        $repD = [ordered]@{ ok = $true; cle = $cleD; disposition = $(if ($dD) { $dD } else { [ordered]@{ equipements = @{}; baies = @() } })
+                            modifiable = [bool](-not $authActive -or $session) }
+                    }
+                }
+                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $repD -Depth 8 -Compress))) -Type $typesMime['.json'] -Code $codeD
             }
             elseif ($chemin -eq '/api/wifi-conformite') {
                 # (lot 179) la conformité Wi-Fi des sites UniFi : le détail en GET ; en POST (compte connecté), le site modèle

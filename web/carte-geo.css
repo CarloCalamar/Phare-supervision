@@ -122,10 +122,17 @@
 
 /* bulle d'un site : état, alertes, où il est, et les deux gestes */
 .cg-bulle {
-  position: absolute; z-index: 7; width: 320px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); overflow: auto;
+  position: absolute; z-index: 7; width: 320px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); overflow: hidden;
   padding: 10px 12px; border-radius: 12px; border: 1px solid var(--bord-fort); background: var(--fond-carte); box-shadow: var(--ombre);
   cursor: auto; user-select: text;
+  /* (lot 209) la liste défile, la tête et les boutons du bas restent en vue */
+  display: flex; flex-direction: column;
 }
+.cg-bulle[hidden] { display: none; }
+.cg-bulle > * { flex: none; }
+.cg-bulle > ul { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.cg-b-plus { margin: 0 0 2px 26px !important; font-size: 12px; color: var(--texte-faible); }
+.cg-b-site .cg-b-plus { margin-left: 0 !important; }
 .cg-b-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; margin-bottom: 4px; }
 .cg-bulle ul { list-style: none; margin: 0; padding: 0; }
 .cg-b-site { padding: 6px 0; border-top: 1px solid var(--bord); }
@@ -133,7 +140,7 @@
 .cg-b-site p { margin: 3px 0; }
 .cg-b-l1 { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .cg-b-etat { margin-left: auto; font-size: 12px; color: var(--texte-faible); }
-.cg-b-alerte { font-size: 12.5px; line-height: 1.35; }
+.cg-b-alerte { font-size: 12.5px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .cg-b-ou { font-size: 12.5px; color: var(--texte-doux); }
 .cg-b-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px !important; }
 .cg-b-actions button { min-height: 32px; }

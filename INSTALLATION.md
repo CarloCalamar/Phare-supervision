@@ -264,7 +264,8 @@ commandes de version seulement) et n'écrivent que dans `donnees/` de Phare.
 
 - **Sauvegarder** `config.json` et `donnees/` : c'est tout l'état de Phare (y compris les choix faits dans la page :
   site modèle et réseaux suivis du Wi-Fi `wifi-modele.json`, réseaux rangés `sites-ajoutes.json` ou ignorés
-  `reseaux-ignores.json`, réseaux déjà signalés `reseaux-signales.json`, préférences des comptes).
+  `reseaux-ignores.json`, réseaux déjà signalés `reseaux-signales.json`, préférences des comptes, disposition des
+  schémas « Branchements » de chaque bâtiment `disposition-branchements.json`).
 - **Première mise en service** : pendant 24 heures, Phare apprend en silence les réseaux hors des sites déjà
   présents ; ensuite, seul un nouveau réseau donne une alerte.
 - **Mettre à jour** : `git pull`, puis `docker compose restart phare` (ou `docker restart phare`, ou relancer `pwsh`).

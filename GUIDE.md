@@ -81,7 +81,8 @@ dans l'ordre du menu.
   branchée. S'il change (un autre switch, une autre prise), le journal le dit : « Site : le routeur est maintenant
   branché sur SW…, port … (avant : …) » ; clients, débit du câble et
   PoE d'une borne Wi-Fi (les watts seulement si elle est branchée sur un switch UniFi, un switch HP ne les donnant
-  pas prise par prise).
+  pas prise par prise). Une alerte en cours s'y lit en trois lignes au plus (le problème) ; la marche à suivre est
+  repliée sous « Comment corriger ».
 - **Échéances** : ce qui arrive, daté : disques qui seront pleins au rythme actuel, fins de correctifs de sécurité,
   certificats qui expirent.
 - **Santé de l'infrastructure** : ce qui est en défaut.
@@ -164,11 +165,33 @@ de chez nous ou de chez eux.
 
 - Les sites et leurs liaisons.
 - Un clic sur un site ouvre **son plan** : routeur, switchs, bornes, et les machines branchées sur chaque port.
-- En haut du plan, **Plan | Branchements** : « Branchements » montre qui est branché où, en arbre comme dans UniFi — le
-  routeur, chaque switch et ses ports, les bornes et leurs clients Wi-Fi (SSID, signal), avec les débits ↓ reçu / ↑ envoyé
-  lus au contrôleur UniFi. Glisser pour se déplacer, molette pour zoomer, ▾ pour replier ; un clic sur un appareil ouvre
-  sa fiche. « port ? » : le contrôleur le voit derrière ce switch sans connaître la prise ; plusieurs appareils sur une même
-  prise sont regroupés (un petit switch est derrière). Le choix de la vue est gardé pour votre compte.
+- En haut du plan, **Plan | Branchements** : « Branchements » montre le bâtiment comme un schéma de baie. Chaque switch
+  y apparaît en **façade**, port par port : le cadre d'un port est la couleur de son VLAN natif, la barrette du bas ses
+  VLAN étiquetés, un **point jaune** dans le coin signale un port qui délivre du PoE, les pointillés un port où rien n'est
+  branché et ▲ le port vers l'amont. Les ports d'un **agrégat** (LAG) sont sous un cadre commun « LAG 2 Gb/s ». Les
+  routeurs, serveurs, NAS, onduleurs, autocoms, **bornes** et **équipements surveillés ou importants** sont en cartes ;
+  le **routeur** du bâtiment n'a qu'une carte (toutes ses adresses), encadrée, avec la mention « sortie Internet du
+  bâtiment », et les ports où il est branché sont cerclés. Les bornes sur des ports qui se suivent sont regroupées
+  (« 13 bornes Wi-Fi », un seul câble, leurs ports sous un cadre en tirets) ; celles dont le port est inconnu (adresse MAC
+  inconnue de Phare) en une seule carte « port inconnu ». Une **box usagers** (port seul dans le VLAN des usagers) et les
+  **switchs tiers** vus en LLDP ont leur carte.
+- **Les câbles** relient les ports exacts (LLDP, contrôleur UniFi, tables d'adresses) en contournant les équipements, avec
+  une pastille numérotée et le débit. Leur couleur dit leur rôle : **bleu** pour une rocade (entre switchs, ou vers le
+  routeur), **jaune** pour un câble qui alimente en PoE, sinon la couleur de son VLAN natif (téléphonie en vert, usagers
+  en violet, NAC en rouge, reconnus à leur nom). Un **trunk** est plus épais, ses VLAN étiquetés en petits tirets au
+  centre et en petits carrés dans sa pastille ; un agrégat n'a qu'un câble (« 2 Gb/s · agrégat »). Pointillés : le port
+  n'est pas connu. Le tableau **Liaisons** en dessous donne pour chacun le VLAN natif, les étiquetés, et si les réglages
+  sont les mêmes aux deux bouts.
+- Survoler un port donne son détail (VLAN, PoE, agrégat, ce qui y est branché) ; un clic montre les ports du switch dans le
+  tableau. Un clic sur un VLAN de la légende le masque ou le montre. Glisser la toile pour se déplacer, molette pour
+  zoomer, « Ajuster » pour tout voir ; le cadre du schéma s'étire par son coin bas-droit. **Imprimer** sort le schéma et
+  sa légende sur une page paysage, au format choisi à côté (**A4** ou **A3**), à l'échelle de la feuille.
+- **Modifier la disposition** (connecté) : glisser les équipements à la souris (au-delà du bord, le plan s'agrandit), les
+  câbles suivent ; **+ Baie** ajoute un encart (double-clic sur son nom pour le changer, coin bas-droit pour sa taille, le
+  déplacer emmène ce qu'il contient) ; **Disposition automatique** range tout : le routeur au-dessus ou au-dessous du
+  switch de cœur selon la rangée de ses ports, les switchs en rangée (sur deux lignes pour un grand bâtiment), les
+  équipements de chaque switch au-dessus ou au-dessous de leur port ; **Enregistrer** la garde pour tout le monde, une
+  seule par bâtiment, et le note au journal.
 - Plusieurs sous-réseaux d'un même bâtiment sont regroupés sous ce bâtiment.
 
 ### Relevé réseau (7)

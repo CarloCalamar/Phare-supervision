@@ -111,9 +111,10 @@
 }
 /* « Imprimer le rapport » : le rapport seul, sans la page autour ni les boutons */
 @media print {
-  body * { visibility: hidden; }
-  #incHistorique, #incHistorique * { visibility: visible; }
-  #incHistorique { position: absolute; inset: 0 auto auto 0; width: 100%; }
+  /* (lot 209) pas pendant l'impression du schéma « Branchements » : cette règle rendait toute la page invisible (aperçu blanc) */
+  html:not(.bx-impression) body * { visibility: hidden; }
+  html:not(.bx-impression) #incHistorique, html:not(.bx-impression) #incHistorique * { visibility: visible; }
+  html:not(.bx-impression) #incHistorique { position: absolute; inset: 0 auto auto 0; width: 100%; }
   #incHistorique .inc-barre.releve-barre, #incHistorique .inc-actions-rapport button, #incHistorique .inc-plus { display: none !important; }
 }
 

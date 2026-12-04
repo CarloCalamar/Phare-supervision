@@ -162,6 +162,13 @@ function New-ParcDemo {
     $parc['10.20.254.250'] = $ond
     $parc['10.20.254.240'] = New-SwitchDemo -Ip '10.20.254.240' -Nom 'SW-CŒUR' -Site $salle -Maitre $false -Ports 26 -Maintenant $Maintenant
     $parc['10.20.254.254'] = New-RouteurDemo -Site $salle -Maintenant $Maintenant
+    # (lot 205) la salle câblée sur SW-CŒUR : la vue « Branchements » y tire un câble par équipement de baie
+    $coeur = $parc['10.20.254.240']; $pS = 2
+    foreach ($ipS in @($parc.Keys | Where-Object { $_ -like '10.20.254.*' -and $_ -ne '10.20.254.240' } | Sort-Object { [version]$_ })) {
+        $rS = $parc[$ipS]; $porte = if ($rS.type -eq 'Routeur') { 24 } else { $pS++; $pS }
+        $rS.branchement = [ordered]@{ switch = $coeur.nom; switchIp = $coeur.ip; port = [string]$porte; alias = $(if ($rS.type -eq 'Routeur') { 'Routeur' } else { '' }); partage = 1; vitesse = 1000; vu = $iso; cache = $false; source = 'demo' }
+    }
+    $coeur.demo.portRouteur = 24
 
     # les sites
     $i = 0
@@ -224,7 +231,7 @@ function New-ParcDemo {
         $m = $sws[0]
         $parc["10.20.$n.254"].branchement = [ordered]@{ switch = $m.nom; switchIp = $m.ip; port = [string]$m.demo.portRouteur; alias = 'Routeur'; partage = 1; vitesse = 1000; vu = $iso; cache = $false; source = 'demo' }
         # un second switch : derrière le maître
-        if ($sws.Count -gt 1) { $sws[1].branchement = [ordered]@{ switch = $m.nom; switchIp = $m.ip; port = '25'; alias = 'Liaison ' + $sws[1].nom; partage = 12; vitesse = 1000; vu = $iso; cache = $false; source = 'demo' } }
+        if ($sws.Count -gt 1) { $sws[1].branchement = [ordered]@{ switch = $m.nom; switchIp = $m.ip; port = $(if ([int]$m.demo.ports -gt 10) { '25' } else { [string]([int]$m.demo.ports - 1) }); alias = 'Liaison ' + $sws[1].nom; partage = 12; vitesse = 1000; vu = $iso; cache = $false; source = 'demo' } }
     }
     # quelques machines suivies de près, d'emblée (le suivi rapproché de l'accueil)
     foreach ($ipE in '10.20.254.12', '10.20.1.240', '10.20.6.200', '10.20.254.250') { if ($parc.Contains($ipE)) { $parc[$ipE].epingle = $true } }
@@ -350,11 +357,18 @@ function Get-DetailSwitchDemo {
         if (-not $parPort.ContainsKey($k)) { $parPort[$k] = [System.Collections.Generic.List[object]]::new() }
         $parPort[$k].Add($h)
     }
+    # (lot 205) les voisins LLDP : le maître voit son secondaire (sa prise montante), le secondaire voit le maître
+    $voisins = [System.Collections.Generic.List[object]]::new()
+    foreach ($o in @($Hotes.Values)) {
+        if (-not $o.Contains('demo') -or -not $o.demo -or [string]$o.demo.genre -ne 'switch' -or [string]$o.ip -eq $ip -or [int]$o.demo.site -ne [int]$b.site) { continue }
+        if ($o.Contains('branchement') -and $o.branchement -and [string]$o.branchement.switchIp -eq $ip) { $voisins.Add([ordered]@{ ifIndex = [int]$o.branchement.port; ip = [string]$o.ip; mac = [string]$o.mac; nom = [string]$o.nom; portDistant = [string]$o.demo.ports }) }
+        elseif ($Rec.Contains('branchement') -and $Rec.branchement -and [string]$Rec.branchement.switchIp -eq [string]$o.ip) { $voisins.Add([ordered]@{ ifIndex = [int]$b.ports; ip = [string]$o.ip; mac = [string]$o.mac; nom = [string]$o.nom; portDistant = [string]$Rec.branchement.port }) }
+    }
     $ports = [System.Collections.Generic.List[object]]::new()
     for ($i = 1; $i -le [int]$b.ports; $i++) {
         $k = [string]$i; $sur = if ($parPort.ContainsKey($k)) { @($parPort[$k]) } else { @() }
         $vivant = @($sur | Where-Object { [string]$_.etat -eq 'ok' })
-        $montante = (-not $b.maitre -and $i -eq [int]$b.ports) -or ($b.maitre -and [int]$b.ports -gt 10 -and $i -eq 25)
+        $montante = (-not $b.maitre -and $i -eq [int]$b.ports) -or ($b.maitre -and [int]$b.ports -gt 10 -and $i -eq 25) -or ($b.maitre -and [int]$b.ports -le 10 -and $i -eq [int]$b.ports - 1 -and @($parPort[[string]$i]).Count)
         $up = ($vivant.Count -gt 0) -or $montante -or (($i * 7 + [int]$b.site) % 5 -eq 0 -and $i -lt [int]$b.ports - 2)
         $borne = @($sur | Where-Object { $_.type -eq 'Borne Wi-Fi' }).Count -gt 0
         $routeur = @($sur | Where-Object { $_.type -eq 'Routeur' }).Count -gt 0
@@ -365,17 +379,22 @@ function Get-DetailSwitchDemo {
             else { $z = Get-BruitDemo "$ip|$i" ([long]((Get-Date) - [datetime]'2026-01-01').TotalMinutes / 5); $kIn = [int](20 + 900 * $z); $kOut = [int](10 + 300 * $z) }
         }
         $poeW = if ($borne -and $up) { [double]($sur | Where-Object { $_.type -eq 'Borne Wi-Fi' } | Select-Object -First 1).unifi.poeW } else { $null }
+        # (lot 205) des VLAN variés : liaisons et routeur en trunk (1 natif, 20/30/100 étiquetés), bornes (20/30), téléphones (100)
+        $vN = 1; $vE = @()
+        if ($routeur -or $montante) { $vE = @(20, 30, 100) } elseif ($borne) { $vE = @(20, 30) } elseif ($up -and -not $sur.Count) { $vN = 100 }
+        $vois = $voisins | Where-Object { [int]$_.ifIndex -eq $i } | Select-Object -First 1
         $ports.Add([ordered]@{
                 index = $i; nom = $k; alias = $(if ($routeur) { 'Routeur' } elseif ($montante) { 'Liaison' } elseif ($borne) { 'Borne Wi-Fi' } else { '' }); up = [bool]$up
                 vitesse = $(if ($up) { 1000 } else { $null }); duplex = $(if ($up) { 'full' } else { $null }); vitesseRef = 1000; lent = $false
                 kbpsIn = $kIn; kbpsOut = $kOut; charge = $(if ($null -ne $kIn) { [int][math]::Round([math]::Max($kIn, [int]$kOut) / 10000) } else { $null })
                 erreursH = $(if ($up) { 0 } else { $null }); erreursTotal = 0; macs = $(if ($montante) { 12 } else { $sur.Count }); uplink = [bool]$montante; borne = $borne; boucle = ''
-                voisin = ''; nbVoisins = 0; voisinIp = ''; cache = $false; poe = ($null -ne $poeW); poeW = $poeW
-                vlanNatif = 1; coupe = $false; vlansSans = [int[]]@(1); vlansEtiq = [int[]]@($(if ($borne) { 20 } else { @() }))
+                voisin = $(if ($vois) { [string]$vois.nom } else { '' }); nbVoisins = $(if ($vois) { 1 } else { 0 }); voisinIp = $(if ($vois) { [string]$vois.ip } else { '' }); cache = $false; poe = ($null -ne $poeW); poeW = $poeW
+                vlanNatif = $vN; coupe = $false; vlansSans = [int[]]@($vN); vlansEtiq = [int[]]@($vE)
                 machines = @($sur | ForEach-Object { [ordered]@{ ip = [string]$_.ip; nom = [string]$_.nom } })
             })
     }
-    return [ordered]@{ ip = $ip; resume = $Rec.portsResume; poe = $Rec.poe; materiel = $null; voisins = @(); vlans = @([ordered]@{ id = 1; nom = 'Bureautique' }, [ordered]@{ id = 20; nom = 'Wi-Fi' }); ports = $ports.ToArray() }
+    return [ordered]@{ ip = $ip; resume = $Rec.portsResume; poe = $Rec.poe; materiel = $null; voisins = @($voisins)
+        vlans = @([ordered]@{ id = 1; nom = 'Bureautique' }, [ordered]@{ id = 20; nom = 'Wi-Fi' }, [ordered]@{ id = 30; nom = 'Invités' }, [ordered]@{ id = 100; nom = 'Téléphonie' }); ports = $ports.ToArray() }
 }
 
 # --- les conteneurs Docker de la machine (ce qu'écrirait la tâche planifiée de l'hôte) : une liste fraîche à chaque tour ---

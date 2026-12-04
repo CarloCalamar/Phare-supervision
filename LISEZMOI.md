@@ -377,16 +377,19 @@ appareils ») et **où il se règle** dans le contrôleur. Sans site modèle, ou
 attendue** se choisit réglage par réglage dans la page ; la comparaison est refaite
 aussitôt et la page l'affiche dans les secondes qui suivent.
 
-### Branchements : qui est branché où
+### Branchements : le schéma de baie de chaque bâtiment
 
 Le plan d'un site garde sa présentation, et un bouton **Branchements** montre le
-même site en arbre, comme la topologie UniFi : routeur, switchs et leurs ports,
-bornes et leurs clients Wi-Fi, avec le SSID, le signal et les débits. L'arbre
-réutilise les liaisons que le plan connaît déjà (LLDP, contrôleur, tables
-d'adresses, convention d'adressage). Ce qui n'est pas sûr le dit : « port ? »
-quand le contrôleur voit un appareil derrière un switch qu'il ne connaît pas,
-plusieurs appareils sur une même prise regroupés (un petit switch est derrière),
-et « Sans port connu » pour le reste.
+bâtiment comme un schéma de baie. Chaque switch y est en façade, port par port,
+aux couleurs de ses VLAN (natif et étiquetés, lus en SNMP ou au contrôleur UniFi).
+Les autres équipements de baie (routeurs, serveurs, NAS, onduleurs) sont en cartes,
+et des câbles tirés d'un port à l'autre portent une pastille numérotée et le débit.
+Dessous, le tableau des liaisons indique si les VLAN sont les mêmes aux deux bouts,
+et un second tableau donne les ports du switch choisi, avec ce qui y est branché.
+La disposition se fait à la souris : déplacer les équipements, ajouter des
+**baies** (encarts nommés que l'on dimensionne, et qui emmènent leur contenu).
+Elle est commune à tous, gardée par bâtiment (`donnees/disposition-branchements.json`).
+Les liaisons, elles, se relisent toutes seules et suivent les équipements.
 
 ### SNMP par défaut : un seul bloc, l'urgent d'abord
 

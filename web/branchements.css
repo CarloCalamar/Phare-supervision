@@ -1,4 +1,4 @@
-/* (lot 183) la vue « Branchements » du plan d'un site (branchements.js) : l'arbre façon UniFi, sur une toile à déplacer et zoomer */
+/* (lot 183) la bascule « Plan | Branchements » du plan d'un site */
 .pl-vues { flex: none; display: inline-flex; gap: 0; border: 1px solid var(--bord-fort); border-radius: 10px; overflow: hidden; margin-top: 2px; }
 .pl-vues button { padding: 6px 14px; border: 0; background: var(--fond-carte); color: var(--texte-doux); font: inherit; font-size: 13px; cursor: pointer; }
 .pl-vues button + button { border-left: 1px solid var(--bord-fort); }
@@ -6,59 +6,172 @@
 .pl-vues button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pl-vues[hidden] { display: none; }
 
-.bc { display: grid; gap: 8px; }
-.bc-barre { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.bc-btn { padding: 4px 11px; border-radius: 8px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 12.5px; cursor: pointer; }
-.bc-btn:hover { border-color: var(--accent); }
-.bc-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.bc-zoom { min-width: 48px; text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--texte-doux); }
-.bc-resume { margin-left: auto; font-size: 12.5px; color: var(--texte-faible); }
-.bc-aide { margin: 0; font-size: 12px; color: var(--texte-faible); }
-.bc-toile {
-  height: max(480px, calc(100vh - 250px)); overflow: auto; border: 1px solid var(--bord); border-radius: 12px; cursor: grab; touch-action: none;
-  background: radial-gradient(circle, color-mix(in srgb, var(--texte-faible) 22%, transparent) 1px, transparent 1.2px) 0 0 / 18px 18px, var(--fond-doux);
-  padding: 18px; user-select: none; overscroll-behavior: contain;
+/* (lot 205) la vue « Branchements » d'un bâtiment (branchements.js) : façades des switchs, câbles port à port, baies */
+.bx { display: grid; gap: 10px; }
+.bx-barre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.bx-groupe { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bx-btn { padding: 5px 12px; border-radius: 8px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 12.5px; cursor: pointer; }
+.bx-btn:hover:not(:disabled) { border-color: var(--accent); }
+.bx-btn:disabled { opacity: .55; cursor: not-allowed; }
+.bx-btn:focus-visible, .bx-port:focus-visible, .bx-vchip:focus-visible, .bx-nom:focus-visible, .bx-fiche:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bx-btn-fort { background: var(--accent); border-color: var(--accent); color: var(--accent-encre); font-weight: 600; }
+.bx-zoom { min-width: 46px; text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--texte-doux); }
+.bx-resume { margin-left: auto; font-size: 12.5px; color: var(--texte-faible); }
+.bx-msg { font-size: 12.5px; color: var(--texte-faible); }
+.bx-muet { color: var(--texte-faible); }
+.bx-oui { color: var(--ok, #1b7f4b); font-weight: 600; }
+.bx-non { color: var(--critique, #c62828); font-weight: 600; }
+.bx-lent { color: #b45309; font-weight: 600; }
+:root[data-theme="dark"] .bx-lent { color: #fbbf24; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bx-lent { color: #fbbf24; } }
+.bx-mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .92em; }
+
+/* (lot 212) le code couleur de la Fondation : rocade en bleu, PoE en jaune — un ton par thème (lisible sur les deux fonds) */
+/* (lot 213 bis, « ça pique un peu les yeux ») des tons un peu adoucis, toujours francs : bleu et jaune restent reconnaissables */
+.bx { --bx-rocade: #3d6fd1; --bx-poe: #c99a22; --bx-poe-fond: #f5d364; --bx-poe-encre: #2a2000; }
+:root:not([data-theme="light"]) .bx { @media (prefers-color-scheme: dark) { --bx-rocade: #5b8def; --bx-poe: #dcb13e; --bx-poe-fond: #d9b44a; } }
+:root[data-theme="dark"] .bx { --bx-rocade: #5b8def; --bx-poe: #dcb13e; --bx-poe-fond: #d9b44a; }
+.bx-pv { display: inline-flex; gap: 2px; margin-left: 4px; }
+.bx-pv i { width: 7px; height: 7px; border-radius: 2px; }
+.bx-code { display: flex; flex-wrap: wrap; gap: 6px; }
+.bx-cchip { display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px 3px 8px; border-radius: 999px; border: 1px solid var(--bord); background: var(--fond-carte); color: var(--texte); font-size: 12.5px; }
+.bx-cchip i { width: 22px; height: 5px; border-radius: 3px; background: var(--k); }
+.bx-c-rocade { --k: var(--bx-rocade); }
+.bx-c-poe { --k: var(--bx-poe); }
+/* (lot 212) le routeur ressort : cadre épais, fond teinté et halo à la couleur des rocades ; ses prises cerclées */
+.bx-carte.bx-routeur { border: 2.5px solid var(--bx-rocade); background: color-mix(in srgb, var(--bx-rocade) 13%, var(--fond-carte)); box-shadow: 0 0 0 5px color-mix(in srgb, var(--bx-rocade) 22%, transparent); }
+.bx-carte.bx-routeur .bx-tx b { font-size: 15px; }
+.bx-routeur-tx { color: var(--bx-rocade) !important; font-weight: 700; }
+.bx-ports .bx-port.bx-vers-routeur { box-shadow: 0 0 0 2px var(--fond-carte), 0 0 0 4.5px var(--bx-rocade); z-index: 1; }
+.bx-c-routeur i { width: 14px !important; height: 10px !important; border-radius: 3px; background: color-mix(in srgb, var(--bx-rocade) 13%, var(--fond-carte)) !important; box-shadow: 0 0 0 2px var(--bx-rocade); }
+.bx-papier { padding: 4px 6px; border-radius: 8px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 13px; }
+/* (lot 213 bis, « les ports en full jaune, je ne suis pas fan ») un VOYANT PoE, comme sur le switch : un point jaune dans le coin */
+.bx-ports .bx-port.bx-poe::after { content: ""; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--bx-poe); box-shadow: 0 0 0 1px var(--fond-carte); }
+.bx-legende { display: grid; gap: 4px; }
+.bx-vlans { display: flex; flex-wrap: wrap; gap: 6px; }
+.bx-vchip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 7px; border-radius: 999px; border: 1px solid var(--bord); background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 12.5px; cursor: pointer; }
+.bx-vchip i { width: 11px; height: 11px; border-radius: 3px; background: var(--c); }
+.bx-vchip b { font-variant-numeric: tabular-nums; }
+.bx-vchip span { color: var(--texte-doux); }
+.bx-vchip.bx-masque { opacity: .45; text-decoration: line-through; }
+.bx-lire { margin: 0; font-size: 12px; color: var(--texte-faible); }
+
+.bx-toile {
+  position: relative; height: max(560px, calc(100vh - 190px)); overflow: auto; border: 1px solid var(--bord); border-radius: 12px; cursor: grab; touch-action: none;
+  background: var(--fond-doux); user-select: none; overscroll-behavior: contain;
+  /* (lot 211) étirable par son coin (bas à droite) */
+  resize: vertical; min-height: 320px;
 }
-.bc-toile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.bc-toile.bc-glisse { cursor: grabbing; }
-.bc-toile.bc-glisse .bc-n { pointer-events: none; }
+.bx-toile.bx-glisse { cursor: grabbing; }
+.bx-toile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bx-dim { position: relative; }
+.bx-plan { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.bx-cables { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; overflow: visible; }
 
-/* l'arbre : des listes imbriquées, les traits dessinés par ::before / ::after */
-.bc-arbre { --ligne: color-mix(in srgb, var(--accent) 70%, transparent); --h: 22px; width: max-content; min-width: 100%; }
-.bc-arbre ul { display: flex; justify-content: center; padding: var(--h) 0 0; margin: 0; position: relative; }
-.bc-arbre > ul { padding-top: 0; justify-content: flex-start; gap: 60px; }
-.bc-arbre li { list-style: none; position: relative; padding: var(--h) 5px 0; display: flex; flex-direction: column; align-items: center; }
-.bc-arbre > ul > li { padding-top: 0; }
-.bc-arbre li::before, .bc-arbre li::after { content: ''; position: absolute; top: 0; right: 50%; width: 50%; height: var(--h); border-top: 2px solid var(--ligne); }
-.bc-arbre li::after { right: auto; left: 50%; border-left: 2px solid var(--ligne); }
-.bc-arbre li:only-child::before { display: none; } .bc-arbre li:only-child::after { border-top: 0; border-radius: 0; }
-.bc-arbre li:first-child::before, .bc-arbre li:last-child::after { border: 0 none; }
-.bc-arbre li:last-child::before { border-right: 2px solid var(--ligne); border-radius: 0 6px 0 0; }
-.bc-arbre li:first-child::after { border-radius: 6px 0 0 0; }
-.bc-arbre ul ul::before { content: ''; position: absolute; top: 0; left: 50%; height: var(--h); border-left: 2px solid var(--ligne); }
-.bc-arbre > ul > li::before, .bc-arbre > ul > li::after { display: none; }
-/* un lien supposé (adressage) ou une prise inconnue : en pointillés */
-.bc-arbre li.bc-li-incertain::after { border-left-style: dashed; }
+/* une baie : un encart nommé, sous les équipements */
+.bx-baie { position: absolute; z-index: 2; border: 1.5px dashed var(--bord-fort); border-radius: 12px; background: color-mix(in srgb, var(--texte-faible) 7%, transparent); }
+.bx-baie-tete { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texte-doux); }
+.bx-baie-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bx-baie-sup, .bx-baie-taille { display: none; }
+.bx-edition .bx-baie { border-color: var(--accent); }
+.bx-edition .bx-baie-tete { cursor: move; }
+.bx-edition .bx-baie-sup { display: inline-grid; place-items: center; margin-left: auto; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte-doux); cursor: pointer; font-size: 13px; line-height: 1; }
+.bx-edition .bx-baie-taille { display: block; position: absolute; right: -1px; bottom: -1px; width: 16px; height: 16px; border-right: 3px solid var(--accent); border-bottom: 3px solid var(--accent); border-bottom-right-radius: 10px; cursor: nwse-resize; }
+.bx-baie-saisie { font: inherit; text-transform: none; letter-spacing: 0; font-weight: 600; padding: 1px 6px; border: 1px solid var(--accent); border-radius: 6px; background: var(--fond-carte); color: var(--texte); width: 70%; }
 
-/* une case */
-.bc-n { position: relative; display: grid; justify-items: center; gap: 2px; width: 124px; padding: 4px 3px 6px; border-radius: 10px; cursor: pointer; }
-.bc-n:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.bc-n[data-t="Equipement reseau"], .bc-n[data-t="Routeur"], .bc-n.bc-racine { background: color-mix(in srgb, var(--accent) 10%, var(--fond-carte)); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--bord)); }
-.bc-n[data-pseudo] { border-style: dashed; cursor: default; }
-.bc-groupe, .bc-sans { border: 1px dashed var(--bord-fort); background: var(--fond-carte); }
-.bc-lien { padding: 0 6px; border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--bord)); border-radius: 5px; font-size: 10.5px; color: var(--accent); background: var(--fond-carte); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
-.bc-lien.bc-wifi { border-color: color-mix(in srgb, var(--texte-faible) 60%, var(--bord)); color: var(--texte-doux); }
-.bc-lien.bc-incertain { border-style: dashed; color: var(--texte-faible); }
-.bc-ic { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--fond-carte); border: 2px solid var(--bord-fort); font-size: 17px; line-height: 1; }
-.bc-n[data-etat="ok"] .bc-ic { border-color: color-mix(in srgb, var(--etat-ok) 70%, var(--bord)); }
-.bc-n[data-etat="alerte"] .bc-ic { border-color: var(--etat-alerte); }
-.bc-n[data-etat="critique"] .bc-ic { border-color: var(--etat-critique); box-shadow: 0 0 0 2px color-mix(in srgb, var(--etat-critique) 25%, transparent); }
-.bc-n[data-etat="eteint"] .bc-ic, .bc-n[data-etat="muet"] .bc-ic { opacity: .55; }
-.bc-nom { font-size: 12px; font-weight: 700; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texte); }
-.bc-sous { font-size: 10.5px; color: var(--texte-faible); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.bc-sous[data-sig="bon"] { color: var(--etat-ok); } .bc-sous[data-sig="moyen"] { color: var(--etat-alerte); } .bc-sous[data-sig="faible"] { color: var(--etat-critique); font-weight: 600; }
-.bc-debit { display: flex; gap: 6px; font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.bc-bas { color: var(--accent); } .bc-haut { color: var(--texte-doux); }
-.bc-tog { margin-top: 2px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte-doux); font: inherit; font-size: 10.5px; cursor: pointer; }
-.bc-tog:hover { border-color: var(--accent); color: var(--texte); }
-.bc-tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* un équipement : la façade d'un switch, ou une carte */
+.bx-n { position: absolute; z-index: 3; }
+.bx-edition .bx-n { cursor: move; }
+.bx-edition .bx-n.bx-prise { box-shadow: 0 0 0 3px var(--accent); z-index: 5; }
+.bx-facade { background: var(--fond-carte); border: 1px solid var(--bord-fort); border-radius: 10px; padding: 8px 11px 11px; width: max-content; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.bx-facade.bx-choisi { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.bx-tete { display: flex; align-items: baseline; gap: 8px; margin-bottom: 7px; }
+.bx-pastille { width: 8px; height: 8px; border-radius: 50%; background: var(--texte-faible); flex: none; align-self: center; }
+.bx-n[data-etat="ok"] .bx-pastille { background: var(--ok, #1b7f4b); }
+.bx-n[data-etat="alerte"] .bx-pastille { background: var(--alerte, #b45309); }
+.bx-n[data-etat="critique"] .bx-pastille, .bx-n[data-etat="injoignable"] .bx-pastille { background: var(--critique, #c62828); }
+.bx-nom { border: 0; background: none; padding: 0; font: inherit; font-size: 13.5px; font-weight: 700; color: var(--texte); cursor: pointer; }
+.bx-nom:hover { color: var(--accent); }
+.bx-sous { font-size: 11.5px; color: var(--texte-faible); white-space: nowrap; }
+.bx-fiche { margin-left: auto; border: 1px solid var(--bord); border-radius: 6px; background: var(--fond-doux); color: var(--texte-doux); font-size: 11px; padding: 0 6px; cursor: pointer; }
+.bx-nonlu { font-size: 12px; color: var(--texte-faible); padding: 4px 0 0; }
+.bx-ports { display: flex; gap: 5px; }
+.bx-ports.bx-deux { display: grid; grid-auto-flow: column; gap: 6px 5px; }
+/* (lot 210-211) les cadres d'un agrégat (« LAG », trait plein) et des bornes regroupées (« N bornes », tirets à la couleur du
+   câble) : un contour qui suit exactement leurs prises (branchements.js : tracerCadres), par-dessus la façade */
+.bx-ports { position: relative; }
+.bx-cadres { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1; }
+.bx-cadres path { fill: none; stroke: var(--gc); stroke-width: 2; stroke-linejoin: round; }
+.bx-cadres .bx-cadre-grp { stroke-dasharray: 6 4; }
+.bx-cadre-tx { position: absolute; z-index: 2; transform: translate(-50%, -55%); padding: 0 5px; border-radius: 4px; background: var(--gc); color: var(--fond-carte); font: 700 8.5px/13px system-ui, sans-serif; letter-spacing: .02em; white-space: nowrap; pointer-events: none; }
+.bx-port.bx-agrege { border-style: double; border-width: 3px; }
+.bx-port { position: relative; width: 30px; height: 26px; padding: 0 0 3px; border-radius: 4px; border: 2px solid var(--c); background: var(--fond-doux); color: var(--texte); font: 600 10.5px/1 system-ui, sans-serif; display: grid; place-items: center; cursor: pointer; font-variant-numeric: tabular-nums; }
+.bx-port.bx-actif { background: color-mix(in srgb, var(--c) 18%, var(--fond-carte)); }
+.bx-port.bx-eteint { border: 1px dashed var(--bord-fort); color: var(--texte-faible); }
+.bx-port.bx-coupe::after { content: ""; position: absolute; inset: 3px; background: linear-gradient(135deg, transparent 46%, #e5484d 46%, #e5484d 54%, transparent 54%); }
+.bx-etq { position: absolute; left: 2px; right: 2px; bottom: 2px; height: 4px; display: flex; gap: 1px; border-radius: 1px; overflow: hidden; }
+.bx-etq i { flex: 1; }
+.bx-haut { position: absolute; top: -8px; right: -5px; font-size: 9px; color: #fff; background: var(--accent); border-radius: 3px; padding: 0 3px; line-height: 12px; }
+.bx-edition .bx-port { cursor: move; }
+
+.bx-carte { display: flex; align-items: center; gap: 9px; min-width: 190px; max-width: 260px; padding: 8px 12px; background: var(--fond-carte); border: 1px solid var(--bord-fort); border-radius: 10px; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); cursor: pointer; }
+.bx-carte:hover { border-color: var(--accent); }
+.bx-carte .bx-ic { font-size: 18px; }
+.bx-tx { display: grid; min-width: 0; }
+.bx-tx b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bx-carte .bx-pastille { margin-left: auto; }
+
+/* la pastille d'un câble : son numéro et son débit */
+.bx-pastille-c { position: absolute; z-index: 4; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 6px; padding: 2px 9px 2px 3px; border-radius: 999px; background: var(--fond-carte); border: 1px solid var(--bord); font-size: 11.5px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .1); pointer-events: auto; }
+.bx-trunk { font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--texte-faible); }
+.bx-rond { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--accent-encre); font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.bx-bulle { position: fixed; z-index: 60; max-width: 340px; background: var(--fond-carte); color: var(--texte); border: 1px solid var(--bord-fort); border-radius: 10px; padding: 9px 12px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); pointer-events: none; }
+.bx-bulle[hidden] { display: none; }
+.bx-bulle b { display: block; margin-bottom: 3px; }
+.bx-bulle div + div { margin-top: 2px; }
+.bx-vl { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bx-vl::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--c); }
+
+/* les tableaux : liaisons, ports du switch choisi */
+.bx-titre { margin: 8px 0 0; font-size: 14px; }
+.bx-tableau { overflow-x: auto; border: 1px solid var(--bord); border-radius: 10px; background: var(--fond-carte); }
+.bx-tableau table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bx-tableau th { text-align: left; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--texte-faible); padding: 7px 10px; border-bottom: 1px solid var(--bord); white-space: nowrap; }
+.bx-tableau td { padding: 7px 10px; border-bottom: 1px solid var(--bord); vertical-align: top; }
+.bx-tableau tr:last-child td { border-bottom: 0; }
+.bx-tableau > p { margin: 10px 12px; font-size: 13px; }
+.bx-liaisons td:nth-child(2) { white-space: nowrap; }
+.bx-num { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bx-vlans-l { display: flex; flex-wrap: wrap; gap: 2px 0; }
+.bx-ports-t { display: grid; gap: 8px; }
+.bx-ports-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 6px; }
+.bx-ports-tete h4 { margin: 0; font-size: 14px; }
+.bx-inactifs { margin-left: auto; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.bx-tableau tr.bx-inactif td { color: var(--texte-faible); }
+.bx-tableau tr.bx-flash td { background: color-mix(in srgb, var(--accent) 14%, transparent); transition: background .2s; }
+.bx-etat { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.bx-etat::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--texte-faible); }
+.bx-etat.bx-up::before { background: var(--ok, #1b7f4b); }
+.bx-br + .bx-br { margin-top: 2px; }
+@media (max-width: 640px) { .bx-resume { margin-left: 0; } .bx-toile { height: 70vh; } }
+
+/* (lot 208) l'impression : la vue seule dans la page, en clair, le plan cadré sur son contenu (branchements.js : imprimer) */
+.bx-imp-tete { display: none; }
+@media print {
+  @page { size: landscape; margin: 12mm; }
+  html.bx-impression body > *:not(.bx-imprime) { display: none !important; }
+  html.bx-impression, html.bx-impression body { background: #fff !important; }
+  html.bx-impression body { margin: 0 !important; padding: 0 !important; display: block !important; }
+  .bx-imprime { display: block !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html.bx-impression .bx-imprime, html.bx-impression .bx-imprime * { visibility: visible !important; }
+  .bx-imprime .bx-imp-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 6px; font-size: 12px; color: #5f6875; }
+  .bx-imprime .bx-imp-tete b { font-size: 17px; color: #16191d; }
+  .bx-imprime .bx-barre, .bx-imprime .bx-ports-t, .bx-imprime .bx-fiche, .bx-imprime .bx-baie-sup, .bx-imprime .bx-baie-taille, .bx-imprime .bx-vchip.bx-masque { display: none !important; }
+  /* (lot 211, « il manque des équipements, ce n'est pas au milieu, c'est petit ; je n'ai besoin que du schéma et de la légende
+     au-dessus ») le tableau des liaisons, plus large que la feuille (ses textes ne passent pas à la ligne), faisait RÉDUIRE
+     toute la page par le navigateur pour l'y faire entrer : il n'est plus imprimé ; rien ne déborde de la largeur de la page */
+  .bx-imprime .bx-titre, .bx-imprime .bx-liaisons { display: none !important; }
+  html.bx-impression body, .bx-imprime { width: auto !important; min-width: 0 !important; max-width: 100% !important; overflow: hidden !important; }
+  .bx-imprime .bx-toile { height: auto !important; overflow: hidden !important; resize: none !important; border: 1px solid #e2e5e9; background: #fff !important; break-inside: avoid; }
+}

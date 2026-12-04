@@ -335,8 +335,34 @@ function ConvertTo-AppareilsUnifi {
                     active = $(if ($null -ne (& $reglage 'enable')) { [bool](& $reglage 'enable') } else { $true })
                     opMode = [string](& $reglage 'op_mode')
                     poeMode = [string](& $reglage 'poe_mode')
+                    # (lot 209, « les ports 23 et 24 sont en agrégat pour un lien logique de 2 Gb/s ») le port maître d'un
+                    # membre d'agrégat (aggregated_by = son index ; false sur le maître et hors agrégat)
+                    agregePar = $(if ($p.aggregated_by -is [bool] -or $null -eq $p.aggregated_by) { 0 } else { [int]$p.aggregated_by })
+                    membreAgregat = [bool]$p.lag_member
                 }
             })
+        # (lot 209, SW0108 de la DG, port 24) Un membre d'agrégat n'a pas de réglage à lui : il suit son port maître. Sa table
+        # gardait la valeur par défaut « forward: all », lue comme « tous les VLAN étiquetés », alors que le maître (port 23)
+        # suit le profil « Switch default » de la DG — VLAN 1 seul (block_all). Il prend donc le réglage du maître, et chacun
+        # connaît son agrégat (les index de ses prises).
+        $parIndex = @{}; foreach ($pa in $ports) { $parIndex[[int]$pa.index] = $pa }
+        $agregats = @{}
+        foreach ($pa in $ports) {
+            $m = if ($pa.agregePar -gt 0) { $pa.agregePar } elseif ($pa.membreAgregat -or $pa.opMode -eq 'aggregate') { [int]$pa.index } else { 0 }
+            if ($m -le 0) { continue }
+            if (-not $agregats.ContainsKey($m)) { $agregats[$m] = [System.Collections.Generic.List[int]]::new() }
+            $agregats[$m].Add([int]$pa.index)
+        }
+        foreach ($m in @($agregats.Keys)) {
+            $membres = @($agregats[$m] | Sort-Object -Unique)
+            if ($membres.Count -lt 2 -or -not $parIndex.ContainsKey($m)) { continue }
+            $maitre = $parIndex[$m]
+            foreach ($i in $membres) {
+                $pa = $parIndex[$i]
+                $pa.agregat = [ordered]@{ maitre = $m; ports = [int[]]$membres }
+                if ($i -ne $m) { $pa.confPort = $maitre.confPort; $pa.confTable = $maitre.confTable }
+            }
+        }
         # Une boucle sur le switch lui-même : un câble entre deux de ses prises. Il
         # reçoit alors ses propres annonces LLDP (son adresse comme voisin), sur
         # chacune des deux prises (SW0110 : ports 11 et 19, le 03/11).
@@ -350,6 +376,15 @@ function ConvertTo-AppareilsUnifi {
                 $autre = @($surMoi | Where-Object { $_ -ne [int]$pb.index })
                 $pb.boucle = $(if ($autre.Count) { [string]$autre[0] } else { 'même switch' })
             }
+        }
+        # (lot 209, « la baie réseau scolaire du lycée, avec le switch scolaire et tout ») le voisin LLDP de chaque prise, même un
+        # switch que le contrôleur ne gère pas : le Netgear du réseau scolaire, port g3, sur le port 2 du Flex .28 du lycée
+        foreach ($l in @($d.lldp_table)) {
+            if (-not $l -or -not $l.chassis_id -or -not $l.local_port_idx) { continue }
+            $mc = ([string]$l.chassis_id).ToLowerInvariant() -replace '-', ':'
+            if ($mc -eq $moi -or $mc -notmatch '^([0-9a-f]{2}:){5}[0-9a-f]{2}$') { continue }
+            $pl = @($ports | Where-Object { [int]$_.index -eq [int]$l.local_port_idx })[0]
+            if ($pl) { $pl.lldp = [ordered]@{ mac = $mc; port = [string]$l.port_id; nom = [string]$(if ($l.system_name) { $l.system_name } elseif ($l.chassis_name) { $l.chassis_name } else { '' }) } }
         }
         # les radios d'une borne : bande, canal, occupation du canal (tout ce qui
         # l'occupe, voisins compris), clients — et (05/11) la largeur du canal et la
@@ -653,11 +688,15 @@ function ConvertTo-PortsUnifi {
                 kbpsIn = $(if ($p.operUp) { $p.kbpsIn } else { $null }); kbpsOut = $(if ($p.operUp) { $p.kbpsOut } else { $null }); charge = $charge
                 erreursH = $errH; erreursTotal = [uint64]$p.erreurs
                 macs = [int]$p.macs; uplink = [bool]$p.uplink; borne = [bool]($v -and $v.borne); boucle = [string]$p.boucle; stp = [string]$p.stp
-                voisin = $(if ($v) { [string]$v.nom } else { '' }); nbVoisins = $(if ($v) { 1 } else { 0 }); voisinIp = $(if ($v) { [string]$v.ip } else { '' })
+                voisin = $(if ($v) { [string]$v.nom } elseif ($p.lldp -and $p.lldp.nom) { [string]$p.lldp.nom } else { '' }); nbVoisins = $(if ($v -or $p.lldp) { 1 } else { 0 }); voisinIp = $(if ($v) { [string]$v.ip } else { '' })
+                # (lot 209) le voisin LLDP de la prise, même hors contrôleur (un switch d'un autre réseau) : sa MAC et son port
+                voisinMac = $(if ($p.lldp) { [string]$p.lldp.mac } else { '' }); voisinPort = $(if ($p.lldp) { [string]$p.lldp.port } else { '' })
                 cache = $false; poe = [bool]($p.poeW -gt 0); poeW = $p.poeW
                 # sa configuration (Resolve-VlansUnifi, 06/11)
                 vlanNatif = $p.vlanNatif; coupe = [bool]$p.coupe; profil = [string]$p.profil; poeMode = [string]$p.poeMode
                 vlansSans = [int[]]@($p.vlansSans | Where-Object { $null -ne $_ }); vlansEtiq = [int[]]@($p.vlansEtiq | Where-Object { $null -ne $_ })
+                # (lot 209) l'agrégat dont la prise fait partie : son port maître et ses prises (« 23+24 »)
+                agregat = $(if ($p.agregat) { [ordered]@{ maitre = [int]$p.agregat.maitre; ports = [int[]]@($p.agregat.ports) } } else { $null })
                 # (une liste même pour une seule machine : « $(if …) { @(…) } » la dépliait
                 # en objet seul, et la fiche d'un switch UniFi s'arrêtait dessus — 06/11)
                 machines = @(if ($Machines -and $Machines.ContainsKey($k)) { $Machines[$k] })

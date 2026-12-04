@@ -2266,6 +2266,12 @@ function Resolve-TypeHoteBrut {
         if ($sysDescr -match '(?i)jetdirect|laserjet|officejet|kyocera|lexmark|ricoh|canon|epson|brother|xerox|e-studio') { return 'Imprimante' }
     }
 
+    # 1 bis (lot 211, « comment tu vois une borne Wi-Fi en 10.10.6.107 ? ») le certificat de l'appareil passe son NOM : AP0615
+    # (10.10.6.107) est une imprimante d'étiquettes Zebra ZD421 (certificat « O=Zebra Technologies, CN=ZD421-… », carte
+    # réseau Zebra, page « PRÊTE ») — un vieux nom DNS de borne resté sur une adresse réattribuée
+    $certW = ''; try { if ($Web) { $certW = [string]$Web.certSujet } } catch {}
+    if ($certW -match '(?i)O=Zebra Technologies' -and $certW -match '(?i)CN=(Z[DTQM]|G[KXCT]|ZE)\d') { return 'Imprimante' }
+
     # 2. le nom de l'hôte (et pour l'appel malade, son fabricant) — avant la
     # négociation SMB, qui ferait d'un poste d'appel malade un PC comme un autre
     if (Test-SignatureAppelMalade -Nom $Nom -Fabricant $Fabricant) { return 'Appel malade' }

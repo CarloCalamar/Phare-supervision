@@ -179,6 +179,16 @@
     if (s.length > 48) s = s.slice(0, 48).replace(/\s+\S*$/, '') + '…';
     return s;
   };
+  // (lot 209, « les gros pavés masquent le bouton Plan du bâtiment ») une alerte de la bulle : son problème, pas sa consigne
+  // — ce qui précède « → », sans la liste des CVE entre parenthèses ; deux lignes au plus (CSS), le texte entier au survol
+  function ligneAlerte(a) {
+    const brut = String(a.raison || '');
+    let s = brut.split(/\s+→\s*|\n/)[0].replace(/\s*\((?:CVE|KB)[^)]*\)/g, '').trim();
+    if (s.length > 140) s = s.slice(0, 140).replace(/\s+\S*$/, '') + '…';
+    const p = el('p', 'cg-b-alerte', (a.gravite === 'critique' ? '✕ ' : '! ') + s);
+    if (s !== brut.trim()) p.title = brut;
+    return p;
+  }
   // l'adresse que partagent tous les sites d'un groupe (« 31 Rue de la Providence »), s'il y en a une
   const rue = (a) => String(a || '').replace(/,?\s*\d{5}\b.*$/, '').trim();
   function memeAdresse(ms) {
@@ -363,7 +373,8 @@
       if (sites.length > 1) l1.append(el('strong', null, s.site.nom));
       l1.append(el('span', 'cg-b-etat', s.alertes.length ? s.alertes.length + ' alerte' + (s.alertes.length > 1 ? 's' : '') : 'en ordre'));
       li.append(l1);
-      for (const a of s.alertes.slice(0, 2)) li.append(el('p', 'cg-b-alerte', (a.gravite === 'critique' ? '✕ ' : '! ') + a.raison));
+      for (const a of s.alertes.slice(0, 2)) li.append(ligneAlerte(a));
+      if (s.alertes.length > 2) li.append(el('p', 'cg-b-plus', '+ ' + (s.alertes.length - 2) + ' autre' + (s.alertes.length > 3 ? 's' : '') + ' dans le plan'));
       const ou = s.lieu;
       li.append(el('p', 'cg-b-ou', ou && ou.exact ? '⌖ ' + (ou.adresse || 'adresse enregistrée') : (ou ? 'Au centre de ' + ou.commune + (ou.devine ? ', d’après son nom' : '') + ' — adresse à donner' : 'Pas encore placé')));
       const act = el('p', 'cg-b-actions');
@@ -396,7 +407,8 @@
         el('span', 'cg-b-etat', s.alertes.length ? s.alertes.length + ' alerte' + (s.alertes.length > 1 ? 's' : '') : 'en ordre'));
       b.onclick = () => { fermerBulle(); appel('ouvrirPlanSite', s.site, { reseau: s.site.cidr }); };
       li.append(b);
-      for (const a of s.alertes.slice(0, 2)) li.append(el('p', 'cg-b-alerte', (a.gravite === 'critique' ? '✕ ' : '! ') + a.raison));
+      for (const a of s.alertes.slice(0, 2)) li.append(ligneAlerte(a));
+      if (s.alertes.length > 2) li.append(el('p', 'cg-b-plus', '+ ' + (s.alertes.length - 2) + ' autre' + (s.alertes.length > 3 ? 's' : '') + ' dans le plan'));
       ul.append(li);
     }
     bulle.append(ul);
