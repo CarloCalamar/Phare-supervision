@@ -6152,7 +6152,10 @@ function rendrePlanSite() {
       relectureDetailsPlan = true;
       Promise.all(vieux.map(ip => lireDetailSwitch(ip))).finally(() => { relectureDetailsPlan = false; if (!$('#vuePlan').hidden && sitePlanOrigine) rendrePlanSite(); });
     }
-    const v = window.PhareBranchements.vue(s, eqs, { details, tous: machinesCache, cle: cleDisp, lireDetail: lireDetailSwitch,
+    // (lot 235) la téléphonie du site : l'autocom reconnu à sa prise y prend le nom, l'adresse et l'état de celui que Phare suit
+    const tousTelBx = (dernierEtat && dernierEtat.telephonie) || [];
+    const telBx = { vlan: telProfil().vlan, ici: telephonieDuSite(s, tousTelBx, bat).ici, tous: tousTelBx };
+    const v = window.PhareBranchements.vue(s, eqs, { details, tous: machinesCache, cle: cleDisp, lireDetail: lireDetailSwitch, telephonie: telBx,
       rafraichir: () => { if (!$('#vuePlan').hidden && sitePlanOrigine) rendrePlanSite(); }, ouvrir: (ip) => ouvrirMachineIp(ip) });
     if (corps.firstElementChild !== v || corps.childElementCount !== 1) corps.replaceChildren(v);
     return;

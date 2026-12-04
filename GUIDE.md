@@ -174,8 +174,10 @@ de chez nous ou de chez eux.
   mention « sortie Internet du bâtiment », et les ports où il est branché sont cerclés ; les câbles où ne passe que le
   routeur de **secours** (son nom, ses adresses MAC) sont **estompés**. Les **copieurs** sont aussi au schéma ; ceux dont
   la prise n'est pas connue n'y sont pas, la ligne du résumé les compte (« 2 copieurs sans prise connue », la liste au
-  survol) ; un **autocom** que Phare ne joint pas mais que
-  le contrôleur UniFi voit sous ce nom (« Autocom », « IPBX »…) a sa carte sur sa prise. Les bornes sur des ports qui se suivent sont regroupées
+  survol) ; un **autocom** a sa carte sur sa prise : celui que le contrôleur UniFi voit sous ce nom (« Autocom », « IPBX »…),
+  ou, sans nom, un appareil **Mitel seul dans le VLAN de la téléphonie, que le switch n'alimente pas** (un téléphone Mitel,
+  lui, est en PoE) — la carte prend le nom, l'adresse et l'état de l'autocom que Phare suit pour le site (« Autocom RHJ ·
+  172.16.10.1 · répond »). Le nommer dans UniFi lui donne ce nom-là. Les bornes sur des ports qui se suivent sont regroupées
   (« 13 bornes Wi-Fi », un seul câble, leurs ports sous un cadre en tirets) ; celles dont le port est inconnu (adresse MAC
   inconnue de Phare) en une seule carte « port inconnu ». Une **box usagers** (port seul dans le VLAN des usagers) et les
   **switchs tiers** vus en LLDP ont leur carte ; la box usagers ressort, encadrée à la couleur de son VLAN. Un

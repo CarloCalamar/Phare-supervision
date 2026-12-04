@@ -71,6 +71,24 @@
   };
   // (lot 226) un appareil que le contrôleur UniFi connaît sous un nom de standard téléphonique (l'autocom de la DG)
   const AUTOCOM_RE = /autocom|\bi?pbx\b|\boxe\b|standard t[ée]l|mivoice|\bmx-?one\b/i;
+  // (lot 235, « je n'ai pas l'autocom pour RHJ ? … je veux qu'il apparaisse ») un autocom que personne n'a nommé dans le
+  // contrôleur : un appareil MITEL, SEUL dans le VLAN de la téléphonie (ni VLAN 1, ni étiqueté), que le switch n'alimente pas —
+  // un téléphone Mitel est en PoE, avec le VLAN 100 étiqueté pour le PC branché derrière lui. Compté sur tout le parc le 04/12 :
+  // trois prises, les trois autocoms Mitel des switchs relevés (DG : port 7 de SW0108, déjà nommé ; RHJ : port 2 de SW1003 ;
+  // Ty Massé : port 4), aucun téléphone. Son nom, son adresse et son état : ceux de l'autocom que Phare suit pour ce site (par
+  // sa page d'administration), quand il n'y en a qu'un.
+  const MITEL_RE = /^(00:08:5d|08:00:0f)/;
+  const telSite = { vlan: 100, ici: [], tous: [] };   // posé par vue() (app.js : telephonieDuSite)
+  const autocomSuivi = (ip) => (ip && telSite.tous.find(a => a && a.ip === ip)) || null;
+  function autocomsDuPort(p) {
+    if (!p) return [];
+    const nommes = (Array.isArray(p.hors) ? p.hors : []).filter(h => h && AUTOCOM_RE.test(String(h.nom || '')));
+    if (nommes.length) return nommes.map(h => Object.assign({}, h, { suivi: autocomSuivi(h.ip) }));
+    const mac = String(p.macVue || '').toLowerCase();
+    if (!p.up || p.uplink || poeDe(p) || !MITEL_RE.test(mac) || +p.vlanNatif !== +telSite.vlan || (Array.isArray(p.vlansEtiq) && p.vlansEtiq.length)) return [];
+    const a = telSite.ici.length === 1 ? telSite.ici[0] : null;
+    return [{ nom: a && a.nom ? a.nom : 'Autocom', ip: a ? a.ip : '', mac, fabricant: 'Mitel', vlan: +p.vlanNatif, deduit: true, suivi: a }];
+  }
   const GRILLE = 10, MARGE = 70;
   const BUDGET_TRACES = 150000;   // (lot 225) tracés essayés par dessin, au plus (voir chercher)
   const fr1 = (x) => (Math.round(x * 10) / 10).toLocaleString('fr-FR');
@@ -388,17 +406,20 @@
     if (!(famCachees && famCachees.has('telephonie'))) for (const S of noeuds.slice()) {
       if (!S.facade) continue;
       for (const p of S.ports) {
-        for (const h of (Array.isArray(p.hors) ? p.hors : [])) {
+        // (lot 235) nommé dans le contrôleur, ou reconnu à sa prise (autocomsDuPort)
+        for (const h of autocomsDuPort(p)) {
           // (une machine que Phare connaît sur la même prise ne l'empêche pas, sauf si elle est déjà au schéma : à la DG, 172.16.1.2,
           // un autre Mitel du port 7 que Phare range en « téléphone IP » — sans doute une 2e interface de l'autocom)
           const aussi = (Array.isArray(p.machines) ? p.machines : []).filter(x => x && x.ip);
           if (!h || !AUTOCOM.test(String(h.nom || '')) || aussi.some(x => parIp.has(x.ip))) continue;
           const ip = 'ctrl:' + String(h.mac || h.ip).toLowerCase();
           if (parIp.has(ip)) continue;
-          const t = { ip, m: { ip: h.ip || '', nom: h.nom, type: 'Serveur telephonie', mac: h.mac || '', fabricant: h.fabricant || '', etat: 'inconnu' },
-            d: null, ports: [], facade: false, hors: true, vlan: h.vlan, aussi: aussi.map(x => x.nom && x.nom !== x.ip ? x.nom + ' (' + x.ip + ')' : x.ip) };
+          const sv = h.suivi;
+          const t = { ip, m: { ip: h.ip || '', nom: h.nom, type: 'Serveur telephonie', mac: h.mac || '', fabricant: h.fabricant || '',
+              etat: sv && sv.etat === 'ok' ? 'ok' : 'inconnu', niveau: sv && sv.etat === 'alerte' ? 'alerte' : '' },
+            d: null, ports: [], facade: false, hors: true, deduit: !!h.deduit, suivi: sv || null, vlan: h.vlan, aussi: aussi.map(x => x.nom && x.nom !== x.ip ? x.nom + ' (' + x.ip + ')' : x.ip) };
           noeuds.push(t); parIp.set(ip, t);
-          ajouter(S.ip, p.index, ip, null, 'contrôleur UniFi (appareil nommé « ' + h.nom + ' »)');
+          ajouter(S.ip, p.index, ip, null, h.deduit ? 'déduit : appareil Mitel seul en VLAN ' + h.vlan + ', sans PoE' : 'contrôleur UniFi (appareil nommé « ' + h.nom + ' »)');
         }
       }
     }
@@ -747,6 +768,10 @@
     opts = opts || {};
     const cle = String(opts.cle || s.cidr || s.nom);
     const details = opts.details || new Map();
+    // (lot 235) la téléphonie du site : le VLAN, l'autocom suivi ici et tous les autres (leur nom, leur adresse, leur état)
+    const tl = opts.telephonie || {};
+    telSite.vlan = +tl.vlan || 100; telSite.ici = Array.isArray(tl.ici) ? tl.ici : []; telSite.tous = Array.isArray(tl.tous) ? tl.tous : [];
+    const sigTel = telSite.tous.map(a => a && a.ip + ':' + a.etat).join(',') + '/' + telSite.ici.map(a => a && a.ip).join(',');
     const relire = () => { dernier.sig = ''; if (typeof opts.rafraichir === 'function') opts.rafraichir(); };
     const dispo = lireDispo(cle, relire);
     if (!etats.has(cle)) etats.set(cle, { zoom: 0.8, x: null, y: null, place: false, choisi: '', sansInactifs: lsLire('phare-br-inactifs', false), edition: false, brouillon: null, masques: new Set(lsLire('phare-br-masques-' + cle, [])) });
@@ -761,7 +786,7 @@
       const ips0 = modele(eqs.filter(m => !auSchema(m) || familleDe(m) === 'reseau' || !fc0.has(familleDe(m))), details, opts.tous, fc0).noeuds.map(n => n.ip).sort().join(',');
       if (ips0 === dernier.ips) return dernier.el;
     }
-    const sig = empreinte(cle, eqs, details, dispo);
+    const sig = empreinte(cle, eqs, details, dispo) + '|' + sigTel;
     if (dernier.cle === cle && dernier.sig === sig && dernier.el) return dernier.el;
     // les switchs du bâtiment qu'on n'a pas encore lus en détail (UniFi compris) : lus, puis la vue se refait
     if (typeof opts.lireDetail === 'function') {
@@ -849,7 +874,7 @@
     for (const m of eqs) {
       if (m.type !== 'Equipement reseau') continue;
       const dd = details.get(m.ip);
-      for (const p of ((dd && Array.isArray(dd.ports)) ? dd.ports : [])) for (const h of (Array.isArray(p.hors) ? p.hors : [])) if (h && AUTOCOM_RE.test(String(h.nom || ''))) compte.set('telephonie', (compte.get('telephonie') || 0) + 1);
+      for (const p of ((dd && Array.isArray(dd.ports)) ? dd.ports : [])) for (const h of autocomsDuPort(p)) if (h && AUTOCOM_RE.test(String(h.nom || ''))) compte.set('telephonie', (compte.get('telephonie') || 0) + 1);
     }
     if (compte.size) {
       fam.append(el('span', 'bx-fam-tx', 'Équipements :'));
@@ -1016,11 +1041,17 @@
         // (lot 226) un appareil nommé dans le contrôleur UniFi, que Phare ne joint pas (l'autocom de la DG)
         c.classList.add('bx-tiers');
         const tx = el('div', 'bx-tx');
+        // (lot 235) l'état de l'autocom que Phare suit à cette adresse (sa page d'administration) ; reconnu à sa prise, sans nom
+        const sv = n.suivi, ditSv = !sv ? '' : (sv.etat === 'ok' ? 'répond' : (sv.etat === 'alerte' ? 'ne répond plus' : 'pas encore joint'));
         tx.append(el('b', '', n.m.nom), el('span', 'bx-sous', [n.m.ip, n.m.fabricant ? n.m.fabricant.replace(/\s+(Corporation|Corp\.?|Inc\.?|International|SAS|S\.A\.)$/i, '') : '', n.vlan ? 'VLAN ' + n.vlan : ''].filter(Boolean).join(' · ')),
-          el('span', 'bx-sous', 'autocom · vu par UniFi, sans ping'));
+          el('span', 'bx-sous', 'autocom · ' + (n.deduit ? 'reconnu à sa prise' : 'vu par UniFi') + (sv ? ' · ' + ditSv : (n.deduit ? '' : ', sans ping'))));
         c.append(tx, el('i', 'bx-pastille'));
         c.title = n.m.nom + ' — standard téléphonique (autocom)\n' + [n.m.ip && 'adresse ' + n.m.ip, n.m.mac && 'MAC ' + n.m.mac, n.m.fabricant].filter(Boolean).join(', ')
-          + '\nNommé « ' + n.m.nom + ' » dans le contrôleur UniFi, qui le voit sur cette prise. Phare ne le joint pas (pas de ping, réseau de la téléphonie) : pas de fiche, pas d’état.'
+          + (n.deduit
+            ? '\nReconnu à sa prise : un appareil Mitel seul dans le VLAN de la téléphonie (' + n.vlan + '), que le switch n’alimente pas (un téléphone Mitel, lui, est alimenté par le switch). Le nommer dans le contrôleur UniFi lui donne ce nom ici.'
+            : '\nNommé « ' + n.m.nom + ' » dans le contrôleur UniFi, qui le voit sur cette prise.')
+          + (sv ? '\nPhare le suit par sa page d’administration (il ne répond pas au ping) : ' + (sv.etat === 'ok' ? 'il répond.' : (sv.etat === 'alerte' ? 'il ne répond plus depuis le datacenter.' : 'pas encore joint.'))
+            : (n.deduit ? '\nAucun autocom suivi par Phare pour ce site : son adresse n’est pas connue.' : '\nPhare ne le joint pas (pas de ping, réseau de la téléphonie) : pas de fiche, pas d’état.'))
           + (n.aussi && n.aussi.length ? '\nAussi sur la même prise : ' + n.aussi.join(', ') : '');
         return c;
       }
@@ -1118,7 +1149,7 @@
       }
       const caches = eqs.filter(m => auSchema(m) && familleDe(m) !== 'reseau' && famCachees.has(familleDe(m)) && dit(m).includes(q)).length
         // (lot 234) et l'autocom vu par le contrôleur, quand la téléphonie est cachée
-        + (famCachees.has('telephonie') ? eqs.filter(m => m.type === 'Equipement reseau').flatMap(m => { const dd = details.get(m.ip); return ((dd && Array.isArray(dd.ports)) ? dd.ports : []).flatMap(p => (Array.isArray(p.hors) ? p.hors : [])); })
+        + (famCachees.has('telephonie') ? eqs.filter(m => m.type === 'Equipement reseau').flatMap(m => { const dd = details.get(m.ip); return ((dd && Array.isArray(dd.ports)) ? dd.ports : []).flatMap(p => autocomsDuPort(p)); })
           .filter(h => h && AUTOCOM_RE.test(String(h.nom || '')) && norm([h.nom, h.ip, h.mac].join(' ')).includes(q)).length : 0);
       const horsPlan = (M.sansPrise || []).flatMap(g => g.membres).filter(m => dit(m).includes(q));   // (lot 228)
       chercheTx.textContent = (trouves.length ? trouves.length + (trouves.length > 1 ? ' trouvés' : ' trouvé') : 'rien sur le schéma')
