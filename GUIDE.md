@@ -178,8 +178,11 @@ de chez nous ou de chez eux.
   ou, sans nom, un appareil **Mitel seul dans le VLAN de la téléphonie, que le switch n'alimente pas** (un téléphone Mitel,
   lui, est en PoE) — la carte prend le nom, l'adresse et l'état de l'autocom que Phare suit pour le site (« Autocom RHJ ·
   172.16.10.1 · répond »). Le nommer dans UniFi lui donne ce nom-là. Les bornes sur des ports qui se suivent sont regroupées
-  (« 13 bornes Wi-Fi », un seul câble, leurs ports sous un cadre en tirets) ; celles dont le port est inconnu (adresse MAC
-  inconnue de Phare) en une seule carte « port inconnu ». Une **box usagers** (port seul dans le VLAN des usagers) et les
+  (« 13 bornes Wi-Fi », un seul câble, leurs ports sous un cadre en tirets). Le **libellé d'un port** qui nomme un
+  équipement dont le port n'est pas connu (« AP1444 » sur un HP) place cet équipement sur ce port. Une borne qui reste sans
+  port (adresse MAC inconnue de Phare) est repérée sur les ports où le switch voit un appareil de son fabricant
+  (« 3 bornes Wi-Fi · ports 3–5 · repérées à leur prise, sans leur nom ») ; à défaut, une seule carte « port inconnu ».
+  La bulle d'un port d'un switch HP dit l'adresse et le fabricant de l'appareil que le switch y voit. Une **box usagers** (port seul dans le VLAN des usagers) et les
   **switchs tiers** vus en LLDP ont leur carte ; la box usagers ressort, encadrée à la couleur de son VLAN. Un
   **hyperviseur** (ESXi, Hyper-V, Proxmox… : icône de serveur) a le câble du port ;
   les machines virtuelles vues sur ce même port (reconnues à leur adresse MAC VMware, Hyper-V, KVM…) ont chacune leur carte,
@@ -189,7 +192,9 @@ de chez nous ou de chez eux.
   de ces machines virtuelles** (même début d'adresse MAC VMware), Phare en déduit un deuxième câble vers l'hyperviseur
   (DG : SW0110 port 8, la carte de SRV-FOG dans le VLAN de déploiement).
 - **Les câbles** relient les ports exacts (LLDP, contrôleur UniFi, tables d'adresses) en contournant les équipements, avec
-  une pastille numérotée et le débit. Leur couleur dit leur rôle : **bleu** pour une rocade (entre switchs, ou vers le
+  une pastille numérotée et le débit. Un port qui voit plusieurs voisins (un switch qui laisse passer les annonces CDP d'un
+  Cisco branché derrière lui) n'a qu'un câble : vers le voisin qui le voit en retour ; les autres sont placés derrière ce
+  voisin (« LLDP (vu derrière …) »). Leur couleur dit leur rôle : **bleu** pour une rocade (entre switchs, ou vers le
   routeur), **jaune** pour un câble qui alimente en PoE, sinon la couleur de son VLAN natif (téléphonie en vert, usagers
   en violet, NAC en rouge, reconnus à leur nom). Un **trunk** est plus épais, ses VLAN étiquetés en petits tirets au
   centre et en petits carrés dans sa pastille ; un agrégat n'a qu'un câble (« 2 Gb/s · agrégat »). Pointillés : le port

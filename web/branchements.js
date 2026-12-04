@@ -233,9 +233,34 @@
       if (!c.sources.includes(source)) c.sources.push(source);
       cables.set(k, c);
     };
-    for (const n of noeuds) for (const v of ((n.d && n.d.voisins) || [])) {
-      const c = (v.ip && parIp.get(v.ip)) || (v.mac && parMac.get(String(v.mac).toLowerCase()));
-      if (c) ajouter(n.ip, v.ifIndex, c.ip, v.portDistant, 'LLDP');
+    // (lot 236, « pourquoi le 10.10.6.232 a 2 arrivées sur 2 switchs différents ? ») plusieurs voisins sur UNE prise : un switch
+    // qui ne les comprend pas laisse passer les annonces de ce qui est derrière lui (le CDP d'un Cisco SG300, que le HP range avec
+    // ses voisins LLDP, sans MAC ni port) — SW0601 port 3 voit USW-24-PoE ET le Cisco, branché sur le port 17 de l'USW ; au site
+    // 14, le port 24 du HP-2530 voit SW1403 et un autre Cisco. Le voisin qui voit CE switch en retour (son voisin LLDP, son port
+    // montant) est le câble ; les autres sont DERRIÈRE lui (prise inconnue chez lui, sauf si une autre source la donne)
+    const refNoeud = (ip, mac) => (ip && parIp.get(ip)) || (mac && parMac.get(String(mac).toLowerCase())) || null;
+    const voitEnRetour = (c, n) => {
+      const est = (x) => !!x && x.ip === n.ip;
+      if (((c.d && c.d.voisins) || []).some(w => est(refNoeud(w.ip, w.mac)))) return true;
+      if ((c.ports || []).some(p => est(refNoeud(p.voisinIp, p.voisinMac)))) return true;
+      return !!(c.m.unifi && c.m.unifi.uplinkMac && est(refNoeud(null, c.m.unifi.uplinkMac)));
+    };
+    for (const n of noeuds) {
+      const parPrise = new Map();
+      for (const v of ((n.d && n.d.voisins) || [])) {
+        const c = refNoeud(v.ip, v.mac);
+        if (!c || c.ip === n.ip) continue;
+        const k = String(v.ifIndex); if (!parPrise.has(k)) parPrise.set(k, []);
+        if (!parPrise.get(k).some(x => x.c.ip === c.ip)) parPrise.get(k).push({ v, c });
+      }
+      for (const liste of parPrise.values()) {
+        const retour = liste.length > 1 ? liste.filter(x => voitEnRetour(x.c, n)) : [];
+        // (seul un SWITCH a quelque chose derrière lui ; sinon — des bornes vues ensemble sur une prise — rien ne change)
+        if (retour.length !== 1 || !retour[0].c.facade) { for (const x of liste) ajouter(n.ip, x.v.ifIndex, x.c.ip, x.v.portDistant, 'LLDP'); continue; }
+        const R = retour[0];
+        ajouter(n.ip, R.v.ifIndex, R.c.ip, R.v.portDistant, 'LLDP');
+        for (const x of liste) if (x !== R) ajouter(R.c.ip, null, x.c.ip, x.v.portDistant, 'LLDP (vu derrière ' + nomDe(R.c.m) + ')');
+      }
     }
     for (const n of noeuds) {
       const u = n.m.unifi;
@@ -303,6 +328,32 @@
       if (!u || versSwitch.has(S.ip + '|' + u.index) || u.voisinMac) continue;
       if ([...cables.values()].some(c => (c.a === S.ip && c.pa && c.pa.index === u.index) || (c.b === S.ip && c.pb && c.pb.index === u.index))) continue;
       ajouter(S.ip, u.index, leRouteur.ip, null, 'déduit : port montant de ' + nomDe(S.m) + ' (hors UniFi)');
+    }
+    // (lot 237, « tu pourrais pas retrouver ? ») le LIBELLÉ d'une prise qui nomme un équipement du bâtiment dont la prise n'est pas
+    // connue : le câble part de cette prise — à Kerborchis, les ports des HP portent le nom de leur borne (« AP1444 ») : 44 bornes
+    // sur 45 retrouvées sans leur adresse MAC. Un nom porté par deux équipements, ou par deux prises, et une prise qui nomme deux
+    // équipements ne disent rien ; ni une montée, ni une prise déjà câblée.
+    {
+      const lies0 = new Set(), cablees0 = new Set();
+      for (const c of cables.values()) { lies0.add(c.a); lies0.add(c.b); if (c.pa) cablees0.add(c.a + '|' + c.pa.index); if (c.pb) cablees0.add(c.b + '|' + c.pb.index); }
+      const parNom = new Map();
+      for (const n of noeuds) {
+        if (n.facade || n.tiers || n.hors || n.vmDe || !n.m.nom || /^\d{1,3}(\.\d{1,3}){3}$/.test(String(n.m.nom))) continue;
+        const nc = String(n.m.nom).split('.')[0].trim().toLowerCase();
+        if (nc.length < 4) continue;
+        parNom.set(nc, parNom.has(nc) ? null : (lies0.has(n.ip) ? null : n));   // déjà câblé, ou deux du même nom : rien
+      }
+      const surPrise = new Map();   // nom -> [{ S, p }]
+      for (const S of noeuds) {
+        if (!S.facade) continue;
+        for (const p of S.ports) {
+          if (!p.alias || p.uplink || cablees0.has(S.ip + '|' + p.index)) continue;
+          const noms = [...new Set(String(p.alias).toLowerCase().split(/[^a-z0-9_-]+/).filter(w => parNom.get(w)))];
+          if (noms.length !== 1) continue;
+          if (!surPrise.has(noms[0])) surPrise.set(noms[0], []); surPrise.get(noms[0]).push({ S, p });
+        }
+      }
+      for (const [nc, l] of surPrise) if (l.length === 1) ajouter(l[0].S.ip, l[0].p.index, parNom.get(nc).ip, null, 'libellé de la prise (« ' + String(l[0].p.alias).trim() + ' »)');
     }
     // (lot 209, « la baie réseau scolaire du lycée, avec le switch scolaire et tout ») un voisin LLDP que Phare ne range pas au
     // schéma — un switch d'un autre réseau, que ni Phare ni le contrôleur ne gèrent (le Netgear du réseau scolaire, sur le port 2
@@ -499,11 +550,58 @@
     const sansPrise = [];   // (lot 228) les familles ajoutées dont la prise n'est pas connue : hors du schéma, dans le résumé
     {
       const lies = new Set(); for (const c of cables.values()) { lies.add(c.a); lies.add(c.b); }
-      const seules = noeuds.filter(n => !n.facade && !n.groupe && n.m.type === 'Borne Wi-Fi' && !lies.has(n.ip));
+      let seules = noeuds.filter(n => !n.facade && !n.groupe && n.m.type === 'Borne Wi-Fi' && !lies.has(n.ip));
+      // (lot 237, « tu pourrais pas retrouver ? » — les 48 bornes Aerohive de Kerborchis) des bornes sans prise connue, et des prises
+      // où la table d'adresses du switch voit un appareil de LEUR fabricant (p.vus, préfixe IEEE ; ni montée, ni câble déjà posé) :
+      // une borne par prise — laquelle, Phare ne le sait pas sans leur adresse MAC. Ces prises, par suites, font des cartes « N
+      // bornes Wi-Fi » câblées comme au lot 210. Il reste sans prise autant de bornes qu'il y en a de plus que de prises repérées :
+      // si ce sont exactement celles qui ne répondent pas, ce sont elles (leur prise est éteinte) ; sinon la carte « prise
+      // inconnue » les garde toutes, et dit combien sont repérées
+      let reperees = 0;
+      const motsFab = (m) => String(m.fabricant || (m.identite && m.identite.fabricant) || '').split('/').map(x => x.trim().split(/[\s,]+/)[0]).filter(x => x.length >= 4);
+      const mots = [...new Set(seules.flatMap(n => motsFab(n.m)))];
+      if (seules.length && mots.length) {
+        const re = new RegExp('\\b(' + mots.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'i');
+        const cablees = new Set();
+        for (const c of cables.values()) {
+          if (c.pa) cablees.add(c.a + '|' + c.pa.index); if (c.pb) cablees.add(c.b + '|' + c.pb.index);
+          if (Array.isArray(c.groupe)) for (const i of c.groupe) { cablees.add(c.a + '|' + i); cablees.add(c.b + '|' + i); }
+        }
+        const groupes = [];
+        for (const S of noeuds.slice()) {
+          if (!S.facade || !S.ports.length) continue;
+          const bons = new Set(S.ports.filter(p => p.up && !p.uplink && !cablees.has(S.ip + '|' + p.index) && (Array.isArray(p.vus) ? p.vus : []).some(v => v && re.test(String(v.fab || '')))).map(p => +p.index));
+          if (!bons.size) continue;
+          const suites = []; let cur = [];
+          for (const p of S.ports) { const i = +p.index; if (bons.has(i)) cur.push(p); else if (cablees.has(S.ip + '|' + i)) { if (cur.length) suites.push(cur); cur = []; } }
+          if (cur.length) suites.push(cur);
+          for (const su of suites) {
+            const rg = (p) => S.ports.length > 12 ? (S.ports.indexOf(p) % 2) + 1 : 0;
+            const r1 = su.filter(p => rg(p) === 1).length, rangee = r1 * 2 > su.length ? 1 : 2;
+            const cand0 = su.filter(p => rg(p) === rangee || rg(p) === 0), cand = cand0.length ? cand0 : su;
+            const pm = cand[Math.floor((cand.length - 1) / 2)];
+            const ip = 'bornes:' + S.ip + ':' + su[0].index, idx = su.map(p => +p.index);
+            const fabs = [...new Set(su.flatMap(p => (p.vus || []).map(v => String(v.fab || '')).filter(f => re.test(f))))];
+            const G = { ip, m: { ip: '', nom: su.length + ' bornes Wi-Fi', type: 'Borne Wi-Fi', etat: 'ok' }, d: null, ports: [], facade: false,
+              groupe: idx.map(() => ({ ip: '', nom: '', type: 'Borne Wi-Fi', etat: 'ok' })), reperees: su.length, fabs, libelles: su.map(p => String(p.alias || '').trim()).filter(Boolean), prises: idx, plages: plages(idx), switchIp: S.ip, rangee, candidates: [] };
+            noeuds.push(G); parIp.set(ip, G); groupes.push(G); reperees += su.length;
+            const k = S.ip + '|' + ip;
+            cables.set(k, { a: S.ip, b: ip, pa: pm, pb: null, sources: ['bornes repérées à leur prise (table d’adresses du switch)'], groupe: idx, nGroupe: su.length });
+            if (numIp(ip) < numIp(S.ip)) { const c = cables.get(k); [c.a, c.b, c.pa, c.pb] = [ip, S.ip, null, pm]; }
+          }
+        }
+        if (reperees) {
+          const ko = seules.filter(n => etatDe(n.m) !== 'ok'), reste = seules.length - reperees;
+          const gardees = reste <= 0 ? [] : ko.length === reste ? ko : seules;
+          for (const G of groupes) { G.candidates = seules.map(n => n.m); if (gardees === seules || ko.length > Math.max(0, reste)) G.m.etat = 'inconnu'; }
+          for (const n of seules) if (!gardees.includes(n)) { const i = noeuds.indexOf(n); if (i >= 0) noeuds.splice(i, 1); parIp.delete(n.ip); }
+          seules = gardees;
+        }
+      }
       if (seules.length >= 3) {
         const membres = seules.map(n => n.m), ip = seules[0].ip;
         const G = { ip, m: { ip, nom: seules.length + ' bornes Wi-Fi', type: 'Borne Wi-Fi', etat: membres.every(m => m.etat === 'ok') ? 'ok' : (membres.find(m => m.etat !== 'ok') || {}).etat },
-          d: null, ports: [], facade: false, groupe: membres, sansPrise: true, sansMac: membres.filter(m => !m.mac).length };
+          d: null, ports: [], facade: false, groupe: membres, sansPrise: true, sansMac: membres.filter(m => !m.mac).length, repereesAilleurs: reperees };
         for (const n of seules) { const i = noeuds.indexOf(n); if (i >= 0) noeuds.splice(i, 1); parIp.set(n.ip, G); }
         noeuds.push(G); parIp.set(ip, G);
       }
@@ -941,7 +1039,11 @@
         const nom2 = o2.groupe ? o2.groupe.length + ' ' + (o2.groupeNom || 'bornes Wi-Fi') : o2.titre ? (c.secours && o2.secours ? o2.secours : o2.titre) : o2.hors ? o2.m.nom : nomDe(o2.m);
         bulle.append(el('div', '', 'Câble ' + (i + 1) + ' → ' + nom2 + (pl ? prise(pl) : '') + (c.secours ? ' (secours)' : '')));
       });
-      if (!o.length && !hs.length && p.macVue && !M.cables.some(c => (c.a === n.ip && c.pa && +c.pa.index === ix) || (c.b === n.ip && c.pb && +c.pb.index === ix)))
+      // (lot 237) ce que la table d'adresses d'un switch lu en SNMP voit sur la prise (8 adresses au plus, avec leur fabricant)
+      const vusP = Array.isArray(p.vus) ? p.vus.filter(v => v && v.mac) : [];
+      if (!o.length && !hs.length && vusP.length)
+        bulle.append(el('div', 'bx-muet', (vusP.length > 1 ? vusP.length + ' adresses vues par le switch : ' : 'Appareil vu par le switch : ') + vusP.slice(0, 3).map(v => v.mac + (v.fab ? ' (' + v.fab + ')' : '')).join(', ') + (vusP.length > 3 ? '…' : '')));
+      else if (!o.length && !hs.length && p.macVue && !M.cables.some(c => (c.a === n.ip && c.pa && +c.pa.index === ix) || (c.b === n.ip && c.pb && +c.pb.index === ix)))
         bulle.append(el('div', 'bx-muet', 'Dernier appareil vu par le contrôleur : ' + p.macVue));
       if (p.voisin) bulle.append(el('div', '', 'Voisin LLDP : ' + p.voisin));
       if (p.uplink) bulle.append(el('div', 'bx-muet', 'Port vers l’amont du switch'));
@@ -1066,6 +1168,22 @@
           + (n.autres && n.autres.length ? '\nAutre(s) prise(s) seule(s) dans ce VLAN, écartée(s) : ' + n.autres.join(', ') + ' (la box est prise sur le switch du routeur, là où un appareil est vu).' : '');
         return c;
       }
+      if (n.reperees) {
+        // (lot 237) des bornes repérées à leur prise par la table d'adresses du switch (leur fabricant), sans savoir laquelle est où
+        const sw = M.parIp.get(n.switchIp), une = n.reperees === 1;
+        const marques = [...new Set(n.fabs.map(f => f.split(/[\s,]+/)[0]))].join(', ');
+        const tx = el('div', 'bx-tx');
+        tx.append(el('b', '', n.reperees + (une ? ' borne Wi-Fi' : ' bornes Wi-Fi')), el('span', 'bx-sous', (une ? 'port ' : 'ports ') + n.plages + (marques ? ' · ' + marques : '')),
+          el('span', 'bx-sous', une ? 'repérée à sa prise, sans son nom' : 'repérées à leur prise, sans leur nom'));
+        c.classList.add('bx-groupe'); c.dataset.etat = n.m.etat === 'ok' ? 'ok' : 'inconnu';
+        c.append(tx, el('i', 'bx-pastille'));
+        const noms = n.candidates.map(m => nomDe(m)).filter(Boolean).sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+        c.title = (une ? 'La prise ' : 'Les ' + n.reperees + ' prises ') + n.plages + ' de ' + (sw ? nomDe(sw.m) : n.switchIp) + (une ? ' porte' : ' portent') + ' un appareil ' + (marques || 'du même fabricant')
+          + ' (table d’adresses du switch) : ' + (une ? 'une des bornes' : 'des bornes') + ' du site dont Phare ne connaît pas l’adresse MAC. Laquelle est sur quelle prise : inconnu — avec leurs adresses MAC (bail DHCP d’AD1, par exemple), chacune prendra sa prise, sous son nom.'
+          + (n.libelles.length ? '\nLibellé' + (n.libelles.length > 1 ? 's de ces prises' : ' de cette prise') + ' sur le switch : ' + n.libelles.join(', ') + ' (aucune borne de ce nom n’est connue de Phare).' : '')
+          + (noms.length ? '\nBornes du site sans prise connue (' + n.candidates.length + ') : ' + noms.join(', ') : '');
+        return c;
+      }
       if (n.groupe) {
         // (lot 210) des bornes sur des prises qui se suivent : leur nombre, leurs prises, leurs modèles ; le détail au survol
         const mod = new Map(); for (const m of n.groupe) { const x = (m.unifi && m.unifi.modele) || (m.identite && m.identite.produit) || ''; if (x) mod.set(x, (mod.get(x) || 0) + 1); }
@@ -1075,6 +1193,7 @@
         // (lot 227) un groupe d'une autre famille (copieurs…) dit son nom ; ses modèles restent dans la bulle (la carte resterait étroite)
         tx.append(el('b', '', n.groupe.length + ' ' + (n.groupeNom || 'bornes Wi-Fi')), el('span', 'bx-sous', n.sansPrise ? 'prise inconnue' + (modTx && !n.groupeNom ? ' · ' + modTx : '') : 'ports ' + n.plages + (modTx ? ' · ' + modTx : '')));
         if (n.sansPrise) tx.append(el('span', 'bx-sous', n.groupeNom ? 'vus sur aucune prise des switchs' : n.sansMac === n.groupe.length ? 'Phare ne connaît pas leur adresse MAC' : n.sansMac + ' sans adresse MAC connue'));
+        if (n.sansPrise && n.repereesAilleurs) tx.append(el('span', 'bx-sous', n.repereesAilleurs + ' repérée' + (n.repereesAilleurs > 1 ? 's' : '') + ' sur des prises, sans savoir lesquelles'));
         if (ko.length) tx.append(el('span', 'bx-sous bx-non', ko.length + ' à voir : ' + ko.slice(0, 3).map(nomDe).join(', ') + (ko.length > 3 ? '…' : '')));
         c.classList.add('bx-groupe'); c.dataset.etat = ko.length ? (ko.some(m => etatDe(m) === 'critique') ? 'critique' : etatDe(ko[0])) : 'ok';
         c.append(tx, el('i', 'bx-pastille'));
@@ -1139,11 +1258,11 @@
       if (!q) { chercheTx.textContent = ''; return; }
       for (const [, x] of nds) {
         const n = x.n;
-        const texte = [dit(n.m), norm(n.titre), norm((n.adresses || []).join(' ')), ...(n.groupe || []).map(dit), ...(n.vms || []).map(dit)].join(' ');
+        const texte = [dit(n.m), norm(n.titre), norm((n.adresses || []).join(' ')), ...(n.groupe || []).map(dit), ...(n.vms || []).map(dit), ...(n.candidates || []).map(dit)].join(' ');
         if (texte.includes(q)) { x.e.classList.add('bx-trouve'); trouves.push(x.e); }
         for (const p of n.ports) {
           const occ = M.occupants.get(n.ip + '|' + p.index) || [];
-          const t2 = [norm(p.alias), norm(p.voisin), norm(p.macVue), ...occ.map(dit), ...(Array.isArray(p.hors) ? p.hors : []).map(h => norm([h.nom, h.ip, h.mac].join(' ')))].join(' ');
+          const t2 = [norm(p.alias), norm(p.voisin), norm(p.macVue), ...occ.map(dit), ...(Array.isArray(p.hors) ? p.hors : []).map(h => norm([h.nom, h.ip, h.mac].join(' '))), ...(Array.isArray(p.vus) ? p.vus : []).map(v => norm(v && v.mac))].join(' ');
           if (t2.includes(q)) { const b = portsEl.get(n.ip + '|' + p.index); if (b) { b.classList.add('bx-trouve'); x.e.classList.add('bx-contient'); trouves.push(b); } }
         }
       }

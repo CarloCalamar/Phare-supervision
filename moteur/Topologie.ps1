@@ -523,6 +523,13 @@ function Get-SanteSwitch {
     $court = if ($propre) { ($propre -split '\.')[0] } else { '' }
     $nbMac = @{}
     foreach ($ifx in $Lecture.fdb.Values) { $k = [string]$ifx; if (-not $nbMac.ContainsKey($k)) { $nbMac[$k] = 0 }; $nbMac[$k]++ }
+    # (lot 237, « tu pourrais pas retrouver ? » — les 48 bornes Aerohive de Kerborchis, dont Phare ne connaît pas l'adresse MAC)
+    # ce que la table d'adresses voit sur une prise qui n'est pas une montée, quand elle y voit peu de monde (8 au plus) : les
+    # adresses et leur fabricant (préfixe IEEE). Une seule : c'est l'appareil branché (macVue, comme le contrôleur UniFi le dit
+    # des siens). Le schéma y retrouve les bornes d'un fabricant connu, même sans savoir laquelle est sur quelle prise.
+    $macsPar = @{}
+    foreach ($kv in @($Lecture.fdb.GetEnumerator())) { $kp = [string]$kv.Value; if (-not $macsPar.ContainsKey($kp)) { $macsPar[$kp] = [System.Collections.Generic.List[string]]::new() }; $macsPar[$kp].Add([string]$kv.Key) }
+    $avecFab = [bool](Get-Command Get-FabricantMac -ErrorAction Ignore)
     $sante = [System.Collections.Generic.List[object]]::new()
     $nouveauPrec = @{ t = $Maintenant; ports = @{} }
     $totalErrH = 0.0; $aDesTaux = $false
@@ -578,6 +585,11 @@ function Get-SanteSwitch {
         $vref = [math]::Max([int]$refs[$k], $(if ($p.up -and $p.vitesse -gt 0) { [int]$p.vitesse } else { 0 }))
         if ($vref -gt 0) { $refs[$k] = $vref }
         $lent = [bool]($p.up -and $p.vitesse -gt 0 -and $vref -ge 1000 -and $p.vitesse -lt $vref -and $uplink -and -not $borne)
+        # (lot 237) les adresses vues sur la prise (8 au plus, hors montée), avec leur fabricant
+        $vus = @()
+        if ($p.up -and -not $uplink -and $n -ge 1 -and $n -le 8 -and $macsPar.ContainsKey($k)) {
+            $vus = @(foreach ($mv in @($macsPar[$k] | Sort-Object)) { [ordered]@{ mac = [string]$mv; fab = $(if ($avecFab) { [string](Get-FabricantMac $mv) } else { '' }) } })
+        }
         $sante.Add([ordered]@{
                 index = $p.index; nom = $p.nom; alias = $p.alias; up = $p.up; vitesse = $p.vitesse; duplex = $p.duplex
                 vitesseRef = $(if ($vref -gt 0) { $vref } else { $null }); lent = $lent
@@ -597,6 +609,7 @@ function Get-SanteSwitch {
                 vlanNatif = $p.vlanNatif; coupe = [bool]$p.coupe
                 # (pas « $(if …) { @(…) } » : un seul VLAN y serait déplié en nombre nu)
                 vlansSans = [int[]]@($p.vlansSans | Where-Object { $null -ne $_ }); vlansEtiq = [int[]]@($p.vlansEtiq | Where-Object { $null -ne $_ })
+                macVue = $(if ($vus.Count -eq 1) { [string]$vus[0].mac } else { '' }); vus = $vus   # (lot 237)
                 machines = @()
             })
     }

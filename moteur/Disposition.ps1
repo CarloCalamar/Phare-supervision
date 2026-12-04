@@ -50,7 +50,8 @@ function ConvertTo-DispositionValide {
             # (lot 209) une adresse, ou « lldp:<MAC> » : un switch hors Phare vu en LLDP
             # (lot 229, « quand je déplace l'autocom, il reprend sa position d'avant ») « ctrl:<MAC> » : un appareil nommé dans le
             # contrôleur UniFi que Phare ne connaît pas (l'autocom de la DG) — sa place était jetée sans un mot
-            if ([string]$ip -notmatch '^(\d{1,3}(\.\d{1,3}){3}|lldp:([0-9a-f]{2}:){5}[0-9a-f]{2}|ctrl:([0-9a-f]{2}:){5}[0-9a-f]{2}|box:\d{1,3}(\.\d{1,3}){3}:\d{1,5})$') { continue }
+            # (lot 237) « bornes:<switch>:<1re prise> » : les bornes repérées à leur prise sur un switch (Kerborchis)
+            if ([string]$ip -notmatch '^(\d{1,3}(\.\d{1,3}){3}|lldp:([0-9a-f]{2}:){5}[0-9a-f]{2}|ctrl:([0-9a-f]{2}:){5}[0-9a-f]{2}|box:\d{1,3}(\.\d{1,3}){3}:\d{1,5}|bornes:\d{1,3}(\.\d{1,3}){3}:\d{1,5})$') { continue }
             $p = $Envoi.equipements.$ip
             $x = & $nombre $p.x (-$script:DISPO_MAX_COORD) $script:DISPO_MAX_COORD; $y = & $nombre $p.y (-$script:DISPO_MAX_COORD) $script:DISPO_MAX_COORD
             if ($null -eq $x -or $null -eq $y) { continue }
