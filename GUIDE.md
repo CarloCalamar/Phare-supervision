@@ -146,7 +146,7 @@ bibliothèques avec faille, sites Wi-Fi en écart, certificats, infrastructure v
 
 | Onglet | Contenu |
 |---|---|
-| Avis du CERT-FR | Seulement ceux qui touchent un logiciel ou un matériel présent sur le parc. |
+| Avis du CERT-FR | Seulement ceux qui touchent un logiciel ou un matériel présent sur le parc. Tout le parc y est comparé : logiciels (GLPI, conteneurs, pages web), systèmes, et **chaque équipement** par son fabricant et son modèle — bornes et switchs UniFi (avec leur micrologiciel), bornes Aerohive, switchs HPE/Aruba (avec la version de leur logiciel), imprimantes, routeurs, onduleurs, caméras, téléphones, appels malades, terminaux de paiement, autocoms Mitel MiVoice 5000 — ainsi que les serveurs SSH annoncés (OpenSSH, Dropbear). Un avis touche un équipement quand il cite son éditeur et tous les mots de son produit : « touché » si sa version est connue et antérieure au correctif, sinon « à vérifier », avec la liste des équipements. |
 | Mises à jour et hygiène | Logiciels à mettre à jour (la pastille de l'onglet les compte), SMBv1, FTP en clair, communautés SNMP par défaut, agents NSClient++ anciens. Pour chaque point : **comment corriger**. Le **SNMP par défaut** tient en un seul bloc : d'abord les appareils à corriger (équipements réseau en « public », copieurs en « private », qui permet d'écrire), puis les imprimantes en « public » seul (lecture seule, moins urgent), avec la marche à suivre et la liste par famille ; un clic sur un nom ouvre sa fiche. Le bloc **SNMPv3** dit, par modèle, quels équipements lus en v1/v2c (la communauté passe en clair) ont déjà leur moteur SNMPv3 actif : une découverte sans utilisateur ni secret, une fois par jour, sans les onduleurs — la première étape vers le v3 (authentifié, chiffré), que Phare ne lit pas encore. |
 | Infrastructure et sites | Versions vulnérables (iLO, ESXi, switchs…) et exposition par site. |
 | Conteneurs | Images Docker à mettre à jour, avec la marche à suivre. En bas de chaque carte, **Bibliothèques** : le compte, puis, avec le bouton **Voir le détail**, celles qui ont une faille connue (gravité, version qui corrige, lien vers l'avis) et la liste complète. C'est une information, pas une alerte. |
@@ -164,6 +164,10 @@ de chez nous ou de chez eux.
 ### Carte du réseau (6)
 
 - Les sites et leurs liaisons.
+- **Placer** (en haut à gauche de la carte, connecté) : tirer l'épingle d'un site sur son bâtiment (zoomer d'abord ; le fond
+  « Satellite » montre les toits). Lâchée, sa **position GPS** est proposée avec **l'adresse la plus proche** (géocodeur de
+  l'IGN, par le serveur de Phare) : « Enregistrer » ou « Annuler ». Les réseaux posés au même endroit suivent ensemble ;
+  Échap quitte le mode.
 - Un clic sur un site ouvre **son plan** : routeur, switchs, bornes, et les machines branchées sur chaque port.
 - En haut du plan, **Plan | Branchements** : « Branchements » montre le bâtiment comme un schéma de baie. Chaque switch
   y apparaît en **façade**, port par port : le cadre d'un port est la couleur de son VLAN natif, la barrette du bas ses
@@ -182,7 +186,11 @@ de chez nous ou de chez eux.
   équipement dont le port n'est pas connu (« AP1444 » sur un HP) place cet équipement sur ce port. Une borne qui reste sans
   port (adresse MAC inconnue de Phare) est repérée sur les ports où le switch voit un appareil de son fabricant
   (« 3 bornes Wi-Fi · ports 3–5 · repérées à leur prise, sans leur nom ») ; à défaut, une seule carte « port inconnu ».
-  La bulle d'un port d'un switch HP dit l'adresse et le fabricant de l'appareil que le switch y voit. Une **box usagers** (port seul dans le VLAN des usagers) et les
+  La bulle d'un port d'un switch HP dit l'adresse et le fabricant de l'appareil que le switch y voit. Phare **apprend
+  l'adresse MAC** d'une machine qu'il ne voit que de loin (switch lu en SNMP, sans contrôleur UniFi) quand son nom d'usine la
+  porte (« NPIFC63B3 » pour une HP, « BRN… » Brother, « KM… » Kyocera/Konica, « RNP… » Ricoh…) ou, pour un copieur, quand il
+  est le seul de sa marque sur le site et qu'un seul appareil de cette marque est vu sur les ports : elle prend alors sa place.
+  Un autocom est aussi reconnu sur un switch sans VLAN de téléphonie (Mitel seul sur sa prise, sans PoE). Une **box usagers** (port seul dans le VLAN des usagers) et les
   **switchs tiers** vus en LLDP ont leur carte ; la box usagers ressort, encadrée à la couleur de son VLAN. Un
   **hyperviseur** (ESXi, Hyper-V, Proxmox… : icône de serveur) a le câble du port ;
   les machines virtuelles vues sur ce même port (reconnues à leur adresse MAC VMware, Hyper-V, KVM…) ont chacune leur carte,
@@ -194,7 +202,13 @@ de chez nous ou de chez eux.
 - **Les câbles** relient les ports exacts (LLDP, contrôleur UniFi, tables d'adresses) en contournant les équipements, avec
   une pastille numérotée et le débit. Un port qui voit plusieurs voisins (un switch qui laisse passer les annonces CDP d'un
   Cisco branché derrière lui) n'a qu'un câble : vers le voisin qui le voit en retour ; les autres sont placés derrière ce
-  voisin (« LLDP (vu derrière …) »). Leur couleur dit leur rôle : **bleu** pour une rocade (entre switchs, ou vers le
+  voisin (« LLDP (vu derrière …) »). **Un port, un câble** : quand plusieurs équipements arrivent par un même port (le
+  contrôleur UniFi range sur le port tout ce qu'il voit passer par lui), le câble va au switch que le port voit en LLDP et
+  les autres sont dessinés derrière lui ; sans switch connu, une carte « **petit switch non géré** » (déduite, cadre en
+  pointillés) se place entre le port et eux — un poste vu sur le même port qu'une imprimante compte aussi (« dont 1 hors
+  schéma », nommé au survol), mais pas les clients Wi-Fi d'une borne. Une place qui n'a pas été revue depuis plus de 24 h n'entre pas en compte : l'appareil passe derrière le switch
+  du port (« vu là le 01/12 »), ou n'a plus de câble si un autre appareil tient le port aujourd'hui. Un
+  appareil qui annonce sa propre adresse pour nom de port (station d'accueil, carte réseau d'un PC) n'est pas un switch. Leur couleur dit leur rôle : **bleu** pour une rocade (entre switchs, ou vers le
   routeur), **jaune** pour un câble qui alimente en PoE, sinon la couleur de son VLAN natif (téléphonie en vert, usagers
   en violet, NAC en rouge, reconnus à leur nom). Un **trunk** est plus épais, ses VLAN étiquetés en petits tirets au
   centre et en petits carrés dans sa pastille ; un agrégat n'a qu'un câble (« 2 Gb/s · agrégat »). Pointillés : le port
@@ -213,7 +227,7 @@ de chez nous ou de chez eux.
   zoomer, « Ajuster » pour tout voir ; le cadre du schéma s'étire par son coin bas-droit. **Imprimer** sort le schéma et
   sa légende sur une page paysage, au format choisi à côté (**A4** ou **A3**), à l'échelle de la feuille.
 - **Modifier la disposition** (connecté) : glisser les équipements à la souris (au-delà du bord, le plan s'agrandit), les
-  câbles suivent ; **+ Baie** ajoute un encart qui suit la souris : un clic le pose où l'on veut, Échap l'annule (✎ ou double-clic sur son nom pour le changer, **A− / A+** pour la taille du nom, glisser le nom pour le décaler dans l'en-tête, coin bas-droit pour sa
+  câbles suivent ; **+ Baie** ajoute un encart qui suit la souris : un clic le pose où l'on veut, Échap l'annule (✎ ou double-clic sur son nom pour le changer, **A− / A+** pour la taille du nom, **⤾** pour placer le nom en haut, sur le côté gauche ou droit (à la verticale) ou en bas, glisser le nom pour le décaler le long de son bord, coin bas-droit pour sa
   taille, le déplacer par son en-tête emmène ce qu'il contient) ; **Ctrl+Z** annule la dernière modification et **Ctrl+Y**
   (ou Ctrl+Maj+Z) la rétablit, comme les boutons ↶ ↷ ; **Disposition automatique** range tout : le routeur au-dessus ou au-dessous du
   switch de cœur selon la rangée de ses ports, les switchs en rangée (sur deux lignes pour un grand bâtiment), les

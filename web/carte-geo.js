@@ -167,6 +167,8 @@
   /* --------------------------------------------------------- balises ---- */
   let lieux = [];          // [{ site, etat, alertes, lieu }]
   let groupesAffiches = [];
+  // (lot 241) le mode « Placer » : actif, l'épingle qu'on tire, la place proposée en attente d'enregistrement
+  let enPlacement = false, tire = null, enAttente = null;
   let vises = new Set();   // sous-réseaux des sites que le mode télé montre
   // règle à mesurer le texte des étiquettes, dans leur police
   const regle = document.createElement('canvas').getContext('2d');
@@ -199,6 +201,7 @@
   function tracerBalises() {
     const W = carte.clientWidth, H = carte.clientHeight;
     if (!W || !H) return;
+    if (tire && tire.bouge) return;   // (lot 241) une épingle qu'on tire n'est pas redessinée sous la main
     const cx = lon2x(vue.lon, vue.z), cy = lat2y(vue.lat, vue.z);
     const g = cx - W / 2, h = cy - H / 2;
     /* Regroupement des sites à moins de 36 pixels l'un de l'autre — mais un
@@ -211,7 +214,9 @@
        rattache (« + 15 sites en ordre »). */
     // en mode télé, épingles et noms sont agrandis (tele.css) : les places aussi
     const k = carte.closest('.tele') ? 1.35 : 1, seuil = 36 * k;
-    const pts = lieux.filter(e => e.lieu).map(e => ({ e, x: lon2x(e.lieu.lon, vue.z) - g, y: lat2y(e.lieu.lat, vue.z) - h }))
+    // (lot 241) une place proposée, pas encore enregistrée : l'épingle y reste
+    const lieuDe = (e) => (enAttente && enAttente.cidrs.includes(e.site.cidr)) ? Object.assign({}, e.lieu, { lon: enAttente.lon, lat: enAttente.lat }) : e.lieu;
+    const pts = lieux.filter(e => e.lieu).map(e => { const l = lieuDe(e); return { e, x: lon2x(l.lon, vue.z) - g, y: lat2y(l.lat, vue.z) - h }; })
       .sort((a, b) => RANG[b.e.etat] - RANG[a.e.etat]);
     const groupes = [];
     for (const p of pts) {
@@ -249,7 +254,8 @@
       b.setAttribute('aria-label', (n > 1 ? n + ' sites : ' : '') + noms.join(', ') + (gr.etat === 'ok' ? ', en ordre' : (gr.etat === 'critique' ? ', critique' : ', à surveiller'))
         + (nv ? ' ; et ' + nv + ' site' + (nv > 1 ? 's' : '') + ' en ordre à côté' : ''));
       b.title = noms.slice(0, 6).join('\n') + (n > 6 ? '\n…' : '') + (nv ? '\n+ ' + nv + ' en ordre' : '');
-      b.onclick = (ev) => { ev.stopPropagation(); cliquerGroupe(gr, b); };
+      b.onclick = (ev) => { ev.stopPropagation(); if (enPlacement) return; cliquerGroupe(gr, b); };
+      b._gr = gr;   // (lot 241) son groupe, pour la tirer (la position écrite dans le style est arrondie)
       // le site que le mode télé montre : son épingle s'entoure d'une onde
       if (vises.size && gr.membres.concat(gr.voisins).some(p => vises.has(p.e.site.cidr))) { b.classList.add('cg-vise'); b.append(el('i', 'cg-onde')); }
       coucheBalises.append(b);
@@ -548,6 +554,91 @@
     // visible où qu'elle soit (onglet Carte, ou prêtée au mode télé)
     new ResizeObserver(() => { cancelAnimationFrame(attente); attente = requestAnimationFrame(() => { if (carte.offsetParent !== null) tracer(); }); }).observe(carte);
   }
+
+  /* (lot 241, « sur la carte, j'aimerais déplacer les sites à la souris pour les mettre vraiment sur le bâtiment, et que tu
+     m'adaptes l'adresse, ou alors avec la position GPS ») LE MODE « PLACER » : une épingle se tire à la souris ; lâchée, sa
+     position exacte (GPS) est proposée avec l'adresse la plus proche (géocodeur de l'IGN, interrogé par le serveur), à
+     enregistrer ou à annuler. Les réseaux posés au même endroit (un bâtiment) suivent ensemble ; des sites voisins mais pas au
+     même endroit se séparent d'abord en zoomant. Enregistrer demande d'être connecté (commande « localiser-site »). */
+  const btPlacer = $c('#cgPlacer');
+  const panneau = el('div', 'cg-placer'); panneau.hidden = true; carte.append(panneau);
+  for (const t of ['pointerdown', 'dblclick', 'wheel']) panneau.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+  function aidePlacer(txt) {
+    panneau.hidden = !enPlacement; panneau.textContent = '';
+    panneau.append(el('strong', null, 'Placer un site'), el('span', null, txt || 'Tirez son épingle sur le bâtiment. Zoomez d’abord (le fond « Satellite » montre les toits).'));
+  }
+  function annulerPlacement() { enAttente = null; if (enPlacement) aidePlacer(); else panneau.hidden = true; tracerBalises(); }
+  function modePlacer(on) {
+    enPlacement = on; if (btPlacer) btPlacer.setAttribute('aria-pressed', String(on)); carte.classList.toggle('cg-mode-placer', on);
+    fermerBulle(); annulerPlacement();
+  }
+  if (btPlacer) btPlacer.onclick = () => modePlacer(!enPlacement);
+  function proposer(sites, lon, lat) {
+    enAttente = { cidrs: sites.map(s => s.site.cidr), lon, lat };
+    tracerBalises();
+    panneau.hidden = false; panneau.textContent = '';
+    const noms = [...new Set(sites.map(s => s.site.nom))];
+    const adr = el('span', null, 'Adresse la plus proche : recherche…'), msg = el('span', 'cg-placer-msg');
+    const ok = el('button', 'btn-primaire', 'Enregistrer'), non = el('button', 'btn-secondaire', 'Annuler'); ok.type = 'button'; non.type = 'button';
+    const boutons = el('span', 'cg-placer-boutons'); boutons.append(ok, non);
+    panneau.append(el('strong', null, 'Nouvelle place : ' + (noms.length > 2 ? noms[0] + ' et ' + (noms.length - 1) + ' autres' : noms.join(', ')) + (sites.length > 1 ? ' (' + sites.length + ' réseaux)' : '')),
+      el('span', 'cg-placer-gps', 'GPS ' + lat.toFixed(6) + ', ' + lon.toFixed(6)), adr, boutons, msg);
+    let choisie = { adresse: '', commune: (sites[0].lieu && sites[0].lieu.commune) || '' };
+    const lecture = enAttente;
+    fetch('/api/geocoder?lon=' + lon.toFixed(6) + '&lat=' + lat.toFixed(6), { credentials: 'same-origin', cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : { resultats: [] }))
+      .then(j => {
+        if (enAttente !== lecture) return;
+        const r0 = (j.resultats || [])[0];
+        if (r0) { choisie = { adresse: r0.libelle, commune: r0.commune || choisie.commune }; adr.textContent = 'Adresse la plus proche : ' + r0.libelle + (r0.distance != null ? ' (à ' + r0.distance + ' m)' : ''); }
+        else adr.textContent = j.erreur || 'Aucune adresse à proximité : la position GPS sera gardée seule.';
+      })
+      .catch(() => { if (enAttente === lecture) adr.textContent = 'Adresse introuvable : la position GPS sera gardée seule.'; });
+    non.onclick = annulerPlacement;
+    ok.onclick = () => {
+      const f = window.PhareAccueil && window.PhareAccueil.deplacer;
+      if (!f) { msg.textContent = 'Enregistrement impossible depuis cette page.'; return; }
+      ok.disabled = true; msg.textContent = 'Enregistrement…';
+      f(lecture.cidrs, { lon, lat, adresse: choisie.adresse, commune: choisie.commune }).then(fait => {
+        if (fait) { enAttente = null; aidePlacer('Enregistré. Tirez une autre épingle, ou quittez le mode « Placer ».'); }
+        else { ok.disabled = false; msg.textContent = 'Refusé : il faut être connecté.'; }
+      });
+    };
+  }
+  // tirer une épingle (en mode « Placer ») : elle suit le pointeur ; lâchée, sa place est proposée
+  coucheBalises.addEventListener('pointerdown', (e) => {
+    if (!enPlacement || e.button !== 0) return;
+    const b = e.target.closest('.cg-balise'); if (!b) return;
+    const gr = b._gr;
+    if (!gr) return;
+    e.preventDefault(); e.stopPropagation();
+    const ms = gr.membres.map(p => p.e);
+    const ici = (e2) => (enAttente && enAttente.cidrs.includes(e2.site.cidr)) ? enAttente : e2.lieu;
+    const l0 = ici(ms[0]);
+    if (!ms.every(x => { const l = ici(x); return Math.abs(l.lon - l0.lon) < 1e-6 && Math.abs(l.lat - l0.lat) < 1e-6; })) {
+      panneau.hidden = false; aidePlacer('Ces ' + ms.length + ' sites ne sont pas au même endroit : zoomez pour les séparer, puis tirez chacun.'); return;
+    }
+    tire = { b, ms, x0: e.clientX, y0: e.clientY, bx: gr.x, by: gr.y, bouge: false };
+    try { b.setPointerCapture(e.pointerId); } catch (er) { /* rien */ }
+  });
+  coucheBalises.addEventListener('pointermove', (e) => {
+    if (!tire) return;
+    const dx = e.clientX - tire.x0, dy = e.clientY - tire.y0;
+    if (!tire.bouge && Math.hypot(dx, dy) < 3) return;
+    if (!tire.bouge) { tire.bouge = true; tire.b.classList.add('cg-tiree'); for (const n of coucheBalises.querySelectorAll('.cg-nom, .cg-trait')) n.style.opacity = '.35'; }
+    tire.b.style.left = (tire.bx + dx) + 'px'; tire.b.style.top = (tire.by + dy) + 'px';
+  });
+  const lacherEpingle = (e) => {
+    if (!tire) return;
+    const t = tire; tire = null;
+    if (!t.bouge || e.type === 'pointercancel') { tracerBalises(); return; }
+    const W = carte.clientWidth, H = carte.clientHeight, cx = lon2x(vue.lon, vue.z), cy = lat2y(vue.lat, vue.z);
+    const x = cx - W / 2 + t.bx + (e.clientX - t.x0), y = cy - H / 2 + t.by + (e.clientY - t.y0);
+    proposer(t.ms, x2lon(x, vue.z), y2lat(y, vue.z));
+  };
+  coucheBalises.addEventListener('pointerup', lacherEpingle);
+  coucheBalises.addEventListener('pointercancel', lacherEpingle);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && enPlacement) { if (enAttente) annulerPlacement(); else modePlacer(false); } });
 
   /* ---------------------------------------------------- liste latérale ---- */
   const filtre = $c('#cgFiltre');

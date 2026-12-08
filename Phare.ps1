@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.61'
+$script:VERSION_PHARE = '2.65'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -3774,7 +3774,7 @@ if ($muettes.Count) {
                         $veilleProchain = $maintenant.AddHours(1)
                         $relireKev = (-not $kevCache.lu) -or (((Get-Date) - [datetime]$kevCache.lu).TotalHours -ge 20)
                         $vuniV = if ($etatUnifi.Contains('versionControleur')) { [string]$etatUnifi.versionControleur } else { '' }
-                        $catV = @(Get-CataloguePourVeille -Hotes $hotes -LogicielsGlpi $glpiCatalogue -Installations $glpiInstallations -VersionsGlpi $glpiVersion -VersionUnifi $vuniV -Conteneurs @(Get-LogicielsConteneursVeille -Bilan $versionsBilan))
+                        $catV = @(Get-CataloguePourVeille -Hotes $hotes -LogicielsGlpi $glpiCatalogue -Installations $glpiInstallations -VersionsGlpi $glpiVersion -VersionUnifi $vuniV -Conteneurs @(Get-LogicielsConteneursVeille -Bilan $versionsBilan) -Autocoms @($autocoms.Values))   # (lot 238) + les autocoms
                         $pV = @{ connus = @($veilleAvis.Keys); avis = @($veilleAvis.Values); catalogue = $catV; kev = $kevCache; relireKev = $relireKev; jours = 60 }
                         $psV = & $nouveauTravail $script:TravailVeille
                         $null = $psV.AddArgument($pV)
@@ -4391,6 +4391,8 @@ if ($muettes.Count) {
                         elseif ($maintenant -gt $w.echeance) { try { $w.ps.Stop(); $w.ps.Dispose() } catch {}; $topoEnVol.RemoveAt($i) }
                     }
                     if ($changeTopo) {
+                        # (lot 240) l'adresse MAC des machines qu'on ne voit que de loin, apprise par leur nom d'usine ou leur marque
+                        try { $null = Set-MacParNom -Hotes $hotes -Fdb $fdbSwitch -Details $detailSwitch } catch { $Partage.Erreur = "Adresses apprises par le nom : $($_.Exception.Message)" }
                         $null = Update-Branchements -Hotes $hotes -Fdb $fdbSwitch -Details $detailSwitch -Maintenant $maintenant
                         # (lot 194) les routeurs viennent peut-être d'être placés : la prise du routeur de chaque switch, à jour
                         foreach ($kL in @($detailSwitch.Keys)) { if ($hotes.Contains($kL) -and $hotes[$kL].portsResume) { try { & $lienRouteur $kL $detailSwitch[$kL].sante $hotes[$kL].portsResume } catch {} } }
@@ -7803,7 +7805,32 @@ try {
                 # Recherche orientée vers le Finistère, cinq propositions au plus.
                 $j = '{"resultats":[]}'
                 $texteG = ([string]$ctx.Request.QueryString['q']).Trim()
-                if ($texteG.Length -ge 3 -and $texteG.Length -le 200) {
+                # (lot 241, « déplacer les sites à la souris sur la carte pour les mettre vraiment sur le bâtiment, et que tu
+                # m'adaptes l'adresse ») le sens inverse : l'adresse la plus proche d'un point posé à la main (?lon=&lat=)
+                $lonG = 0.0; $latG = 0.0
+                $inverse = [double]::TryParse([string]$ctx.Request.QueryString['lon'], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$lonG) -and
+                    [double]::TryParse([string]$ctx.Request.QueryString['lat'], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$latG) -and
+                    $lonG -ge -5.5 -and $lonG -le 9.6 -and $latG -ge 41 -and $latG -le 51.2
+                if ($inverse) {
+                    try {
+                        $j = & {
+                            Set-StrictMode -Off
+                            $inv = [Globalization.CultureInfo]::InvariantCulture
+                            $url = 'https://data.geopf.fr/geocodage/reverse?limit=3&index=address&lon=' + $lonG.ToString($inv) + '&lat=' + $latG.ToString($inv)
+                            $rep = Invoke-RestMethod -Uri $url -TimeoutSec 6
+                            $res = @(foreach ($f in @($rep.features)) {
+                                    if (-not $f -or -not $f.geometry) { continue }
+                                    [ordered]@{
+                                        libelle = [string]$f.properties.label; commune = [string]$f.properties.city; codePostal = [string]$f.properties.postcode
+                                        precision = [string]$f.properties.type; distance = $(if ($null -ne $f.properties.distance) { [math]::Round([double]$f.properties.distance) } else { $null })
+                                        lon = [double]$f.geometry.coordinates[0]; lat = [double]$f.geometry.coordinates[1]
+                                    }
+                                })
+                            [ordered]@{ resultats = $res } | ConvertTo-Json -Depth 4 -Compress
+                        }
+                    } catch { $j = '{"resultats":[],"erreur":"Le géocodeur de l''IGN ne répond pas : la position est gardée sans adresse."}' }
+                }
+                elseif ($texteG.Length -ge 3 -and $texteG.Length -le 200) {
                     try {
                         $j = & {
                             Set-StrictMode -Off   # réponse d'un tiers : des champs peuvent manquer

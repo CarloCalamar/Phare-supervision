@@ -109,6 +109,21 @@
 .cg-outils .cg-fonds button:last-child { border-radius: 0 0 9px 9px; }
 .cg-outils .cg-fonds button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .cg-outils button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* (lot 241) le mode « Placer » : une épingle se tire sur le bâtiment ; le panneau propose la position et l'adresse */
+.cg-outils #cgPlacer { margin-top: 4px; font-size: 12.5px; }
+.cg-outils #cgPlacer[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cg-mode-placer .cg-balise { cursor: grab; }
+.cg-balise.cg-tiree { cursor: grabbing; z-index: 6; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .35)); }
+.cg-placer {
+  position: absolute; top: 12px; left: 72px; z-index: 6; max-width: min(380px, calc(100% - 90px)); display: flex; flex-direction: column; gap: 4px;
+  padding: 10px 12px; border-radius: 10px; background: var(--fond-carte); border: 1px solid var(--bord-fort); box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+  font-size: 13px; color: var(--texte); line-height: 1.35;
+}
+.cg-placer[hidden] { display: none; }
+.cg-placer strong { font-size: 13.5px; }
+.cg-placer-gps { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: var(--texte-doux); }
+.cg-placer-msg { font-size: 12.5px; color: var(--texte-doux); }
+.cg-placer-boutons { display: flex; gap: 8px; margin-top: 6px; }
 .cg-legende {
   position: absolute; left: 12px; bottom: 12px; z-index: 5; margin: 0; padding: 6px 10px; border-radius: 9px;
   display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; background: var(--fond-carte); border: 1px solid var(--bord);

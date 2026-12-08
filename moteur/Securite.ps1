@@ -352,7 +352,8 @@ $script:TravailVeille = {
         param([string[]]$descriptions)
         $l = [System.Collections.Generic.List[object]]::new()
         foreach ($d in $descriptions) {
-            foreach ($m in [regex]::Matches([string]$d, '(?:(\d+(?:\.\d+)*)(\.x)?\s+(?:versions?\s+)?)?ant[ée]rieures?\s+(?:à|a)\s+(?:la\s+version\s+)?v?(\d+(?:\.\d+)*)')) {
+            # (lot 238) une version à préfixe de lettres (« PD.02.20 », « YA.16.11.0021 » chez HPE) se lit par ses nombres
+            foreach ($m in [regex]::Matches([string]$d, '(?:(\d+(?:\.\d+)*)(\.x)?\s+(?:versions?\s+)?)?ant[ée]rieures?\s+(?:à|a)\s+(?:la\s+version\s+)?v?(?:[A-Z]{1,3}\.)?(\d+(?:\.\d+)*)')) {
                 $fixTxt = $m.Groups[3].Value
                 $nf = @([regex]::Matches($fixTxt, '\d+') | ForEach-Object { [long]$_.Value })
                 $nb = $null
@@ -442,6 +443,10 @@ $script:TravailVeille = {
             # est en tête de la description, avant « versions »
             if (-not $nomP -or $nomP -match '^\s*N/?A\s*$') {
                 $nomP = ([string]$pr.description -split '\s+(?:versions?|ant[ée]rieures?|pour|sans|toutes)\b|\s+\d')[0].Trim()
+                # (lot 238) un nom tiré de la description qui se réduit à l'éditeur (« Cisco 8000 Series Routers » → « Cisco ») ne
+                # désigne rien : il touchait tout équipement de la marque (CERTFR-2026-AVI-1644 sur le switch Cisco SG300)
+                $edMots = @(& $mots ([string]$pr.editeur))
+                if (@(& $mots $nomP | Where-Object { $_ -notin $edMots }).Count -eq 0) { continue }
             }
             $cle = ([string]$pr.editeur) + '|' + $nomP
             if (-not $parProduit.Contains($cle)) { $parProduit[$cle] = @{ editeur = [string]$pr.editeur; produit = $nomP; desc = [System.Collections.Generic.List[string]]::new() } }
@@ -481,7 +486,11 @@ $script:TravailVeille = {
                         $corr = & $corrigee ([string]$vv.v) @($pp.desc)   # (lot 148)
                         foreach ($id in @($vv.ids)) { if ($id) { $cibles.Add(@{ id = [string]$id; v = [string]$vv.v; corr = $corr }) } }
                     }
-                    elseif ($t -eq '?') { $nConnus -= [int]$vv.n }
+                    elseif ($t -eq '?') {
+                        $nConnus -= [int]$vv.n
+                        # (lot 238) une version que l'avis ne permet pas de situer : ses équipements restent « à vérifier », nommés
+                        foreach ($id in @($vv.ids)) { if ($id) { $cibles.Add(@{ id = [string]$id; v = [string]$vv.v; a = $true }) } }
+                    }
                 }
             }
             # les équipements dont Phare ne connaît pas la version : l'avis reste « à
@@ -523,7 +532,7 @@ $script:TravailVeille = {
 # Ce que Phare sait du parc, mis en « produits » comparables aux avis : éditeur,
 # produit, nombre et versions quand on les connaît.
 function Get-CataloguePourVeille {
-    param($Hotes, $LogicielsGlpi, [hashtable]$Installations, $VersionsGlpi, [string]$VersionUnifi, $Conteneurs = @())
+    param($Hotes, $LogicielsGlpi, [hashtable]$Installations, $VersionsGlpi, [string]$VersionUnifi, $Conteneurs = @(), $Autocoms = @())
     Set-StrictMode -Off
     $cat = [System.Collections.Generic.List[object]]::new()
     # -ids : les équipements eux-mêmes (« i » + adresse) quand on ne connaît pas leur
@@ -587,10 +596,22 @@ function Get-CataloguePourVeille {
     $cisco = @($recs | Where-Object { [string]$_.fabricant -match '^Cisco' })
     if ($cisco.Count) { & $ajouter 'Cisco' 'Small Business' 'Cisco Small Business' $cisco.Count @() (& $idsDe $cisco) }
     $sw = @($recs | Where-Object { $_.materiel -and $_.materiel.modele })
+    # (lot 238) la version du logiciel des switchs HPE, lue en SNMP : « YA.16.10.0009 » → 16.10.0009, « InstantOn_1830_2.6.0.0 (75) »
+    # → 2.6.0.0, « PT.02.06 » → 02.06 — les switchs dont on la connaît sont comparés aux gammes de l'avis, les autres « à vérifier »
+    $verLogiciel = { param($r) $l = [string]$r.materiel.logiciel; if ($l -match '(\d+\.\d+(?:\.\d+){0,3})') { $Matches[1] } else { '' } }
+    $parVersion = {
+        param($liste)
+        @($liste | Where-Object { & $verLogiciel $_ } | Group-Object { & $verLogiciel $_ } | ForEach-Object { [ordered]@{ v = $_.Name; n = $_.Count; ids = @($_.Group | ForEach-Object { 'i' + [string]$_.ip }) } })
+    }
+    $sansVersion = { param($liste) & $idsDe @($liste | Where-Object { -not (& $verLogiciel $_) }) }
     $aruba = @($sw | Where-Object { [string]$_.materiel.modele -match '2530|2920|2930' })
-    if ($aruba.Count) { & $ajouter 'HPE' 'Aruba ArubaOS-Switch' 'Switchs HPE Aruba 2530' $aruba.Count @() (& $idsDe $aruba) }
+    if ($aruba.Count) { & $ajouter 'HPE' 'Aruba ArubaOS-Switch ArubaOS Switch' 'Switchs HPE Aruba 2530' $aruba.Count (& $parVersion $aruba) (& $sansVersion $aruba) }
     $instant = @($sw | Where-Object { [string]$_.materiel.modele -match 'Instant On' })
-    if ($instant.Count) { & $ajouter 'HPE' 'Aruba Instant On' 'Switchs Aruba Instant On' $instant.Count @() (& $idsDe $instant) }
+    if ($instant.Count) { & $ajouter 'HPE' 'Aruba Instant On Switch' 'Switchs Aruba Instant On' $instant.Count (& $parVersion $instant) (& $sansVersion $instant) }
+    $office = @($sw | Where-Object { [string]$_.materiel.modele -match 'OfficeConnect|^19[12]0' })
+    foreach ($g in @($office | Group-Object { if ([string]$_.materiel.modele -match '(1820|1920S|1920|1950)') { $Matches[1] } else { 'OfficeConnect' } })) {
+        & $ajouter 'HPE' ("OfficeConnect Switch Switches $($g.Name)") ("Switchs HPE OfficeConnect $($g.Name)") $g.Count (& $parVersion $g.Group) (& $sansVersion $g.Group)
+    }
     $webR = @($recs | Where-Object { $_.web -and $_.web.serveur })
     foreach ($w in @(
             @{ m = '^Apache/(\d+\.\d+\.\d+)'; e = 'Apache'; p = 'Apache HTTP Server' }
@@ -617,6 +638,83 @@ function Get-CataloguePourVeille {
         & $ajouter 'Siemens' 'Desigo' ('Siemens Desigo' + $(if ($modeles.Count) { ' (' + ($modeles -join ', ') + ')' } else { '' })) $desigo.Count @() (& $idsDe $desigo) '(?i)\bPX[A-Z]?\d|\bPX\b|TX.?OPEN|\bTouch'
     }
     if ($VersionsGlpi) { & $ajouter 'GLPI-Project' 'GLPI' 'GLPI' 1 @([ordered]@{ v = [string]$VersionsGlpi; n = 1 }) }
+    # 4. (lot 238, 08/12, « ajoute tous les équipements à la veille CERT-FR, c'est trop important de savoir si on a un équipement
+    #    avec une faille de sécu importante ») TOUT LE RESTE DU PARC que Phare connaît : chaque équipement par son fabricant et son
+    #    modèle (identité reconnue, carte réseau, contrôleur UniFi), avec sa version quand on la connaît (micrologiciel UniFi,
+    #    bannière SSH). Le rapprochement exige le même éditeur et TOUS les mots du produit de l'avis dans le nom d'ici : un avis
+    #    « MiVoice MX-ONE » ne touche pas un « MiVoice 5000 ». Les noms d'ici portent donc aussi les mots qu'emploie le CERT-FR
+    #    (« Access Points », « Switch », « imprimantes »…). Ce que les familles ci-dessus rangent déjà n'est pas repris.
+    $couverts = @{}
+    foreach ($r in @($infra + $sw + $syno + $omni + $cisco + $desigo + @($recs | Where-Object { [string]$_.type -eq 'Pare-feu' }))) { if ($r) { $couverts[[string]$r.ip] = $true } }
+    $groupes = [ordered]@{}
+    $mettre = {
+        param([string]$ed, [string]$prod, [string]$lib, $rec, [string]$ver)
+        $k = "$ed|$prod"
+        if (-not $groupes.Contains($k)) { $groupes[$k] = @{ ed = $ed; prod = $prod; lib = $lib; n = 0; vers = [ordered]@{}; sans = [System.Collections.Generic.List[string]]::new() } }
+        $g = $groupes[$k]; $g.n++
+        if ($ver) { if (-not $g.vers.Contains($ver)) { $g.vers[$ver] = [System.Collections.Generic.List[string]]::new() }; $g.vers[$ver].Add('i' + [string]$rec.ip) }
+        else { $g.sans.Add('i' + [string]$rec.ip) }
+    }
+    # les mots que le CERT-FR emploie pour chaque sorte d'équipement (singulier et pluriel : « tous les mots de l'avis »)
+    $MOTS_TYPE = @{ 'Imprimante' = 'imprimante imprimantes printer printers MFP multifonction multifonctions'; 'Borne Wi-Fi' = 'Access Point Points AP borne bornes Wi-Fi WiFi'
+        'Equipement reseau' = 'Switch Switches switchs commutateur commutateurs'; 'Routeur' = 'routeur routeurs router routers'
+        'Onduleur' = 'onduleur onduleurs UPS Network Management Card NMC'; 'Camera' = 'camera cameras caméra caméras IP NVR enregistreur'
+        'Telephone IP' = 'telephone telephones téléphone téléphones phone phones SIP IP'; 'Serveur telephonie' = 'IPBX PABX autocom autocoms'
+        'Terminal de paiement' = 'terminal terminaux paiement payment terminal'; 'NAS / stockage' = 'NAS'; 'Appel malade' = 'appel malade nurse call' }
+    # des cartes réseau de série (puces), une adresse aléatoire ou virtuelle : le fabricant de la carte ne dit rien de l'équipement
+    $FAB_MUETS = '(?i)^(ICANN|IEEE|VMware|Microsoft|Intel|Realtek|REALTEK|Murata|AzureWave|Hon Hai|Liteon|LITE-ON|Qualcomm|Espressif|Billionton|Hui Zhou|Raspberry|Shenzhen|Chongqing|Guangzhou|Sichuan|Fn-?Link|Universal Global|Apple|Samsung|Xiaomi|Google|Amazon)'
+    $vendeur = {
+        param($r)
+        $f = if ($r.identite -and $r.identite.fabricant) { [string]$r.identite.fabricant } elseif ($r.fabricant) { [string]$r.fabricant } else { '' }
+        if (-not $f -or $f -match $FAB_MUETS) { return '' }
+        # les éditeurs sous leur nom du CERT-FR (une marque rachetée garde les deux)
+        if ($f -match '(?i)aerohive|extreme') { return 'Extreme Networks Aerohive' }
+        if ($f -match '(?i)oneaccess|ekinops') { return 'Ekinops OneAccess' }
+        if ($f -match '(?i)aastra|mitel') { return 'Mitel Aastra' }
+        if ($f -match '(?i)^APC|schneider') { return 'Schneider Electric APC' }
+        return (($f -split '\s*/\s*') -join ' ')
+    }
+    foreach ($r in $recs) {
+        if (-not $r -or -not $r.ip -or $couverts.ContainsKey([string]$r.ip)) { continue }
+        $t = [string]$r.type
+        if ($t -in @('Poste Windows', 'Machine Windows', 'Serveur Windows', 'Controleur de domaine', 'Hote', 'Hote (ports fermes)', 'Hyperviseur')) { continue }   # Windows, ESXi : plus haut
+        $mt = [string]$MOTS_TYPE[$t]
+        # les appareils UniFi : modèle et micrologiciel du contrôleur
+        if ($r.Contains('unifi') -and $r.unifi -and $r.unifi.modele) {
+            $tu = [string]$r.unifi.typeUnifi
+            $nat = if ($tu -match '^uap') { $MOTS_TYPE['Borne Wi-Fi'] } elseif ($tu -match '^usw') { $MOTS_TYPE['Equipement reseau'] } elseif ($tu -match '^(ugw|udm|uxg|ucg)') { 'Gateway Dream Machine' } else { $mt }
+            & $mettre 'Ubiquiti' ("UniFi $nat " + [string]$r.unifi.modele) ('Ubiquiti UniFi ' + [string]$r.unifi.modele) $r ([string]$r.unifi.version)
+            continue
+        }
+        $ed = & $vendeur $r
+        if (-not $ed) { continue }
+        $prodId = if ($r.identite -and $r.identite.produit -and [string]$r.identite.produit -notmatch '^Adresse virtuelle') { ([string]$r.identite.produit -split ' — ')[0] } else { '' }
+        if (-not $prodId -and -not $mt) { continue }   # un fabricant seul, sans sorte d'équipement connue : rien de sûr
+        # le nom : le modèle reconnu (« HP LaserJet 400 M401dn »), la marque, les mots de sa sorte
+        $prod = (@($prodId, $ed, $mt) | Where-Object { $_ }) -join ' '
+        if ($ed -eq 'Extreme Networks Aerohive') { $prod = 'HiveOS Aerohive Extreme ' + $MOTS_TYPE['Borne Wi-Fi'] }
+        if ($ed -eq 'Ekinops OneAccess') { $prod = 'OneOS OneAccess ' + $MOTS_TYPE['Routeur'] }
+        $lib = if ($prodId) { $prodId } else { "$ed ($t)" }
+        & $mettre $ed $prod $lib $r ''
+    }
+    # les autocoms (ils ne répondent pas au ping : hors de la liste des machines) — Mitel MiVoice 5000, reconnus à leur certificat
+    foreach ($a in @($Autocoms)) {
+        if (-not $a -or -not $a.ip -or -not $a.mitel) { continue }
+        & $mettre 'Mitel Aastra' 'MiVoice 5000 IPBX PABX autocom' 'Autocoms Mitel MiVoice 5000' ([ordered]@{ ip = [string]$a.ip }) ''
+    }
+    # les serveurs SSH que les machines annoncent (bannière du port 22) : OpenSSH, Dropbear (bornes, onduleurs…), Mocana
+    foreach ($r in $recs) {
+        if (-not $r -or -not $r.bannieres) { continue }
+        $b = [string]$(if ($r.bannieres -is [System.Collections.IDictionary]) { $r.bannieres['22'] } else { $r.bannieres.'22' })
+        if (-not $b) { continue }
+        if ($b -match '(?i)OpenSSH[_-](\d+\.\d+(?:p\d+)?)') { & $mettre 'OpenBSD' 'OpenSSH' 'OpenSSH' $r $Matches[1] }
+        elseif ($b -match '(?i)dropbear(?:[_-](\d+\.\d+))?') { & $mettre 'Dropbear SSH' 'Dropbear SSH' 'Dropbear SSH' $r ([string]$Matches[1]) }
+        elseif ($b -match '(?i)Mocana SSH (\d+(?:\.\d+)*)') { & $mettre 'DigiCert Mocana' 'Mocana SSH NanoSSH' 'Mocana SSH' $r $Matches[1] }
+    }
+    foreach ($g in $groupes.Values) {
+        $vers = @(foreach ($kv in $g.vers.GetEnumerator()) { [ordered]@{ v = [string]$kv.Key; n = $kv.Value.Count; ids = @($kv.Value) } })
+        & $ajouter $g.ed $g.prod $(if ($g.n -gt 1) { "$($g.lib) (×$($g.n))" } else { $g.lib }) $g.n $vers @($g.sans)
+    }
     # (lot 118) les logiciels DANS les conteneurs, quand leur version exacte est connue (Get-LogicielsConteneursVeille,
     # Versions.ps1) : leur identité est « c<conteneur>|<logiciel> » ; les avis qui les visent remontent au conteneur
     foreach ($cV in @($Conteneurs)) {

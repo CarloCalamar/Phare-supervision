@@ -51,7 +51,8 @@ function ConvertTo-DispositionValide {
             # (lot 229, « quand je déplace l'autocom, il reprend sa position d'avant ») « ctrl:<MAC> » : un appareil nommé dans le
             # contrôleur UniFi que Phare ne connaît pas (l'autocom de la DG) — sa place était jetée sans un mot
             # (lot 237) « bornes:<switch>:<1re prise> » : les bornes repérées à leur prise sur un switch (Kerborchis)
-            if ([string]$ip -notmatch '^(\d{1,3}(\.\d{1,3}){3}|lldp:([0-9a-f]{2}:){5}[0-9a-f]{2}|ctrl:([0-9a-f]{2}:){5}[0-9a-f]{2}|box:\d{1,3}(\.\d{1,3}){3}:\d{1,5}|bornes:\d{1,3}(\.\d{1,3}){3}:\d{1,5})$') { continue }
+            # (lot 239) « nm:<switch>:<prise> » : un petit switch non géré, déduit (plusieurs équipements sur une prise)
+            if ([string]$ip -notmatch '^(\d{1,3}(\.\d{1,3}){3}|lldp:([0-9a-f]{2}:){5}[0-9a-f]{2}|ctrl:([0-9a-f]{2}:){5}[0-9a-f]{2}|(box|bornes|nm):\d{1,3}(\.\d{1,3}){3}:\d{1,5})$') { continue }
             $p = $Envoi.equipements.$ip
             $x = & $nombre $p.x (-$script:DISPO_MAX_COORD) $script:DISPO_MAX_COORD; $y = & $nombre $p.y (-$script:DISPO_MAX_COORD) $script:DISPO_MAX_COORD
             if ($null -eq $x -or $null -eq $y) { continue }
@@ -73,6 +74,8 @@ function ConvertTo-DispositionValide {
         $tb = & $nombre $b.t 10 40; if ($null -ne $tb) { $baie.t = [math]::Round($tb) }
         # (lot 233, « déplacer horizontalement le nom de la baie ») son décalage dans l'en-tête, en pixels (0 à la largeur de la baie)
         $nxb = & $nombre $b.nx 0 20000; if ($null -ne $nxb -and $nxb -gt 0) { $baie.nx = [math]::Round($nxb) }
+        # (lot 240, « mettre le nom de la baie sur le côté aussi ») sa place : g (côté gauche), d (côté droit), b (en bas) ; absente = en haut
+        if ([string]$b.c -cin @('g', 'd', 'b')) { $baie.c = [string]$b.c }
         $baies.Add($baie)
     }
     return @{ ok = $true; disposition = [ordered]@{ equipements = $eqs; baies = @($baies) } }

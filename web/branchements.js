@@ -80,12 +80,18 @@
   const MITEL_RE = /^(00:08:5d|08:00:0f)/;
   const telSite = { vlan: 100, ici: [], tous: [] };   // posé par vue() (app.js : telephonieDuSite)
   const autocomSuivi = (ip) => (ip && telSite.tous.find(a => a && a.ip === ip)) || null;
-  function autocomsDuPort(p) {
+  // (lot 240, Centre de santé de Concarneau) un switch SANS VLAN de téléphonie (SW01SPARE6 : VLAN 1, 22, 29 ; ses téléphones Mitel
+  // en 172.16.45.x sur le VLAN 1) : la téléphonie y passe dans le VLAN natif. Et un autocom peut porter deux adresses sur sa prise
+  // (deux interfaces : à la DG, 172.16.1.1 et .2 sur le port 7) — lues par la table d'adresses d'un switch SNMP (p.vus)
+  const aVlanTel = (vlans) => (Array.isArray(vlans) ? vlans : []).some(v => v && (+v.id === +telSite.vlan || /t[ée]l[ée]phon|voix|voice|toip/i.test(String(v.nom || ''))));
+  function autocomsDuPort(p, vlansSwitch) {
     if (!p) return [];
     const nommes = (Array.isArray(p.hors) ? p.hors : []).filter(h => h && AUTOCOM_RE.test(String(h.nom || '')));
     if (nommes.length) return nommes.map(h => Object.assign({}, h, { suivi: autocomSuivi(h.ip) }));
-    const mac = String(p.macVue || '').toLowerCase();
-    if (!p.up || p.uplink || poeDe(p) || !MITEL_RE.test(mac) || +p.vlanNatif !== +telSite.vlan || (Array.isArray(p.vlansEtiq) && p.vlansEtiq.length)) return [];
+    const vus = (Array.isArray(p.vus) ? p.vus : []).map(v => String(v && v.mac || '').toLowerCase()).filter(Boolean);
+    const mac = String(p.macVue || '').toLowerCase() || (vus.length && vus.length <= 2 && vus.every(m => MITEL_RE.test(m)) ? vus[0] : '');
+    const vlanOk = +p.vlanNatif === +telSite.vlan || (vlansSwitch !== undefined && !aVlanTel(vlansSwitch));
+    if (!p.up || p.uplink || poeDe(p) || !MITEL_RE.test(mac) || !vlanOk || (Array.isArray(p.vlansEtiq) && p.vlansEtiq.length)) return [];
     const a = telSite.ici.length === 1 ? telSite.ici[0] : null;
     return [{ nom: a && a.nom ? a.nom : 'Autocom', ip: a ? a.ip : '', mac, fabricant: 'Mitel', vlan: +p.vlanNatif, deduit: true, suivi: a }];
   }
@@ -370,6 +376,9 @@
       }
       for (const v of vus) {
         if (parMac.has(v.mac) || (v.ip && parIp.has(v.ip))) continue;
+        // (lot 239) un voisin qui donne SA PROPRE adresse pour nom de port est un poste (carte réseau, station d'accueil HP) : un
+        // switch nomme ses ports (« g2 », « Port 2 », « 1 ») — au lycée, port 2 du switch de la chaufferie, la station du PC PO5010
+        if (String(v.port || '').toLowerCase().replace(/-/g, ':') === v.mac) continue;
         const h = parMacTous.get(v.mac) || (v.ip ? (tous || []).find(m => m.ip === v.ip) : null);
         if (h && (NON_RESEAU.test(String(h.type || '')) || auSchema(h))) continue;
         const ip = h && h.ip ? h.ip : 'lldp:' + v.mac;
@@ -379,6 +388,83 @@
         const t = { ip, m, d: null, ports: [], facade: false, tiers: true, portDistant: v.port || '', natif: natifDe(v.p), derriere: v.p.macs || 0 };
         noeuds.push(t); parIp.set(ip, t); parMac.set(v.mac, t);
         ajouter(n.ip, v.p.index, ip, null, 'LLDP (switch hors Phare)');
+      }
+    }
+    // (lot 239, « sur un seul port j'ai 4 équipements… comment c'est possible physiquement ? ») UN PORT, UN CÂBLE. Plusieurs
+    // équipements du schéma rangés sur la même prise (le contrôleur UniFi y range tout ce qu'il voit passer par elle) :
+    // - l'un d'eux est un switch que la prise voit en LLDP (lycée : SW5002 port 24 → Netgear .3, son port g2), ou le seul switch
+    //   du lot : le câble va à lui, les autres sont DERRIÈRE lui (le Netgear .2, l'enregistreur et la caméra Dahua) ;
+    // - sinon, un switch que personne ne voit les relie : une carte « petit switch non géré » (déduite) entre la prise et eux
+    //   (SW5002 port 4 : la borne AP5001 et le copieur, derrière un petit switch PoE — la borne s'y annonce en LLDP à travers lui).
+    {
+      // une VIEILLE place ne compte pas : l'équipement n'a pas été revu sur cette prise dans les 24 h qui précèdent la dernière lecture
+      // du switch (Tigwen, SW1504 port 15 : la U7 Pro .81 y était rangée d'après une lecture du 17/11, le switch y voit la .96 ; ports
+      // 7 à 9 : les bornes Aerohive remplacées par des U7 Pro, injoignables) — sauf si le contrôleur UniFi confirme ce port
+      const placeVieille = (N, S, p) => {
+        const br = N.m && N.m.branchement;
+        if (!br || !br.vu || br.switchIp !== S.ip || String(br.port).replace(/^port\s*/i, '') !== String(p.index)) return false;
+        const u = N.m.unifi; if (u && u.uplinkPort != null && String(u.uplinkPort) === String(p.index)) return false;
+        const ref = Date.parse((S.d && S.d.resume && S.d.resume.lu) || '') || Date.now(), t = Date.parse(br.vu);
+        return t > 0 && ref - t > 24 * 3600e3;
+      };
+      const parPrise = new Map();
+      for (const [k, c] of cables) {
+        for (const [ici, la, p] of [[c.a, c.b, c.pa], [c.b, c.a, c.pb]]) {
+          const S = parIp.get(ici), N = parIp.get(la);
+          if (!p || !S || !N || !S.facade || p.uplink) continue;
+          // (un switch dont Phare ne lit pas les ports — les Netgear du lycée — est dessiné en façade vide : il compte ici)
+          if ((N.facade && N.ports.length) || N.box || N.hors || N.groupe || N.vmDe || /^(Routeur|Pare-feu)$/.test(String(N.m.type || ''))) continue;
+          const kp = S.ip + '|' + p.index;
+          if (!parPrise.has(kp)) parPrise.set(kp, { S, p, l: [], vieux: [] });
+          // (lot 242, « pourquoi tu ne mets pas l'imprimante sur le mini switch alors ? » — IM0105, plus vue sur le port 10 de SW0111
+          // depuis le 04/12, gardait son propre câble à côté de celui du petit switch) une vieille place ne compte pas pour déduire,
+          // mais elle suit : derrière le switch de la prise s'il y en a un, sinon elle n'a plus de câble si un autre appareil occupe
+          // la prise aujourd'hui (un port, un câble)
+          const v = parPrise.get(kp), lst = placeVieille(N, S, p) ? v.vieux : v.l;
+          if (!v.l.some(x => x.N === N) && !v.vieux.some(x => x.N === N)) lst.push({ k, N });
+        }
+      }
+      for (const v of parPrise.values()) if (!v.l.length) { v.l = v.vieux; v.vieux = []; }   // que des vieilles places : elles valent ce qu'on a
+      const estSwitch = (N) => !!N.tiers || String(N.m.type || '') === 'Equipement reseau';
+      // (lot 241, « à la DG, je ne vois pas le petit switch » — SW0111 port 10 : la machine à affranchir ET le poste PC0102, vus
+      // ce matin par le contrôleur) les machines qui ne sont pas au schéma (postes…) mais vues récemment sur la même prise comptent
+      // aussi : avec un équipement du schéma, elles disent qu'un switch les sépare (une imprimante n'a pas de port pour un PC)
+      const autresSur = new Map();
+      for (const m of (tous || [])) {
+        const br = m && m.branchement; if (!br || !br.switchIp || !parIp.has(br.switchIp) || parIp.has(m.ip) || estVm(m) || m.wifi) continue;
+        const S = parIp.get(br.switchIp), p = trouverPort(S, br.port); if (!p || p.uplink || p.borne || placeVieille({ m }, S, p)) continue;
+        const kp = S.ip + '|' + p.index; if (!autresSur.has(kp)) autresSur.set(kp, []); autresSur.get(kp).push(m);
+      }
+      // (une borne sur la prise : les machines qu'on y voit sont ses clients Wi-Fi — l'Escale, port 3 de SW0703 : 10.10.137.x)
+      for (const [kp, v] of parPrise) v.autres = v.l.some(x => String(x.N.m.type || '') === 'Borne Wi-Fi') ? [] : (autresSur.get(kp) || []);
+      const vuLe = (N) => { const t = Date.parse((N.m.branchement && N.m.branchement.vu) || ''); return t > 0 ? new Date(t).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : '?'; };
+      for (const { S, p, l, autres, vieux } of parPrise.values()) {
+        // (derrière une borne, les machines vues sur sa prise sont ses clients Wi-Fi, pas des appareils câblés)
+        if (l.length < 2 && !(l.length === 1 && autres.length && !estSwitch(l[0].N) && String(l[0].N.m.type || '') !== 'Borne Wi-Fi')) {
+          // un seul appareil sur la prise aujourd'hui : il la tient ; les vieilles places n'y ont plus de câble (sauf derrière un switch)
+          const seul = l[0];
+          for (const x of vieux) {
+            cables.delete(x.k);
+            if (seul && estSwitch(seul.N)) ajouter(seul.N.ip, null, x.N.ip, null, 'derrière ' + nomDe(seul.N.m) + ' (vu sur le port ' + p.index + ' de ' + nomDe(S.m) + ' le ' + vuLe(x.N) + ')');
+          }
+          continue;
+        }
+        const vm = String(p.voisinMac || '').toLowerCase();
+        let R = l.find(x => estSwitch(x.N) && vm && String(x.N.m.mac || '').toLowerCase() === vm) || null;
+        if (!R) { const sws = l.filter(x => estSwitch(x.N)); if (sws.length === 1) R = sws[0]; }
+        if (R) {
+          for (const x of l) if (x !== R) { cables.delete(x.k); ajouter(R.N.ip, null, x.N.ip, null, 'derrière ' + nomDe(R.N.m) + ' (même prise que lui : port ' + p.index + ' de ' + nomDe(S.m) + ')'); }
+          for (const x of vieux) { cables.delete(x.k); ajouter(R.N.ip, null, x.N.ip, null, 'derrière ' + nomDe(R.N.m) + ' (vu sur le port ' + p.index + ' de ' + nomDe(S.m) + ' le ' + vuLe(x.N) + ')'); }
+          continue;
+        }
+        const ip = 'nm:' + S.ip + ':' + p.index;
+        const t = { ip, m: { ip: '', nom: 'Petit switch non géré', type: 'Equipement reseau', etat: 'inconnu' }, d: null, ports: [], facade: false, tiers: true,
+          nonGere: true, derriere: l.length + autres.length, prise: p.index, switchDe: nomDe(S.m), natif: natifDe(p), autres: autres.map(m => nomDe(m) + (m.ip ? ' (' + m.ip + ')' : '')) };
+        noeuds.push(t); parIp.set(ip, t);
+        for (const x of l) cables.delete(x.k);
+        ajouter(S.ip, p.index, ip, null, 'déduit : ' + (l.length + autres.length) + ' appareils sur la même prise');
+        for (const x of l) ajouter(ip, null, x.N.ip, null, 'derrière le port ' + p.index + ' de ' + nomDe(S.m) + ' (petit switch déduit)');
+        for (const x of vieux) { cables.delete(x.k); ajouter(ip, null, x.N.ip, null, 'derrière le port ' + p.index + ' de ' + nomDe(S.m) + ' (petit switch déduit ; vu là le ' + vuLe(x.N) + ')'); }
       }
     }
     // (lot 209, « une box usagers pour la sortie usagers, sur le VLAN 29 du switch ») une prise SEULE dans le VLAN des usagers (un
@@ -458,7 +544,7 @@
       if (!S.facade) continue;
       for (const p of S.ports) {
         // (lot 235) nommé dans le contrôleur, ou reconnu à sa prise (autocomsDuPort)
-        for (const h of autocomsDuPort(p)) {
+        for (const h of autocomsDuPort(p, (S.d && S.d.vlans) || [])) {
           // (une machine que Phare connaît sur la même prise ne l'empêche pas, sauf si elle est déjà au schéma : à la DG, 172.16.1.2,
           // un autre Mitel du port 7 que Phare range en « téléphone IP » — sans doute une 2e interface de l'autocom)
           const aussi = (Array.isArray(p.machines) ? p.machines : []).filter(x => x && x.ip);
@@ -972,7 +1058,7 @@
     for (const m of eqs) {
       if (m.type !== 'Equipement reseau') continue;
       const dd = details.get(m.ip);
-      for (const p of ((dd && Array.isArray(dd.ports)) ? dd.ports : [])) for (const h of autocomsDuPort(p)) if (h && AUTOCOM_RE.test(String(h.nom || ''))) compte.set('telephonie', (compte.get('telephonie') || 0) + 1);
+      for (const p of ((dd && Array.isArray(dd.ports)) ? dd.ports : [])) for (const h of autocomsDuPort(p, (dd && dd.vlans) || [])) if (h && AUTOCOM_RE.test(String(h.nom || ''))) compte.set('telephonie', (compte.get('telephonie') || 0) + 1);
     }
     if (compte.size) {
       fam.append(el('span', 'bx-fam-tx', 'Équipements :'));
@@ -1205,6 +1291,18 @@
           : n.groupe.length + ' bornes sur les ports ' + n.plages + ' de ' + nomDe(M.parIp.get(n.switchIp).m) + ' :\n' + liste;
         return c;
       }
+      if (n.nonGere) {
+        // (lot 239) un petit switch que personne ne voit, déduit de plusieurs équipements sur une même prise
+        c.classList.add('bx-tiers', 'bx-non-gere'); c.firstChild.textContent = '🔀';
+        const tx = el('div', 'bx-tx');
+        tx.append(el('b', '', n.m.nom), el('span', 'bx-sous', 'derrière le port ' + n.prise + ' de ' + n.switchDe + (n.natif != null ? ' · VLAN ' + n.natif : '')),
+          el('span', 'bx-sous', 'déduit · ' + n.derriere + ' appareils sur une seule prise' + (n.autres && n.autres.length ? ' (dont ' + n.autres.length + ' hors schéma)' : '')));
+        c.append(tx, el('i', 'bx-pastille'));
+        c.title = 'Petit switch non géré (déduit)\n' + n.derriere + ' appareils arrivent par le port ' + n.prise + ' de ' + n.switchDe
+          + ' : un port ne porte qu’un câble, ils passent donc par un switch que Phare ne voit pas (pas d’adresse, pas d’annonce LLDP — il laisse passer celles des appareils branchés derrière lui).'
+          + (n.autres && n.autres.length ? '\nAussi derrière lui, hors du schéma : ' + n.autres.join(', ') : '');
+        return c;
+      }
       if (n.tiers) {
         // (lot 209) un switch hors Phare, vu en LLDP : sa MAC, son port, le VLAN de la prise qui le porte
         c.classList.add('bx-tiers'); c.firstChild.textContent = '🔀';
@@ -1268,7 +1366,7 @@
       }
       const caches = eqs.filter(m => auSchema(m) && familleDe(m) !== 'reseau' && famCachees.has(familleDe(m)) && dit(m).includes(q)).length
         // (lot 234) et l'autocom vu par le contrôleur, quand la téléphonie est cachée
-        + (famCachees.has('telephonie') ? eqs.filter(m => m.type === 'Equipement reseau').flatMap(m => { const dd = details.get(m.ip); return ((dd && Array.isArray(dd.ports)) ? dd.ports : []).flatMap(p => autocomsDuPort(p)); })
+        + (famCachees.has('telephonie') ? eqs.filter(m => m.type === 'Equipement reseau').flatMap(m => { const dd = details.get(m.ip); return ((dd && Array.isArray(dd.ports)) ? dd.ports : []).flatMap(p => autocomsDuPort(p, (dd && dd.vlans) || [])); })
           .filter(h => h && AUTOCOM_RE.test(String(h.nom || '')) && norm([h.nom, h.ip, h.mac].join(' ')).includes(q)).length : 0);
       const horsPlan = (M.sansPrise || []).flatMap(g => g.membres).filter(m => dit(m).includes(q));   // (lot 228)
       chercheTx.textContent = (trouves.length ? trouves.length + (trouves.length > 1 ? ' trouvés' : ' trouvé') : 'rien sur le schéma')
@@ -1312,9 +1410,30 @@
       // (lot 230, « pouvoir modifier la taille des noms des baies ») A− / A+ : la taille du nom, de 10 à 40 px, propre à chaque baie
       // et enregistrée avec elle
       // (lot 233, « déplacer horizontalement le nom de la baie, un lien passe sur le nom ») son décalage dans l'en-tête (nx)
-      const appliquerTaille = () => { nm.style.fontSize = (b.t || 12) + 'px'; nm.style.marginLeft = (b.nx || 0) + 'px'; };
+      // (lot 240, « pouvoir mettre le nom de la baie sur le côté aussi : au lycée, le nom passe sur les câbles ») sa PLACE (c) :
+      // en haut (dans l'en-tête), sur le côté gauche ou droit (à la verticale), ou en bas ; nx est son décalage le long de ce bord
+      const appliquerTaille = () => {
+        nm.style.fontSize = (b.t || 12) + 'px';
+        const c = b.c || '';
+        nm.classList.toggle('bx-cote', !!c); for (const k of ['g', 'd', 'b']) nm.classList.toggle('bx-cote-' + k, c === k);
+        if (!c) { if (nm.parentElement !== t) t.prepend(nm); nm.style.marginLeft = (b.nx || 0) + 'px'; nm.style.top = ''; nm.style.left = ''; }
+        else {
+          if (nm.parentElement !== e) e.append(nm);
+          nm.style.marginLeft = '';
+          if (c === 'b') { nm.style.left = (10 + (b.nx || 0)) + 'px'; nm.style.top = ''; } else { nm.style.top = (34 + (b.nx || 0)) + 'px'; nm.style.left = ''; }
+        }
+      };
       nm.title = 'En modification : glisser pour déplacer le nom · double-clic pour le changer';
       appliquerTaille();
+      const cote = el('button', 'bx-baie-police bx-baie-cote', '⤾'); cote.type = 'button';
+      cote.title = 'Placer le nom : en haut, sur le côté gauche, sur le côté droit, en bas';
+      cote.onclick = (ev) => {
+        ev.stopPropagation(); if (!st.edition) return;
+        const ordre = ['', 'g', 'd', 'b']; memoriser();
+        b.c = ordre[(ordre.indexOf(b.c || '') + 1) % ordre.length]; if (!b.c) delete b.c;
+        b.nx = 0; appliquerTaille();
+      };
+      t.append(cote);
       for (const [txt, pas, titre] of [['A−', -2, 'Nom plus petit'], ['A+', 2, 'Nom plus grand']]) {
         const x = el('button', 'bx-baie-police', txt); x.type = 'button'; x.title = titre;
         x.onclick = (ev) => {
@@ -1331,7 +1450,7 @@
       e.append(t, poignee);
       placerBaie(e, b);
       plan.insertBefore(e, plan.children[1] || null);   // sous les équipements, au-dessus des câbles
-      baiesEl.set(b.id, { b, e });
+      baiesEl.set(b.id, { b, e, nom: appliquerTaille });
       return e;
     };
     const placerBaie = (e, b) => { e.style.left = (b.x + MARGE) + 'px'; e.style.top = (b.y + MARGE) + 'px'; e.style.width = b.l + 'px'; e.style.height = b.h + 'px'; };
@@ -2011,11 +2130,13 @@
         return;
       }
       const pt = versLocal(e), dx = pt.x - geste.p0.x, dy = pt.y - geste.p0.y;
-      if (geste.type === 'nom') {   // (lot 233)
-        if (!geste.bouge && Math.abs(dx) < 4) return;
+      if (geste.type === 'nom') {   // (lot 233 ; lot 240 : le long de son bord — à la verticale sur un côté)
+        const b = geste.v.b, c = b.c || '', vert = c === 'g' || c === 'd', d = vert ? dy : dx;
+        if (!geste.bouge && Math.abs(d) < 4) return;
         if (!geste.bouge) { geste.bouge = true; try { toile.setPointerCapture(geste.id); } catch (er) { /* rien */ } }
-        const b = geste.v.b, max = Math.max(0, b.l - geste.nm.offsetWidth - 120);
-        b.nx = Math.round(Math.max(0, Math.min(max, geste.x0 + dx))); geste.nm.style.marginLeft = b.nx + 'px';
+        const max = Math.max(0, vert ? b.h - geste.nm.offsetHeight - 44 : b.l - geste.nm.offsetWidth - (c === 'b' ? 20 : 120));
+        b.nx = Math.round(Math.max(0, Math.min(max, geste.x0 + d)));
+        if (geste.v.nom) geste.v.nom(); else geste.nm.style.marginLeft = b.nx + 'px';
         return;
       }
       // (lot 212, « je ne peux pas le mettre plus haut dans la page ») plus de butée en haut ni à gauche : le plan s'agrandit au lâcher

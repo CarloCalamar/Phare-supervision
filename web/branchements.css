@@ -34,6 +34,8 @@
 /* (lot 226) la box usagers ressort comme le routeur, à la couleur de SON VLAN (--vc, posée par la carte) */
 .bx-carte.bx-box { border: 2.5px solid var(--vc, var(--bord-fort)); background: color-mix(in srgb, var(--vc, transparent) 13%, var(--fond-carte)); box-shadow: 0 0 0 5px color-mix(in srgb, var(--vc, transparent) 22%, transparent); }
 .bx-carte.bx-box .bx-tx b { font-size: 15px; }
+/* (lot 239) un petit switch non géré, déduit (plusieurs équipements sur une prise) : cadre en pointillés */
+.bx-carte.bx-non-gere { border-style: dashed; border-width: 1.5px; }
 /* (lot 226) les câbles du routeur de secours en transparence ; leur pastille aussi, un peu ; l'icône serveur de l'hyperviseur */
 .bx-pastille-secours { opacity: .7; }
 .bx-c-secours i { background: var(--bx-rocade) !important; opacity: .35; }
@@ -110,6 +112,12 @@
 .bx-baie { position: absolute; z-index: 2; border: 1.5px dashed var(--bord-fort); border-radius: 12px; background: color-mix(in srgb, var(--texte-faible) 7%, transparent); }
 .bx-baie-tete { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texte-doux); }
 .bx-baie-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (lot 240) le nom sur un côté de la baie (vertical) ou en bas : hors de l'en-tête, il en garde l'allure */
+.bx-baie-nom.bx-cote { position: absolute; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texte-doux); line-height: 1.2; }
+.bx-baie-nom.bx-cote-g { left: 6px; writing-mode: vertical-rl; transform: rotate(180deg); max-height: calc(100% - 44px); }
+.bx-baie-nom.bx-cote-d { right: 6px; writing-mode: vertical-rl; max-height: calc(100% - 44px); }
+.bx-baie-nom.bx-cote-b { bottom: 6px; max-width: calc(100% - 20px); }
+.bx-edition .bx-baie-nom.bx-cote-g, .bx-edition .bx-baie-nom.bx-cote-d { cursor: ns-resize; }
 .bx-baie-sup, .bx-baie-taille, .bx-baie-renommer, .bx-baie-police { display: none; }
 /* (lot 230) A− / A+ : la taille du nom de la baie */
 .bx-edition .bx-baie-police { display: inline-grid; place-items: center; min-width: 30px; height: 26px; padding: 0 5px; border-radius: 7px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte-doux); cursor: pointer; font: 700 13px/1 system-ui, sans-serif; letter-spacing: 0; text-transform: none; }

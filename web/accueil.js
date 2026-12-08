@@ -2031,6 +2031,18 @@
   window.PhareAccueil = {
     // donner l'adresse d'un site, depuis la liste des sites, son plan ou la carte du réseau
     situer(site, autres) { chargerGeo().then(() => { if (geo) situer(site, autres); }); },
+    /* (lot 241, « déplacer les sites à la souris sur la carte pour les mettre vraiment sur le bâtiment, et que tu m'adaptes
+       l'adresse ») un site posé à la main sur la carte : sa position exacte et l'adresse la plus proche ; tous les réseaux posés
+       au même endroit (les réseaux d'un même bâtiment) suivent. Rend vrai si le serveur l'a pris (connexion demandée au besoin). */
+    deplacer(cidrs, lieu) {
+      const corps = { adresse: String(lieu.adresse || ''), commune: String(lieu.commune || ''), lon: +lieu.lon, lat: +lieu.lat };
+      return Promise.all(cidrs.map(cidr => Promise.resolve(appel('envoyerCommande', Object.assign({ type: 'localiser-site', cidr }, corps)))))
+        .then(r => {
+          const ok = r.length > 0 && r.every(Boolean);
+          if (ok) { for (const cidr of cidrs) choisies[cidr] = Object.assign({}, corps); majCarte(true); document.dispatchEvent(new CustomEvent('phare:lieux')); }
+          return ok;
+        });
+    },
     ouEst: (site) => ouEst(site),
     // le résumé des incidents (disponibilité des liaisons par site) : pour le plan d'un site
     dispo: () => dispo,

@@ -681,6 +681,56 @@ function Select-ClientsUnifiParIp {
     return , $garder
 }
 
+# (lot 240, 08/12, « et pour le centre de santé à Concarneau, tu n'arrives à rien me placer sur le schéma ? ») APPRENDRE L'ADRESSE
+# MAC d'une machine que Phare ne voit que de loin (site distant, switch lu en SNMP : ni contrôleur UniFi, ni ARP), d'après ce que
+# les switchs de SON site voient sur leurs prises d'accès (ni montante, ni borne, 8 adresses au plus) :
+#  1. son NOM D'USINE porte l'adresse — « NPIFC63B3 » (HP : NPI + 3 derniers octets), « BRN/BRW » + 6 octets (Brother), « ET »
+#     (Lexmark), « XRX » (Xerox), « EPSON », « KM » (Kyocera), « RNP » (Ricoh), « AH- » (borne Aerohive) — et UNE seule adresse
+#     du site finit ainsi : au Centre de santé, les 3 HP M501dn sur les ports 12, 24 et 40 de SW01SPARE6 ;
+#  2. un COPIEUR d'une marque qui ne fait pas de PC (Ricoh, Konica, Kyocera, Brother…), seul de sa marque sans adresse dans le
+#     site, et une seule adresse de cette marque sur les prises d'accès du site : le Ricoh IM C3000, port 31.
+# Une adresse déjà connue d'une autre machine n'est jamais prise. Rend le nombre d'adresses apprises (macSource 'nom' / 'fabricant').
+function Set-MacParNom {
+    param([Parameter(Mandatory)]$Hotes, [Parameter(Mandatory)][hashtable]$Fdb, [hashtable]$Details = @{})
+    Set-StrictMode -Off
+    $parSite = @{}
+    foreach ($swIp in @($Fdb.Keys)) {
+        $sw = if ($Hotes.Contains($swIp)) { $Hotes[$swIp] } else { $null }
+        $site = if ($sw) { [string]$sw.site } else { '' }
+        if (-not $site -or -not $Details.ContainsKey($swIp)) { continue }
+        $acces = @{}
+        foreach ($p in @($Details[$swIp].sante)) { if ($p -and -not $p.uplink -and -not $p.borne -and -not $p.boucle -and [int]$p.macs -le 8) { $acces[[string]$p.index] = $true } }
+        if (-not $parSite.ContainsKey($site)) { $parSite[$site] = @{} }
+        foreach ($kv in $Fdb[$swIp].GetEnumerator()) { if ($acces.ContainsKey([string]$kv.Value)) { $parSite[$site][([string]$kv.Key).ToLowerInvariant()] = $true } }
+    }
+    $connues = @{}; foreach ($r in @($Hotes.Values)) { if ($r -and $r.mac) { $connues[([string]$r.mac).ToLowerInvariant()] = $true } }
+    $avecFab = [bool](Get-Command Get-FabricantMac -ErrorAction Ignore)
+    $appris = 0
+    $poser = { param($r, [string]$mac, [string]$source) $r.mac = $mac; $r.macSource = $source; $connues[$mac] = $true; if (-not $r.fabricant -and $avecFab) { $f = Get-FabricantMac $mac; if ($f) { $r.fabricant = $f } } }
+    $MODELES = @('^NPI([0-9A-F]{6})$', '^BR[NW]([0-9A-F]{12})$', '^ET([0-9A-F]{12})$', '^XRX([0-9A-F]{12})$', '^EPSON([0-9A-F]{6})$', '^RNP([0-9A-F]{12}|[0-9A-F]{6})$', '^KM([0-9A-F]{6})$', '^AH-([0-9A-F]{6})$')
+    foreach ($r in @($Hotes.Values)) {
+        if (-not $r -or $r.mac -or -not $r.nom -or -not $r.site -or -not $parSite.ContainsKey([string]$r.site)) { continue }
+        $court = (([string]$r.nom) -split '\.')[0].ToUpperInvariant()
+        $hex = $null; foreach ($md in $MODELES) { if ($court -match $md) { $hex = $Matches[1].ToLowerInvariant(); break } }
+        if (-not $hex) { continue }
+        $cands = @($parSite[[string]$r.site].Keys | Where-Object { ($_ -replace ':', '').EndsWith($hex) -and -not $connues.ContainsKey($_) })
+        if ($cands.Count -eq 1) { & $poser $r $cands[0] 'nom'; $appris++ }
+    }
+    if ($avecFab) {
+        $MARQUES = 'ricoh|konica|kyocera|brother|canon|xerox|lexmark|sharp|epson|zebra|toshiba|oki'
+        foreach ($site in @($parSite.Keys)) {
+            $sans = @($Hotes.Values | Where-Object { $_ -and -not $_.mac -and [string]$_.site -eq $site -and [string]$_.type -eq 'Imprimante' })
+            $marqueDe = { param($r) $t = "$($r.identite.fabricant) $($r.identite.produit) $($r.nom)"; if ($t -match "(?i)\b($MARQUES)") { $Matches[1].ToLowerInvariant() } else { '' } }
+            foreach ($g in @($sans | Group-Object { & $marqueDe $_ } | Where-Object { $_.Name })) {
+                if ($g.Count -ne 1) { continue }
+                $cands = @($parSite[$site].Keys | Where-Object { -not $connues.ContainsKey($_) -and [string](Get-FabricantMac $_) -match "(?i)\b$($g.Name)" })
+                if ($cands.Count -eq 1) { & $poser $g.Group[0] $cands[0] 'fabricant'; $appris++ }
+            }
+        }
+    }
+    return $appris
+}
+
 # Où chaque machine est-elle branchée ? Pour chaque MAC connue (NetBIOS), on
 # cherche le port de switch qui la porte en ayant le MOINS d'adresses : les
 # uplinks voient passer tout le monde, la prise du bureau ne voit que son PC.
