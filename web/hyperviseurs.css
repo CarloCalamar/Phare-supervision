@@ -1,0 +1,71 @@
+/* (lot 251) la vue « Hyperviseurs » d'un datacenter (hyperviseurs.js) — le style de la vue Branchements : façades, câbles,
+   baies à tirets, cartes blanches à pastille d'état ; les couleurs suivent le thème */
+.hv { --hv-rocade: #3d6fd1; --hv-fil: #e0457b; display: grid; gap: 10px; }
+:root:not([data-theme="light"]) .hv { @media (prefers-color-scheme: dark) { --hv-rocade: #5b8def; --hv-fil: #f0709b; } }
+:root[data-theme="dark"] .hv { --hv-rocade: #5b8def; --hv-fil: #f0709b; }
+.hv-barre { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px; }
+.hv-info { font-size: 13px; line-height: 1.45; color: var(--texte); }
+.hv-info span { font-size: 12px; color: var(--texte-faible); }
+.hv-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.hv-actions .au-voir { display: inline-flex; align-items: center; border: 1px solid var(--bord); background: var(--fond-doux); color: var(--accent); border-radius: 7px; padding: 5px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.hv-actions .au-voir:hover { border-color: var(--bord-fort); }
+.hv-actions .au-voir:focus-within, .hv-actions .au-voir:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hv-msg { margin: 0; font-size: 12.5px; color: var(--texte-doux); }
+.hv-vide { margin: 0; padding: 18px; border: 1px dashed var(--bord-fort); border-radius: 12px; color: var(--texte-faible); }
+/* la toile est celle des Branchements (.bx-toile : défilement, poignée, cadre étirable) ; le plan est posé dans une surface plus grande */
+.hv-dim { position: relative; }
+.hv-plan { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.hv-cables { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; overflow: visible; }
+.hv-rocade { fill: none; stroke: var(--hv-rocade); stroke-width: 6; stroke-linejoin: round; }
+.hv-rocade-fil { fill: none; stroke: var(--hv-fil); stroke-width: 1.6; stroke-dasharray: 5 4; stroke-linejoin: round; }
+.hv-baie { position: absolute; z-index: 0; border: 1.5px dashed var(--bord-fort); border-radius: 12px; background: color-mix(in srgb, var(--texte-faible) 7%, transparent); }
+.hv-baie-tete { padding: 6px 10px 6px 54px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hv-baie-tete small { margin-left: 6px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--texte-faible); }
+.hv-n { position: absolute; z-index: 3; }
+.hv-facade { background: var(--fond-carte); border: 1px solid var(--bord-fort); border-radius: 10px; padding: 8px 11px 9px; width: max-content; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.hv-tete { display: flex; align-items: baseline; gap: 8px; margin-bottom: 7px; }
+.hv-nom { font-size: 13.5px; font-weight: 700; color: var(--texte); }
+.hv-sous { font-size: 11.5px; color: var(--texte-faible); white-space: nowrap; }
+.hv-ligne-ports { display: flex; align-items: center; gap: 12px; }
+.hv-ports { display: flex; gap: 5px; }
+.hv-port { position: relative; width: 30px; height: 26px; padding: 0 0 3px; border-radius: 4px; border: 2px solid var(--hv-rocade); background: color-mix(in srgb, var(--hv-rocade) 18%, var(--fond-carte)); color: var(--texte); font: 600 10.5px/1 system-ui, sans-serif; display: grid; place-items: center; font-variant-numeric: tabular-nums; cursor: help; }
+.hv-port.hv-eteint { border: 1px dashed var(--bord-fort); background: var(--fond-doux); color: var(--texte-faible); }
+.hv-etq { position: absolute; left: 2px; right: 2px; bottom: 2px; height: 4px; display: flex; gap: 1px; border-radius: 1px; overflow: hidden; }
+.hv-etq i { flex: 1; }
+.hv-ports-tx { font-size: 11px; line-height: 1.35; color: var(--texte-faible); }
+.hv-ports-tx b { color: var(--texte-doux); }
+.hv-mem { display: flex; align-items: center; gap: 10px; margin-top: 7px; font-size: 11px; color: var(--texte-faible); }
+.hv-jauge { display: block; flex: 1; min-width: 90px; height: 6px; border-radius: 3px; background: var(--bord); overflow: hidden; }
+.hv-jauge i { display: block; height: 100%; background: var(--ok, #1b7f4b); }
+.hv-carte { display: flex; align-items: center; gap: 9px; width: 200px; height: 60px; padding: 7px 11px; background: var(--fond-carte); border: 1px solid var(--bord-fort); border-radius: 10px; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.hv-carte.hv-cliquable { cursor: pointer; }
+.hv-carte.hv-cliquable:hover { border-color: var(--accent); }
+.hv-carte.hv-vmk { border-style: dashed; background: var(--fond-doux); }
+.hv-carte.hv-inconnu { width: auto; height: auto; max-width: 620px; border: 2px dashed var(--hv-rocade); background: color-mix(in srgb, var(--hv-rocade) 7%, var(--fond-carte)); padding: 9px 16px; }
+.hv-carte.hv-inconnu .hv-tx span { white-space: normal; }
+.hv-carte.hv-tol { width: 340px; height: auto; padding: 8px 14px; }
+.hv-carte.hv-tol .hv-tx { gap: 2px; }
+.hv-carte.hv-tol .hv-jauge { margin-top: 4px; flex: none; width: 100%; }
+.hv-carte.hv-tol-ko { border-color: var(--critique, #c62828); }
+.hv-carte.hv-tol-ko .hv-jauge i { background: var(--critique, #c62828); }
+.hv-ic { font-size: 18px; flex: none; }
+.hv-tx { display: grid; min-width: 0; flex: 1; }
+.hv-tx b { font-size: 13px; color: var(--texte); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-tx span { font-size: 11.5px; color: var(--texte-faible); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-tx em { font-style: normal; font-size: 11px; color: var(--texte-doux); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-tx em.hv-al-alerte { color: var(--alerte, #b45309); }
+.hv-tx em.hv-al-critique { color: var(--critique, #c62828); }
+.hv-pastille { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: flex-start; margin-top: 4px; margin-left: auto; background: var(--texte-faible); }
+.hv-tete .hv-pastille { align-self: center; margin: 0; }
+.hv-pastille.hv-ok { background: var(--ok, #1b7f4b); }
+.hv-pastille.hv-alerte { background: var(--alerte, #b45309); }
+.hv-pastille.hv-critique, .hv-pastille.hv-muet { background: var(--critique, #c62828); }
+.hv-pastille.hv-inconnu, .hv-pastille.hv-eteint { background: transparent; border: 1.5px solid var(--texte-faible); }
+.hv-pc { position: absolute; z-index: 4; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 6px; padding: 2px 9px 2px 3px; border-radius: 999px; background: var(--fond-carte); border: 1px solid var(--bord); font-size: 11.5px; color: var(--texte); white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
+.hv-rond { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--rc); color: #fff; font-size: 10.5px; font-weight: 700; }
+.hv-trunk { font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--texte-faible); }
+.hv-pv { display: inline-flex; gap: 2px; margin-left: 2px; }
+.hv-pv i { width: 7px; height: 7px; border-radius: 2px; }
+.hv-pied { margin: 0; font-size: 12px; color: var(--texte-faible); }
+/* le bouton de la bascule qui ne vaut pas pour ce site (Branchements sur un datacenter, Hyperviseurs ailleurs) */
+.pl-vues button[hidden] { display: none; }

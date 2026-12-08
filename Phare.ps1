@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.67'
+$script:VERSION_PHARE = '2.68'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -6891,6 +6891,9 @@ $prefsComptes = Read-PreferencesComptes -Chemin $cheminPrefs
 . (Join-Path $Racine 'moteur\Disposition.ps1')
 $cheminDisposition = Join-Path (Join-Path $Racine $NomDonnees) 'disposition-branchements.json'
 $dispositionBr = Read-DispositionBranchements -Chemin $cheminDisposition
+# (lot 251) la vue « Hyperviseurs » des datacenters (Hyperviseurs.ps1) : un instantané du vCenter, relu à chaque demande
+. (Join-Path $Racine 'moteur\Hyperviseurs.ps1')
+$cheminHyperviseurs = Join-Path (Join-Path $Racine $NomDonnees) 'hyperviseurs.json'
 # (lot 148) les notifications au choix (Notifications.ps1) : lues ici, passées à la collecte par $Partage.ReglesNotif
 $cheminNotif = Join-Path (Join-Path $Racine $NomDonnees) 'notifications.json'
 $rn0 = Read-ReglesNotif -Chemin $cheminNotif
@@ -7665,6 +7668,31 @@ try {
                     }
                 }
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $repD -Depth 8 -Compress))) -Type $typesMime['.json'] -Code $codeD
+            }
+            elseif ($chemin -eq '/api/hyperviseurs') {
+                # (lot 251) la vue « Hyperviseurs » d'un datacenter : l'instantané du vCenter en GET ; en POST (compte connecté quand
+                # la connexion est active), { vms: [ … ] } — un nouvel export CSV de l'onglet « VM » du vCenter, lu par la page
+                $codeH = 200; $repH = $null
+                if ($ctx.Request.HttpMethod -eq 'POST') {
+                    if ($authActive -and -not $session) { $codeH = 401; $repH = [ordered]@{ ok = $false; erreur = 'connexion requise' } }
+                    elseif ($ctx.Request.ContentLength64 -lt 0 -or $ctx.Request.ContentLength64 -gt 1048576) { $codeH = 413; $repH = [ordered]@{ ok = $false; erreur = 'envoi sans longueur ou trop gros' } }
+                    else {
+                        $qH = $null; $lecteurH = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8)
+                        try { $qH = $lecteurH.ReadToEnd() | ConvertFrom-Json } catch {} finally { $lecteurH.Close() }
+                        $parH = if ($session) { [string]$session.nom } else { "la page ($ipReq)" }
+                        $mH = Merge-ExportHyperviseurs -Actuel (Read-Hyperviseurs -Chemin $cheminHyperviseurs) -Envoi $qH -Par $parH
+                        if (-not $mH.ok) { $codeH = 400; $repH = [ordered]@{ ok = $false; erreur = $mH.erreur } }
+                        elseif (Save-Hyperviseurs -Donnees $mH.donnees -Chemin $cheminHyperviseurs) {
+                            $nbOn = @($mH.donnees.vms | Where-Object { $_.on }).Count
+                            Add-JournalHttp "Hyperviseurs : nouvel export du vCenter importé ($(@($mH.donnees.vms).Count) VM, dont $nbOn allumées) (par $parH)"
+                            $repH = [ordered]@{ ok = $true; donnees = $mH.donnees; modifiable = $true }
+                        } else { $codeH = 500; $repH = [ordered]@{ ok = $false; erreur = 'écriture impossible' } }
+                    }
+                }
+                else {
+                    $repH = [ordered]@{ ok = $true; donnees = (Read-Hyperviseurs -Chemin $cheminHyperviseurs); modifiable = [bool](-not $authActive -or $session) }
+                }
+                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $repH -Depth 10 -Compress))) -Type $typesMime['.json'] -Code $codeH
             }
             elseif ($chemin -eq '/api/wifi-conformite') {
                 # (lot 179) la conformité Wi-Fi des sites UniFi : le détail en GET ; en POST (compte connecté), le site modèle

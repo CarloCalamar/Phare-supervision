@@ -4129,14 +4129,19 @@ let planRetourVers = 'carte';
 let planSwitchVise = null;   // { ip, jusqua, defile } : le switch qu'on est venu voir, entouré quelques secondes
 const LIBELLE_RETOUR = { carte: 'Carte', machines: 'Machines', alertes: 'Alertes', ensemble: 'Vue d’ensemble', securite: 'Sécurité', services: 'Services en ligne', releve: 'Relevé réseau', plan: 'Plan du site' };
 /* (lot 183) la bascule « Plan | Branchements » en haut du plan d'un site : l'état des boutons, et le choix gardé pour le compte */
-function majBasculePlan(vue, visible) {
+// (lot 251) sur la page d'un datacenter, « Plan | Hyperviseurs » (data-dc) ; ailleurs « Plan | Branchements ». Le choix est gardé à
+// part pour les datacenters (« plan-dc »)
+function majBasculePlan(vue, visible, dc) {
   const g = $('#planVues'); if (!g) return;
   g.hidden = !visible;
-  for (const b of g.querySelectorAll('button[data-vue]')) b.setAttribute('aria-pressed', b.dataset.vue === vue ? 'true' : 'false');
+  for (const b of g.querySelectorAll('button[data-vue]')) {
+    b.setAttribute('aria-pressed', b.dataset.vue === vue ? 'true' : 'false');
+    if (b.dataset.vue !== 'plan') b.hidden = !!dc !== (b.dataset.dc === '1');
+  }
 }
 if ($('#planVues')) $('#planVues').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-vue]'); if (!b || b.getAttribute('aria-pressed') === 'true') return;
-  vuePrefs('plan', b.dataset.vue);
+  vuePrefs(sitePlanOrigine && sitePlanOrigine.dc ? 'plan-dc' : 'plan', b.dataset.vue);
   if (sitePlanOrigine) rendrePlanSite();
 });
 function majBoutonRetourPlan() {
@@ -6139,7 +6144,26 @@ function rendrePlanSite() {
   const details = new Map(); for (const [ip, c] of detailsSwitchCache) if (c && c.d) details.set(ip, c.d);
   // (lot 183) « Branchements » : qui est branché où, en arbre (branchements.js) — la vue d'origine reste celle par défaut
   const vueBr = !s.dc && !!window.PhareBranchements && vuePrefs('plan') === 'branchements';
-  majBasculePlan(vueBr ? 'branchements' : 'plan', !s.dc && !!window.PhareBranchements);
+  // (lot 251) « Hyperviseurs » : sur la page d'un datacenter, quelle VM tourne sur quel ESXi (hyperviseurs.js)
+  const vueHv = !!s.dc && !!window.PhareHyperviseurs && vuePrefs('plan-dc') === 'hyperviseurs';
+  majBasculePlan(vueBr ? 'branchements' : vueHv ? 'hyperviseurs' : 'plan', s.dc ? !!window.PhareHyperviseurs : !!window.PhareBranchements, !!s.dc);
+  if (vueHv) {
+    fermerBullePort(false);
+    // l'état de chaque VM selon Phare, en direct : par son adresse, sinon par son nom (une VM sans VMware Tools n'a pas
+    // d'adresse dans le vCenter) ; ses alertes vives, en problème court
+    const nomsHv = (m) => [nomCourt(m), m.nomAdressage, String(m.nom || '').split('.')[0]].filter(Boolean).map(x => String(x).toLowerCase());
+    const etatHv = (ip, nom) => {
+      let m = ip ? machinesCache.find(x => x.ip === ip) : null;
+      if (!m && nom) { const n = String(nom).toLowerCase(); m = machinesCache.find(x => nomsHv(x).includes(n)); }
+      if (!m) return null;
+      const al = alertesDeMachine(m.ip).filter(a => !a.acquitte && !a.silence)
+        .sort((a, b) => (a.gravite === 'critique' ? 0 : 1) - (b.gravite === 'critique' ? 0 : 1)).map(a => ({ g: a.gravite, t: problemeCourt(a.raison) }));
+      return { ip: m.ip, etat: etatPlan(m), alertes: al };
+    };
+    const v = window.PhareHyperviseurs.vue({ etat: etatHv, ouvrir: (ip) => ouvrirMachineIp(ip) });
+    if (corps.firstElementChild !== v || corps.childElementCount !== 1) corps.replaceChildren(v);
+    return;
+  }
   if (vueBr) {
     fermerBullePort(false);
     // (lot 205) le schéma de chaque bâtiment, façades et câbles (branchements.js) ; sa disposition est celle du BÂTIMENT (son

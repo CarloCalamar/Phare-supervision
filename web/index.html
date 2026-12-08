@@ -23,6 +23,7 @@
 <link rel="stylesheet" href="taches.css">
 <link rel="stylesheet" href="wifi.css">
 <link rel="stylesheet" href="branchements.css">
+<link rel="stylesheet" href="hyperviseurs.css">
 </head>
 <body>
 <!-- Menu à gauche plutôt que bandeau d'onglets : la place d'y nommer chaque vue,
@@ -510,6 +511,8 @@
       <div class="pl-vues" id="planVues" role="group" aria-label="Présentation du site">
         <button type="button" data-vue="plan" aria-pressed="true">Plan</button>
         <button type="button" data-vue="branchements" aria-pressed="false" title="Qui est branché où : chaque switch, ses ports, ses bornes et leurs clients Wi-Fi">Branchements</button>
+        <!-- (lot 251) sur la page d'un datacenter : quelle VM tourne sur quel ESXi, ses cartes réseau et ses VLAN (hyperviseurs.js) -->
+        <button type="button" data-vue="hyperviseurs" aria-pressed="false" data-dc="1" title="Quelle VM tourne sur quel ESXi : les cartes réseau des ESXi, leurs VLAN, et l’état de chaque VM">Hyperviseurs</button>
       </div>
       <div class="pl-actions">
         <button type="button" class="au-voir" id="planRenommer">Renommer</button>
@@ -1310,6 +1313,7 @@ window.addEventListener('error', function (ev) {
 <script src="taches.js"></script>
 <script src="wifi.js"></script>
 <script src="branchements.js"></script>
+<script src="hyperviseurs.js"></script>
 <script src="services.js"></script>
 </body>
 </html>
