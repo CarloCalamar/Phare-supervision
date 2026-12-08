@@ -249,3 +249,11 @@
   .bx-imprime .bx-titre, .bx-imprime .bx-liaisons { display: none !important; }
   html.bx-impression body, .bx-imprime { width: auto !important; min-width: 0 !important; max-width: 100% !important; overflow: hidden !important; }
 }
+
+/* (lot 248, « sur certains équipements l'écriture déborde du cadre ») une carte garde sa largeur (260 px au plus) : ses lignes
+   passent à la ligne au lieu de sortir du cadre et de glisser sous la pastille (47 cartes sur 239 au banc, surtout les petits
+   switchs déduits) ; le nom aussi, plutôt que d'être coupé par « … » */
+.bx-carte .bx-sous { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.bx-carte .bx-tx { gap: 1px; }
+.bx-carte .bx-tx b { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+.bx-carte > .bx-pastille { align-self: flex-start; margin-top: 4px; }

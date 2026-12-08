@@ -2008,6 +2008,16 @@
       for (const b of st.brouillon.baies) dessinerBaie(b);
       dimensionner(); redessiner(); majHist(); sauverBientot();   // (lot 229) un Ctrl+Z / Ctrl+Y s'enregistre aussi
     };
+    /* (lot 247, « je modifiais le plan du lycée, tout s'est décalé d'un coup ») un lâcher au-delà du bord gauche ou haut recale
+       TOUT le plan (places positives) et la vue suit ; mais l'historique gardait les places d'AVANT ce recalage : un Ctrl+Z / Ctrl+Y
+       (ou ↶ ↷) faisait sauter tout le plan de l'écart (805 px mesurés au banc). Le recalage décale donc aussi chaque état gardé. */
+    const decalerHist = (etats, sx, sy) => {
+      for (const e of etats) {
+        if (!e) continue;
+        for (const q of e.eq) { q[1] += sx; q[2] += sy; }
+        for (const b of e.baies || []) { b.x += sx; b.y += sy; }
+      }
+    };
     const annulerModif = () => { if (!st.edition || !hist.avant.length) return; hist.apres.push(etatCourant()); restaurer(hist.avant.pop()); };
     const refaireModif = () => { if (!st.edition || !hist.apres.length) return; hist.avant.push(etatCourant()); restaurer(hist.apres.pop()); };
     raccourcisBx.vue = (e) => {
@@ -2163,6 +2173,7 @@
         if (sx || sy) {
           for (const x of nds.values()) { x.x += sx; x.y += sy; poser(x); }
           for (const v of baiesEl.values()) { v.b.x += sx; v.b.y += sy; placerBaie(v.e, v.b); }
+          decalerHist([g.avant, ...hist.avant, ...hist.apres], sx, sy);   // (lot 247) l'historique dans le même repère
         }
         dimensionner();
         if (sx || sy) { toile.scrollLeft += sx * st.zoom; toile.scrollTop += sy * st.zoom; }
