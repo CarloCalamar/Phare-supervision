@@ -41,7 +41,12 @@ $script:SERVICES_PAR_TYPE = @{
 # AD1 aujourd'hui, mais rien ne dit qu'elle y restera. Ailleurs, l'agent répond « absent » : ni
 # alerte (comme tout service absent), ni ligne dans la fiche (app.js les retire). Noms relevés sur
 # AD1 par l'agent le 17/11 (le service de mise à jour est AzureADConnectAgentUpdater, sans « Svc »).
-$script:SERVICES_SI_PRESENTS = @('ADSync', 'AzureADConnectAuthenticationAgent', 'AzureADConnectAgentUpdater')
+$script:SERVICES_SI_PRESENTS = @('ADSync', 'AzureADConnectAuthenticationAgent', 'AzureADConnectAgentUpdater', 'MSSQLSERVER', 'MSSQL$SQLEXPRESS')
+# (lot 249, 08/12) SQL Server aussi, instance par défaut et instance Express : une base ajoutée sur un serveur
+# (SRV-INTEROP, EAI/DLU) n'ouvre souvent aucun port au réseau — Phare ne la voyait pas. Relevé le 08/12 par
+# l'agent : MSSQL$SQLEXPRESS démarré sur MAJ-AV, LIC-BROK-2019, CHARLEMAGNE et SRV-INTEROP ; MSSQLSERVER sur
+# aucun des serveurs lus. La base interne de Windows (MSSQL$MICROSOFT##WID) est écartée : arrêtée à dessein sur
+# SRV-CONSOLE et RDS1. L'agent SQL n'est pas demandé : arrêté, c'est l'ordinaire d'une édition Express.
 $script:TYPES_SERVEUR_WINDOWS = @('Serveur Windows', 'Controleur de domaine', 'Base de donnees', 'Hyperviseur')
 
 # gravité d'un service arrêté : critique par défaut ; la mise à jour de l'agent peut attendre
@@ -58,7 +63,7 @@ $script:LIBELLES_SERVICES = @{
     'DFSR' = 'Réplication SYSVOL (DFS-R)'; 'W32Time' = 'Synchronisation de l''heure'; 'DNS' = 'Serveur DNS'
     'DHCPServer' = 'Serveur DHCP'; 'TermService' = 'Bureau à distance'; 'TermServLicensing' = 'Licences RDS'
     'TSGateway' = 'Passerelle Bureau à distance'; 'LanmanServer' = 'Partage de fichiers'
-    'MSSQLSERVER' = 'SQL Server'; 'SQLSERVERAGENT' = 'Agent SQL Server'; 'WsusService' = 'WSUS'
+    'MSSQLSERVER' = 'SQL Server'; 'MSSQL$SQLEXPRESS' = 'SQL Server Express'; 'SQLSERVERAGENT' = 'Agent SQL Server'; 'WsusService' = 'WSUS'
     'W3SVC' = 'Serveur web IIS'; 'VeeamBackupSvc' = 'Sauvegarde Veeam'; 'vmms' = 'Hyper-V'
     'WDSServer' = 'Déploiement WDS'; 'IAS' = 'RADIUS (NPS)'; 'Spooler' = 'Impression'; 'Schedule' = 'Tâches planifiées'
     'ADSync' = 'Synchronisation Microsoft 365 (Entra Connect)'

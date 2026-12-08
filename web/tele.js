@@ -1164,7 +1164,11 @@
   const HOTE_DOCKER = 'SRV-Docker';   // (la seule machine dont Phare lit les conteneurs : Conteneurs.ps1)
   const SERVICES_HS = {
     ADSync: { nom: 'Synchronisation Microsoft 365', effet: 'comptes, groupes et mots de passe ne passent plus vers Microsoft 365' },
-    AzureADConnectAuthenticationAgent: { nom: 'Authentification Microsoft 365', effet: 'les connexions à Microsoft 365 peuvent échouer' }
+    AzureADConnectAuthenticationAgent: { nom: 'Authentification Microsoft 365', effet: 'les connexions à Microsoft 365 peuvent échouer' },
+    // (lot 250, 08/12 : « le service ne tourne plus sur le SRV-INTEROP mais pas de pop-up à la télé ») SQL Server aussi
+    MSSQLSERVER: { nom: 'Base SQL Server', effet: 'les applications qui s\'appuient sur cette base ne fonctionnent plus' },
+    // (le type d'alerte perd le « $ » : Collecte.ps1 ne garde que lettres et chiffres → « service-MSSQLSQLEXPRESS »)
+    MSSQLSQLEXPRESS: { nom: 'Base SQL Server Express', effet: 'les applications qui s\'appuient sur cette base ne fonctionnent plus' }
   };
   const finAdresse = (ip) => { const o = +String(ip).split('.')[3]; return isNaN(o) ? 0 : (o >= 200 ? o - 100 : o); };
   const nomDeSite = (s) => { s = String(s || ''); return /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(s) ? '' : s; };   // « 10.10.254.0/24 » n'est pas un nom

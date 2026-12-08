@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.66'
+$script:VERSION_PHARE = '2.67'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -4713,6 +4713,7 @@ if ($muettes.Count) {
                         $psm = $null
                         $mode = 'agent'
                         $rallonge = 0
+                        $sondeL = $false
                         if ($linuxSnmp) {
                             # (lot 72) un serveur Linux : ses ressources en SNMP, jamais l'agent (il n'y en a pas)
                             $mode = 'ressources'; $rallonge = 8
@@ -4733,6 +4734,20 @@ if ($muettes.Count) {
                             # chaque service coûte une requête, chaque compteur trois
                             # échantillons à une seconde d'écart : le délai en tient compte
                             $rallonge = [math]::Ceiling($svcA.Count * 0.5) + (3 * $cptA.Count)
+                            # (lot 249, 08/12) les lecteurs : ceux de config.json (C à F), plus ceux que la sonde du jour a
+                            # trouvés sur CE serveur — le Y: de SRV-INTEROP (100 Go) et le N: de SRV-FICHIERS n'étaient jamais
+                            # lus. Une fois par jour, toutes les lettres de C à Z sont demandées (une requête chacune).
+                            $lecA = [System.Collections.Generic.List[string]]::new()
+                            foreach ($l in @($lecteursAgent)) { if ($l -and -not $lecA.Contains([string]$l)) { $lecA.Add([string]$l) } }
+                            $sondeL = $false
+                            $sondeA = if ($rec.Contains('lecteursSondesA') -and $rec.lecteursSondesA) { ConvertTo-DateLue $rec.lecteursSondesA } else { $null }
+                            if ($null -eq $sondeA -or $sondeA -lt (Get-Date).AddHours(-24)) {
+                                $sondeL = $true; $rallonge += 8
+                                foreach ($l in [char[]]'CDEFGHIJKLMNOPQRSTUVWXYZ') { if (-not $lecA.Contains([string]$l)) { $lecA.Add([string]$l) } }
+                            }
+                            elseif ($rec.Contains('lecteursVus')) {
+                                foreach ($l in @($rec.lecteursVus)) { if ([string]$l -match '^[A-Z]$' -and -not $lecA.Contains([string]$l)) { $lecA.Add([string]$l) } }
+                            }
                             # (lot 71) la liaison connue avec cet agent : chiffrée (TLS exigé, empreinte du certificat
                             # retenue), en clair (agent ancien, déjà lu ainsi), ou inconnue (le chiffré est essayé d'abord)
                             $tlsA = if ($rec.Contains('agentTls')) { [bool]$rec.agentTls } elseif ($rec.Contains('agentOk') -and $rec.agentOk) { $false } else { $null }
@@ -4740,7 +4755,7 @@ if ($muettes.Count) {
                             $finA = if ($rec.Contains('agentCertFin')) { [string]$rec.agentCertFin } else { '' }
                             $psm = & $nouveauTravail $script:TravailAgent
                             # (lot 155) les mots de passe réglés, celui que cette machine a retenu d'abord
-                            $null = $psm.AddArgument([string]$rec.ip).AddArgument(@(Get-MotsDePasseAgentPour -Enreg $rec -MotsDePasse $mdpsAgent)).AddArgument([int]$portAgent).AddArgument([int]$sAgent.delaiMs).AddArgument($lecteursAgent).AddArgument($svcA).AddArgument($cptA).AddArgument($tlsA).AddArgument($empA).AddArgument($finA)
+                            $null = $psm.AddArgument([string]$rec.ip).AddArgument(@(Get-MotsDePasseAgentPour -Enreg $rec -MotsDePasse $mdpsAgent)).AddArgument([int]$portAgent).AddArgument([int]$sAgent.delaiMs).AddArgument(@($lecA)).AddArgument($svcA).AddArgument($cptA).AddArgument($tlsA).AddArgument($empA).AddArgument($finA)
                         }
                         else {
                             # repli : WMI/CIM distant (exige des droits sur la cible)
@@ -4749,7 +4764,7 @@ if ($muettes.Count) {
                             $psm = & $nouveauTravail $script:TravailMetriques
                             $null = $psm.AddArgument($cible).AddArgument([int][math]::Max(2, $sMet.delaiSec - 1)).AddArgument($sMet.protocole)
                         }
-                        $mesuresEnVol.Add(@{ ip = [string]$rec.ip; mode = $mode; ps = $psm; async = $psm.BeginInvoke(); echeance = $maintenant.AddSeconds($sMet.delaiSec + 2 + $rallonge) })
+                        $mesuresEnVol.Add(@{ ip = [string]$rec.ip; mode = $mode; ps = $psm; async = $psm.BeginInvoke(); echeance = $maintenant.AddSeconds($sMet.delaiSec + 2 + $rallonge); sondeL = ($mode -eq 'agent' -and $sondeL) })
                     }
                 }
                 # récolte des mesures terminées, SANS jamais attendre
@@ -4850,6 +4865,16 @@ if ($muettes.Count) {
                                         # au lieu de le supposer présent sur tout ce qui n'est pas
                                         # un switch.
                                         if ($w.mode -eq 'agent') { $rh.agentOk = (Get-Date).ToString('o') }
+                                        # (lot 249) la sonde du jour : les lettres trouvées hors de config.json sont retenues. Un volume
+                                        # plein à 0 octet libre n'en est pas (lecteur de CD, ISO des outils VMware montée) : il
+                                        # sortirait en disque plein critique — il est aussi retiré de cette lecture.
+                                        if ($w.sondeL -and ($resm -is [System.Collections.IDictionary]) -and $resm.Contains('disques')) {
+                                            $baseL = @(@($lecteursAgent) | ForEach-Object { ([string]$_).ToUpperInvariant() })
+                                            $gardes = @(@($resm['disques']) | Where-Object { $_ -and (([string]$_.lettre).TrimEnd(':').ToUpperInvariant() -in $baseL -or [double]$_.libreOctets -gt 0) })
+                                            $resm['disques'] = $gardes
+                                            $rh.lecteursVus = @($gardes | ForEach-Object { ([string]$_.lettre).TrimEnd(':').ToUpperInvariant() } | Where-Object { $_ -match '^[A-Z]$' -and $_ -notin $baseL })
+                                            $rh.lecteursSondesA = (Get-Date).ToString('o')
+                                        }
                                     }
                                     # l'agent ne repond pas : tenter le SNMP au prochain cycle
                                     if ($resm -and -not $resm.disponible) { $rh.snmpPrefere = $true }

@@ -8588,7 +8588,7 @@ function blocMateriel(m, corps) {
 const LIBELLE_SERVICE = {
   NTDS: 'Annuaire Active Directory', Netlogon: 'Ouverture de session réseau', Kdc: 'Kerberos', DFSR: 'Réplication SYSVOL',
   W32Time: 'Heure', DNS: 'Serveur DNS', DHCPServer: 'Serveur DHCP', TermService: 'Bureau à distance', TermServLicensing: 'Licences RDS',
-  TSGateway: 'Passerelle RD', LanmanServer: 'Partage de fichiers', MSSQLSERVER: 'SQL Server', SQLSERVERAGENT: 'Agent SQL',
+  TSGateway: 'Passerelle RD', LanmanServer: 'Partage de fichiers', MSSQLSERVER: 'SQL Server', 'MSSQL$SQLEXPRESS': 'SQL Server Express', SQLSERVERAGENT: 'Agent SQL',
   WsusService: 'WSUS', W3SVC: 'IIS', VeeamBackupSvc: 'Sauvegarde Veeam', vmms: 'Hyper-V', WDSServer: 'Déploiement WDS',
   IAS: 'RADIUS (NPS)', Spooler: 'Impression', Schedule: 'Tâches planifiées',
   ADSync: 'Synchronisation Microsoft 365', AzureADConnectAuthenticationAgent: 'Authentification Microsoft 365',
@@ -8596,7 +8596,8 @@ const LIBELLE_SERVICE = {
 };
 /* (lot 89) demandés à tous les serveurs Windows (Services.ps1, SERVICES_SI_PRESENTS) : absents, ils ne
    sont pas une « déduction qui ne s'applique pas » mais simplement rien, et ne s'affichent pas. */
-const SERVICES_SI_PRESENTS = new Set(['ADSync', 'AzureADConnectAuthenticationAgent', 'AzureADConnectAgentUpdater']);
+/* (lot 249) SQL Server, instance par défaut et Express, de même */
+const SERVICES_SI_PRESENTS = new Set(['ADSync', 'AzureADConnectAuthenticationAgent', 'AzureADConnectAgentUpdater', 'MSSQLSERVER', 'MSSQL$SQLEXPRESS']);
 /* Ports d'un switch : ce qui est branché où, ce qui chauffe, ce qui accumule
    les erreurs. Servi à part (/api/switch) pour ne pas alourdir l'inventaire. */
 async function blocPortsSwitch(m, corps) {
