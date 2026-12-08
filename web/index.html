@@ -101,6 +101,11 @@
       <svg class="o-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/></svg>
       <span class="o-lib">Relevé réseau</span><span class="o-court">Relevé</span>
     </button>
+    <!-- (lot 243) comment lire Phare : plans, surveillance, étoile, logo du routeur, fonctionnement général -->
+    <button class="onglet" data-vue="aide" type="button">
+      <svg class="o-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9"/><path d="M12 17h.01"/></svg>
+      <span class="o-lib">Aide</span><span class="o-court">Aide</span>
+    </button>
   </div>
 
   <div class="rail-espace"></div>
@@ -912,6 +917,159 @@
     </div>
     </div>
     <div id="incHistorique" class="inc" role="tabpanel" aria-labelledby="aOngletHistorique" hidden></div>
+  </section>
+
+  <!-- (lot 243, « une aide sur la gauche : comment fonctionnent les plans, les équipements surveillés, comment les surveiller,
+       l'étoile, le logo du routeur sur les switchs, et comment fonctionne le site globalement »)
+       (lot 245, « ça donne pas envie de lire, et comment on met en surveillé ? des petites indications avec des "photos" des
+       boutons » + « qu'on puisse oublier des équipements aussi, toutes les choses utiles pour l'administration au quotidien »)
+       Refaite en guide : une tâche par carte, des étapes numérotées, de VRAIES captures de Phare (web/aide/, prises sur une
+       copie des données de production, en clair ET en sombre — la bonne s'affiche selon le thème). -->
+  <section id="vueAide" class="aide" aria-label="Aide" hidden>
+    <header class="aide-tete">
+      <!-- (lot 246, « le haut, pas terrible ») un bandeau, et les gestes en tuiles alignées, chacune avec l'icône de sa carte -->
+      <div class="aide-bandeau">
+        <span class="aide-bandeau-ic" aria-hidden="true">?</span>
+        <div>
+          <h2>Phare au quotidien</h2>
+          <p>Phare relève le réseau tout seul et prévient quand quelque chose ne va pas. Choisissez ce que vous voulez faire : le geste est expliqué pas à pas, avec les vrais boutons.</p>
+        </div>
+      </div>
+      <h3 class="aide-sommaire-t">Je veux…</h3>
+      <nav class="aide-sommaire" aria-label="Je veux…">
+        <a href="#aide-surveiller"><span class="aide-ic" aria-hidden="true">★</span><span><b>Surveiller</b><small>un équipement</small></span></a>
+        <a href="#aide-oublier"><span class="aide-ic" aria-hidden="true">🗑</span><span><b>Oublier</b><small>un ou plusieurs équipements</small></span></a>
+        <a href="#aide-silence"><span class="aide-ic" aria-hidden="true">🔇</span><span><b>Couper les alertes</b><small>pendant une intervention</small></span></a>
+        <a href="#aide-alerte"><span class="aide-ic" aria-hidden="true">✋</span><span><b>Traiter une alerte</b><small>la prendre en charge</small></span></a>
+        <a href="#aide-renommer"><span class="aide-ic" aria-hidden="true">✎</span><span><b>Renommer, classer</b><small>un appareil mal nommé</small></span></a>
+        <a href="#aide-plan"><span class="aide-ic" aria-hidden="true">⌂</span><span><b>Lire un plan</b><small>étoile, logo du routeur</small></span></a>
+        <a href="#aide-branchements"><span class="aide-ic" aria-hidden="true">⇄</span><span><b>Voir les branchements</b><small>la baie, port par port</small></span></a>
+        <a href="#aide-carte"><span class="aide-ic" aria-hidden="true">⌖</span><span><b>Placer un site</b><small>sur la carte</small></span></a>
+        <a href="#aide-courbes"><span class="aide-ic" aria-hidden="true">〰</span><span><b>Lire les courbes</b><small>et leurs trous</small></span></a>
+      </nav>
+    </header>
+
+    <div class="aide-grille">
+      <article id="aide-surveiller" class="aide-tache aide-large">
+        <h3><span class="aide-ic" aria-hidden="true">★</span>Surveiller un équipement</h3>
+        <p class="aide-chapo">Surveillé = Phare le vérifie <b>toutes les 30 secondes</b> et lance une <b>alerte</b> s’il ne répond plus. Les autres équipements sont seulement relevés : un PC éteint le soir ne déclenche rien.</p>
+        <ol class="aide-etapes">
+          <li><span class="aide-txt"><b>Le retrouver</b> : onglet <b>Machines</b>, taper son nom ou son adresse (ou <kbd>Ctrl</kbd> + <kbd>K</kbd> de n’importe où).</span><span class="aide-cap" style="--l:398px"><img class="aide-c" src="aide/recherche.png" width="398" height="47" alt="Le champ de recherche de Machines, avec « PORTAILRH » tapé" loading="lazy"><img class="aide-s" src="aide/recherche-sombre.png" width="398" height="47" alt="Le champ de recherche de Machines, avec « PORTAILRH » tapé" loading="lazy"></span></li>
+          <li><span class="aide-txt"><b>Ouvrir sa fiche</b> : un clic sur sa ligne (ou sur lui dans un plan).</span><span class="aide-cap" style="--l:740px"><img class="aide-c" src="aide/ligne-portailrh.png" width="740" height="46" alt="La ligne de PORTAILRH dans la liste des machines" loading="lazy"><img class="aide-s" src="aide/ligne-portailrh-sombre.png" width="740" height="46" alt="La ligne de PORTAILRH dans la liste des machines" loading="lazy"></span></li>
+          <li><span class="aide-txt"><b>Cliquer sur « Surveiller »</b>, dans la barre de boutons en haut de la fiche. Encadré en bleu = déjà surveillé ; un nouveau clic arrête la surveillance.</span><span class="aide-cap" style="--l:680px"><img class="aide-c" src="aide/barre-actions.png" width="680" height="52" alt="La barre de la fiche : Silence, Surveiller (enfoncé), Épingler, Renommer, Classer, Oublier" loading="lazy"><img class="aide-s" src="aide/barre-actions-sombre.png" width="680" height="52" alt="La barre de la fiche : Silence, Surveiller (enfoncé), Épingler, Renommer, Classer, Oublier" loading="lazy"></span></li>
+          <li><span class="aide-txt"><b>C’est fait</b> : la fiche affiche « Surveillée », et une <b class="aide-etoile">★</b> suit son nom partout (listes, plans, recherche).</span><span class="aide-cap" style="--l:162px"><img class="aide-c" src="aide/fiche-puces.png" width="162" height="40" alt="Les étiquettes de la fiche : En ligne, Surveillée" loading="lazy"><img class="aide-s" src="aide/fiche-puces-sombre.png" width="162" height="40" alt="Les étiquettes de la fiche : En ligne, Surveillée" loading="lazy"></span></li>
+        </ol>
+        <dl class="aide-variantes">
+          <div><dt>Épingler</dt><dd>en plus de surveiller, la met en <b>suivi rapproché</b> sur la page d’accueil.</dd></div>
+          <div><dt>Important</dt><dd>(switchs, bornes, routeurs) : s’il ne répond plus, <b>alerte rouge</b> et la télé clignote.</dd></div>
+          <div><dt>Surveillés seulement</dt><dd>la case en haut de Machines n’affiche qu’eux.</dd></div>
+        </dl>
+      </article>
+
+      <article id="aide-oublier" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">🗑</span>Oublier un équipement</h3>
+        <p class="aide-chapo">Pour un appareil <b>remplacé ou sorti du parc</b> : il quitte les listes, les plans et les alertes.</p>
+        <ol class="aide-etapes">
+          <li><span class="aide-txt">Sur sa fiche, <b>Oublier</b>.</span><span class="aide-cap" style="--l:110px"><img class="aide-c" src="aide/oublier.png" width="110" height="48" alt="Le bouton Oublier, rouge" loading="lazy"><img class="aide-s" src="aide/oublier-sombre.png" width="110" height="48" alt="Le bouton Oublier, rouge" loading="lazy"></span></li>
+          <li><span class="aide-txt"><b>Cliquer une 2<sup>e</sup> fois</b> dans les 4 secondes pour confirmer (sinon rien ne se passe).</span><span class="aide-cap" style="--l:178px"><img class="aide-c" src="aide/oublier-arme.png" width="178" height="48" alt="Le bouton devenu « Confirmer l’oubli ? »" loading="lazy"><img class="aide-s" src="aide/oublier-arme-sombre.png" width="178" height="48" alt="Le bouton devenu « Confirmer l’oubli ? »" loading="lazy"></span></li>
+        </ol>
+        <p class="aide-astuce"><b>Plusieurs d’un coup</b> : dans Machines, <b>Sélectionner</b>, cocher (<kbd>Maj</kbd> + clic pour une plage), puis <b>Oublier la sélection</b> (ou <kbd>Suppr</kbd>, deux fois). Le filtre <b>« Absents depuis plus de 7 jours »</b> les rassemble.
+          <span class="aide-cap" style="--l:133px"><img class="aide-c" src="aide/selectionner.png" width="133" height="43" alt="Le bouton Sélectionner de Machines" loading="lazy"><img class="aide-s" src="aide/selectionner-sombre.png" width="133" height="43" alt="Le bouton Sélectionner de Machines" loading="lazy"></span>
+          <span class="aide-cap" style="--l:300px"><img class="aide-c" src="aide/filtre-etat.png" width="300" height="49" alt="La liste des états, où se trouve « Absents depuis plus de 7 jours »" loading="lazy"><img class="aide-s" src="aide/filtre-etat-sombre.png" width="300" height="49" alt="La liste des états, où se trouve « Absents depuis plus de 7 jours »" loading="lazy"></span></p>
+        <p class="aide-note">Seul un appareil qui ne répond plus se coche. Un appareil oublié qui répond encore <b>revient tout seul</b> au relevé suivant.</p>
+      </article>
+
+      <article id="aide-silence" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">🔇</span>Couper les alertes pendant une intervention</h3>
+        <p class="aide-chapo">Un redémarrage prévu, un switch qu’on change : pas d’alerte pour rien.</p>
+        <ol class="aide-etapes">
+          <li>Sur la fiche, <b>Silence</b> (ou la touche <kbd>S</kbd>).</li>
+          <li><span class="aide-txt">Choisir une <b>durée</b> (1 h à 3 jours), écrire un <b>motif</b>, puis <b>Mettre en silence</b>.</span><span class="aide-cap" style="--l:282px"><img class="aide-c" src="aide/silence.png" width="282" height="90" alt="Le formulaire Silence : durée, motif, bouton Mettre en silence" loading="lazy"><img class="aide-s" src="aide/silence-sombre.png" width="282" height="90" alt="Le formulaire Silence : durée, motif, bouton Mettre en silence" loading="lazy"></span></li>
+          <li>Le silence s’arrête seul à la fin de la durée. Pour le lever avant : <b>Lever le silence</b>, au même endroit.</li>
+        </ol>
+      </article>
+
+      <article id="aide-alerte" class="aide-tache aide-large">
+        <h3><span class="aide-ic" aria-hidden="true">✋</span>Traiter une alerte</h3>
+        <ol class="aide-etapes">
+          <li>Onglet <b>Alertes</b> : ce qui ne va pas <b>maintenant</b>, la plus grave en haut. Un clic sur l’alerte ouvre la fiche de l’équipement.</li>
+          <li class="aide-pleine"><span class="aide-txt"><b>Prendre en charge</b> : les collègues voient que vous vous en occupez (nom et note).</span><span class="aide-cap" style="--l:1145px"><img class="aide-c" src="aide/alerte.png" width="1145" height="101" alt="Une alerte : USW Flex déconnecté du contrôleur UniFi, avec le bouton Prendre en charge" loading="lazy"><img class="aide-s" src="aide/alerte-sombre.png" width="1145" height="101" alt="Une alerte : USW Flex déconnecté du contrôleur UniFi, avec le bouton Prendre en charge" loading="lazy"></span></li>
+          <li>Plusieurs alertes de la même panne (un site coupé) : les <b>cocher</b> à gauche et les prendre en charge d’un coup.</li>
+        </ol>
+        <p class="aide-note">« ↻ 4 fois en 7 jours » : l’alerte revient souvent, la cause est peut-être ailleurs (câble, alimentation). Les défauts sans urgence (versions à mettre à jour, réglages) ne sont pas ici mais dans <b>Sécurité</b>, avec comment corriger.</p>
+      </article>
+
+      <article id="aide-renommer" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">✎</span>Renommer, classer</h3>
+        <ul class="aide-liste">
+          <li><b>Renommer</b> (touche <kbd>R</kbd>) : donner un nom parlant à un appareil sans nom (« Copieur accueil »). Il remplace le nom relevé partout.</li>
+          <li><b>Classer</b> : corriger sa catégorie (imprimante, caméra, poste…) quand Phare s’est trompé.</li>
+          <li><b>Voir le bâtiment</b> : ouvre le plan de son site, l’équipement mis en évidence.</li>
+        </ul>
+      </article>
+
+      <article id="aide-plan" class="aide-tache aide-large">
+        <h3><span class="aide-ic" aria-hidden="true">⌂</span>Lire le plan d’un site</h3>
+        <p class="aide-chapo"><b>Carte</b> → un clic sur un site. Le plan se lit de haut en bas :</p>
+        <ol class="aide-etapes">
+          <li><span class="aide-txt"><b>Le verdict</b> : tout va bien, ou ce qui ne va pas (à prendre en charge d’un clic).</span><span class="aide-cap" style="--l:640px"><img class="aide-c" src="aide/plan-verdict.png" width="640" height="84" alt="Le verdict : Tout est en ordre sur ce site" loading="lazy"><img class="aide-s" src="aide/plan-verdict-sombre.png" width="640" height="84" alt="Le verdict : Tout est en ordre sur ce site" loading="lazy"></span></li>
+          <li><span class="aide-txt"><b>Les chiffres</b> : équipements en ligne, éteints, surveillés…</span><span class="aide-cap" style="--l:600px"><img class="aide-c" src="aide/plan-chiffres.png" width="600" height="48" alt="Les chiffres du site : 18 équipements, 5 en ligne, 13 éteints ou absents, 3 surveillés" loading="lazy"><img class="aide-s" src="aide/plan-chiffres-sombre.png" width="600" height="48" alt="Les chiffres du site : 18 équipements, 5 en ligne, 13 éteints ou absents, 3 surveillés" loading="lazy"></span></li>
+          <li><b>Les équipements</b>, du routeur aux switchs puis à ce qui y est branché. Pastille <span class="aide-p" data-etat="ok">●</span> en ligne · <span class="aide-p" data-etat="alerte">●</span> à regarder · <span class="aide-p" data-etat="critique">●</span> surveillé qui ne répond plus · <span class="aide-p" data-etat="eteint">●</span> éteint ou absent (non surveillé).</li>
+        </ol>
+        <div class="aide-deux">
+          <div>
+            <p><b class="aide-etoile">★</b> à côté d’un nom = <b>surveillé</b>.<br>Le <b>petit routeur</b> à côté d’un switch = <b>c’est lui qui est branché au routeur Orange</b> du site : tout Internet du site passe par lui.</p>
+            <span class="aide-cap" style="--l:740px"><img class="aide-c" src="aide/ligne-switch.png" width="740" height="46" alt="La ligne du switch SW5301 : une étoile et le petit logo du routeur après son nom" loading="lazy"><img class="aide-s" src="aide/ligne-switch-sombre.png" width="740" height="46" alt="La ligne du switch SW5301 : une étoile et le petit logo du routeur après son nom" loading="lazy"></span>
+          </div>
+          <div>
+            <p>Sur sa fiche, la même chose en clair, avec le port :</p>
+            <span class="aide-cap" style="--l:186px"><img class="aide-c" src="aide/puce-routeur.png" width="186" height="40" alt="L’étiquette « Relié au routeur · port 1 »" loading="lazy"><img class="aide-s" src="aide/puce-routeur-sombre.png" width="186" height="40" alt="L’étiquette « Relié au routeur · port 1 »" loading="lazy"></span>
+          </div>
+        </div>
+      </article>
+
+      <article id="aide-branchements" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">⇄</span>Voir les branchements</h3>
+        <ol class="aide-etapes">
+          <li><span class="aide-txt">En haut du plan, <b>Branchements</b> : le bâtiment en schéma de baie.</span><span class="aide-cap" style="--l:178px"><img class="aide-c" src="aide/bascule-plan.png" width="178" height="45" alt="La bascule Plan / Branchements" loading="lazy"><img class="aide-s" src="aide/bascule-plan-sombre.png" width="178" height="45" alt="La bascule Plan / Branchements" loading="lazy"></span></li>
+          <li><span class="aide-txt">Chaque switch en <b>façade</b>, port par port, et des <b>câbles</b> numérotés vers les équipements. Survoler un port dit ce qui y est branché.</span><span class="aide-cap" style="--l:532px"><img class="aide-c" src="aide/facade.png" width="532" height="94" alt="La façade du switch SW5301 : port 1 encerclé (routeur), port 2 jaune (PoE), ports vides en pointillés" loading="lazy"><img class="aide-s" src="aide/facade-sombre.png" width="532" height="94" alt="La façade du switch SW5301 : port 1 encerclé (routeur), port 2 jaune (PoE), ports vides en pointillés" loading="lazy"></span></li>
+        </ol>
+        <p class="aide-note"><b>Jaune</b> = délivre du PoE · <b>cerclé</b> = le routeur · <b>▲</b> = vers le switch du dessus · <b>pointillés</b> = rien de branché. Un <b>petit switch non géré</b> (cadre en pointillés) est déduit quand plusieurs appareils arrivent par une seule prise. <b>Modifier la disposition</b> : déplacer, poser des baies ; tout s’enregistre seul.</p>
+      </article>
+
+      <article id="aide-carte" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">⌖</span>Placer un site sur la carte</h3>
+        <ol class="aide-etapes">
+          <li><span class="aide-txt">Sur la <b>Carte</b>, bouton <b>Placer</b> (en haut à gauche, sous les fonds de carte).</span><span class="aide-cap" style="--l:84px"><img class="aide-c" src="aide/placer.png" width="84" height="48" alt="Le bouton Placer de la carte" loading="lazy"><img class="aide-s" src="aide/placer-sombre.png" width="84" height="48" alt="Le bouton Placer de la carte" loading="lazy"></span></li>
+          <li>Zoomer, passer en <b>Satellite</b>, puis <b>tirer l’épingle</b> du site sur son bâtiment.</li>
+          <li>Phare propose la <b>position GPS</b> et l’<b>adresse</b> la plus proche : <b>Enregistrer</b>.</li>
+        </ol>
+      </article>
+
+      <article id="aide-courbes" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">〰</span>Lire les courbes</h3>
+        <ul class="aide-liste">
+          <li>Dans la fiche : temps de réponse, mémoire et processeur, disques, ports… sur 24 h, 7 jours, 30 jours ou un an.</li>
+          <li>Survoler la courbe donne la valeur à cette heure-là.</li>
+          <li>Une courbe <b>interrompue</b> = Phare n’a <b>pas pu mesurer</b> à ce moment (agent arrêté, équipement injoignable) : c’est un vrai trou, à regarder.</li>
+        </ul>
+      </article>
+
+      <article class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">?</span>D’où viennent les équipements</h3>
+        <p>Phare <b>relève</b> chaque réseau de site (ping, ports, nom, fabricant) et lit le contrôleur <b>UniFi</b>, les switchs <b>HP/Aruba</b> (SNMP), les agents des <b>serveurs</b>, <b>GLPI</b>, l’annuaire et le <b>DHCP</b>. Un réseau absent ? Onglet <b>Relevé</b> : choisir le sous-réseau, <b>Lancer le relevé</b>.</p>
+      </article>
+
+      <article class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">⌨</span>Raccourcis</h3>
+        <ul class="aide-liste aide-touches">
+          <li><kbd>Ctrl</kbd> + <kbd>K</kbd> ou <kbd>/</kbd> chercher une machine, une adresse, un site</li>
+          <li><kbd>1</kbd> … <kbd>7</kbd> changer d’onglet</li>
+          <li><kbd>R</kbd> renommer · <kbd>S</kbd> silence (sur une fiche)</li>
+          <li><kbd>Échap</kbd> fermer · <kbd>?</kbd> tous les raccourcis</li>
+        </ul>
+      </article>
+    </div>
   </section>
 
   <section id="vueReleve" class="carte carte-releve" aria-label="Relevé réseau" hidden>

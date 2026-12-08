@@ -153,7 +153,9 @@ function Get-PrevisionRemplissage {
 
 function Get-ValeurAgregee {
     param([double[]]$Valeurs, [string]$Mode = 'moy')
-    if (-not $Valeurs -or $Valeurs.Count -eq 0) { return $null }
+    # (lot 244) « -not @(0) » vaut VRAI : un paquet dont la seule mesure était 0 (latence 0 ms, processeur 0 %) passait
+    # pour vide — des trous dans les courbes des serveurs calmes (PORTAILRH, 08/12)
+    if ($null -eq $Valeurs -or $Valeurs.Count -eq 0) { return $null }
     switch ($Mode) {
         'min' { return [int][math]::Round(($Valeurs | Measure-Object -Minimum).Minimum) }
         'max' { return [int][math]::Round(($Valeurs | Measure-Object -Maximum).Maximum) }

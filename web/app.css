@@ -2425,3 +2425,69 @@ button.cat-tete:hover { background: var(--fond-doux); border-color: var(--bord);
 #vueReleve .releve-barre button { border-radius: 999px; }
 /* (lot 200) la version SNMP employée par Phare, sur la carte d'un switch du plan et du suivi rapproché */
 .psw-snmp, .ep-snmp { color: var(--texte-faible); white-space: nowrap; }
+
+/* (lot 243) la page Aide : comment lire Phare, en cartes, aux couleurs du thème */
+/* (lot 245) l'aide en guide : une tâche par carte, des étapes numérotées, de vraies captures (clair / sombre) */
+.aide { padding: 24px; max-width: 1400px; }
+/* (lot 246) le haut : un bandeau teinté, puis les gestes en tuiles alignées (3 par ligne sur un écran large) */
+.aide-tete { margin-bottom: 22px; }
+.aide-bandeau { display: flex; align-items: center; gap: 18px; padding: 20px 24px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--bord)); background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 13%, var(--fond-carte)), var(--fond-carte) 70%); margin-bottom: 18px; }
+.aide-bandeau-ic { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: var(--accent); color: var(--fond-carte); font: 700 26px/1 system-ui, sans-serif; flex: none; }
+.aide-bandeau h2 { margin: 0 0 4px; font-size: 26px; }
+.aide-bandeau p { margin: 0; color: var(--texte-doux); max-width: 80ch; font-size: 14.5px; line-height: 1.45; }
+.aide-sommaire-t { margin: 0 0 10px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--texte-doux); }
+.aide-sommaire { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 900px) { .aide-sommaire { grid-template-columns: 1fr; } }
+.aide-sommaire a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--bord); background: var(--fond-carte); color: var(--texte); text-decoration: none; transition: border-color .15s, transform .15s, box-shadow .15s; }
+.aide-sommaire a b { display: block; font-size: 14.5px; }
+.aide-sommaire a small { display: block; font-size: 12.5px; color: var(--texte-doux); margin-top: 1px; }
+.aide-sommaire a:hover, .aide-sommaire a:focus-visible { border-color: var(--accent); transform: translateY(-1px); box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 16%, transparent); }
+.aide-sommaire a:hover .aide-ic { background: var(--accent); color: var(--fond-carte); }
+@media (prefers-reduced-motion: reduce) { .aide-sommaire a { transition: none; } .aide-sommaire a:hover { transform: none; } }.aide-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); grid-auto-flow: row dense; gap: 16px; align-items: start; }
+.aide-tache { background: var(--fond-carte); border: 1px solid var(--bord); border-radius: 14px; padding: 16px 18px; scroll-margin-top: 16px; }
+.aide-tache:target { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.aide-large { grid-column: 1 / -1; }
+.aide-tache h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 17px; }
+.aide-ic { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-size: 16px; flex: none; }
+.aide-tache p, .aide-tache li, .aide-tache dd { line-height: 1.5; font-size: 14px; color: var(--texte); }
+.aide-tache p { margin: 0 0 10px; }
+.aide-chapo { color: var(--texte-doux) !important; }
+.aide-etapes { list-style: none; counter-reset: etape; margin: 0 0 10px; padding: 0; display: grid; gap: 12px; }
+.aide-etapes > li { counter-increment: etape; position: relative; padding-left: 38px; }
+.aide-etapes > li::before { content: counter(etape); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--fond-carte); font-weight: 700; font-size: 13.5px; }
+.aide-txt { display: block; }
+/* dans une grande carte, une étape par ligne : le texte à gauche, la capture à sa vraie taille à droite */
+.aide-large .aide-etapes > li:has(> .aide-cap) { display: grid; grid-template-columns: minmax(240px, 40ch) minmax(0, 1fr); column-gap: 24px; align-items: start; }
+.aide-large .aide-etapes > li > .aide-cap { margin-top: 0; }
+/* une capture très large (l'alerte) passe sous son texte, à pleine largeur */
+.aide-large .aide-etapes > li.aide-pleine { grid-template-columns: 1fr; }
+.aide-large .aide-etapes > li.aide-pleine > .aide-cap { margin-top: 8px; }
+@media (max-width: 900px) { .aide-large .aide-etapes > li:has(> .aide-cap) { grid-template-columns: 1fr; } .aide-large .aide-etapes > li > .aide-cap { margin-top: 8px; } }
+/* la capture : à sa taille réelle, jamais plus large que sa colonne ; celle du thème courant seulement */
+.aide-cap { display: block; width: fit-content; max-width: min(var(--l), 100%); margin: 8px 0 2px; border: 1px solid var(--bord); border-radius: 10px; overflow: hidden; background: var(--fond); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.aide-cap img { display: block; max-width: 100%; height: auto; }
+.aide-s { display: none !important; }
+:root[data-theme="dark"] .aide-c { display: none !important; }
+:root[data-theme="dark"] .aide-s { display: block !important; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .aide-c { display: none !important; }
+  :root:not([data-theme="light"]) .aide-s { display: block !important; }
+}
+.aide-astuce .aide-cap { display: inline-block; vertical-align: middle; margin: 8px 8px 0 0; }
+.aide-variantes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 4px 0 0; }
+.aide-variantes > div { background: var(--fond-doux); border-radius: 10px; padding: 10px 12px; }
+.aide-variantes dt { font-weight: 700; margin-bottom: 2px; }
+.aide-variantes dd { margin: 0; }
+.aide-note { font-size: 13px !important; color: var(--texte-doux) !important; border-left: 3px solid var(--bord-fort); padding-left: 10px; margin: 8px 0 0 !important; }
+.aide-astuce { background: var(--fond-doux); border-radius: 10px; padding: 10px 12px; }
+.aide-liste { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.aide-touches { list-style: none; padding: 0; }
+.aide-deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; border-top: 1px solid var(--bord); padding-top: 12px; }
+.aide-deux p { margin: 0 0 4px; }
+.aide-etoile { color: var(--cat-2); }
+.aide-p[data-etat="ok"] { color: var(--etat-ok); }
+.aide-p[data-etat="alerte"] { color: var(--etat-alerte); }
+.aide-p[data-etat="critique"] { color: var(--etat-critique); }
+.aide-p[data-etat="eteint"] { color: var(--etat-inconnu); }
+.aide kbd { font: 600 12px ui-monospace, Consolas, monospace; padding: 1px 5px; border: 1px solid var(--bord-fort); border-radius: 5px; background: var(--fond-doux); }
+@media (max-width: 600px) { .aide { padding: 14px; } .aide-grille { grid-template-columns: 1fr; } .aide-etapes > li { padding-left: 32px; } }

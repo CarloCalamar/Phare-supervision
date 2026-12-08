@@ -147,6 +147,7 @@ function basculerVue(v) {
   $('#vueEnsemble').hidden = v !== 'ensemble';
   $('#vueCarte').hidden = v !== 'carte';
   $('#vueReleve').hidden = v !== 'releve';
+  if ($('#vueAide')) $('#vueAide').hidden = v !== 'aide';   // (lot 243)
   $('#vueMachines').hidden = v !== 'machines';
   $('#vueAlertes').hidden = v !== 'alertes';
   // (lot 119) la fiche d'une machine, en page : la quitter, c'est ne plus la suivre ni la garder dans l'adresse
