@@ -226,6 +226,8 @@
 
 /* (lot 208) l'impression : la vue seule dans la page, en clair, le plan cadré sur son contenu (branchements.js : imprimer) */
 .bx-imp-tete { display: none; }
+.bx-seul { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--texte-doux); cursor: pointer; white-space: nowrap; }
+.bx-seul input { margin: 0; accent-color: var(--accent); }
 .bx-imp-svg { display: none; }
 @media print {
   @page { size: landscape; margin: 12mm; }
@@ -247,6 +249,10 @@
      au-dessus ») le tableau des liaisons, plus large que la feuille (ses textes ne passent pas à la ligne), faisait RÉDUIRE
      toute la page par le navigateur pour l'y faire entrer : il n'est plus imprimé ; rien ne déborde de la largeur de la page */
   .bx-imprime .bx-titre, .bx-imprime .bx-liaisons { display: none !important; }
+  /* (lot 256) « Plan seul » : ni titre ni légende, l'image prend toute la feuille */
+  .bx-imprime.bx-imp-seul { padding: 0 !important; gap: 0; }
+  .bx-imprime.bx-imp-seul > *:not(.bx-imp-svg) { display: none !important; }
+  .bx-imprime.bx-imp-seul .bx-imp-svg { border: 0; border-radius: 0; }
   html.bx-impression body, .bx-imprime { width: auto !important; min-width: 0 !important; max-width: 100% !important; overflow: hidden !important; }
 }
 
@@ -257,3 +263,7 @@
 .bx-carte .bx-tx { gap: 1px; }
 .bx-carte .bx-tx b { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 .bx-carte > .bx-pastille { align-self: flex-start; margin-top: 4px; }
+/* (lot 255, « petit bug sur les branchements » : des câbles arrêtés à côté du routeur de la DG) une carte a sa largeur définitive
+   dès sa création : elle est mesurée avant que le plan ait la sienne, et depuis qu'elle peut aller à la ligne (lot 248) elle s'y
+   repliait à 190 px — plus étroite et plus haute que la vraie, les câbles et la disposition visaient cette fausse carte */
+.bx-carte { width: max-content; }

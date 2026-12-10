@@ -1000,8 +1000,12 @@
     for (const f of Object.keys(PAPIERS)) { const o = el('option', '', f); o.value = f; papier.append(o); }
     papier.value = PAPIERS[lsLire('phare-bx-papier', 'A4')] ? lsLire('phare-bx-papier', 'A4') : 'A4';
     papier.onchange = () => lsEcrire('phare-bx-papier', papier.value);
+    // (lot 256, « imprimer juste le plan, sans la partie du haut, pour qu'il prenne un max de place ») ni titre ni légende
+    const labSeul = el('label', 'bx-seul'), seul = el('input'); seul.type = 'checkbox'; seul.checked = lsLire('phare-bx-plan-seul', false) === true;
+    seul.onchange = () => lsEcrire('phare-bx-plan-seul', seul.checked);
+    labSeul.title = 'Imprimer le plan sans le titre ni la légende, en plus grand'; labSeul.append(seul, el('span', '', 'Plan seul'));
     gZoom.append(bouton('−', 'Zoom arrière', () => zoomer(st.zoom / 1.2)), zoomTxt, bouton('+', 'Zoom avant', () => zoomer(st.zoom * 1.2)), bouton('Ajuster', 'Tout le bâtiment dans la fenêtre', () => ajuster()),
-      bouton('Imprimer', 'Imprimer le schéma du bâtiment et sa légende (une page paysage, au format choisi à côté)', () => imprimer(papier.value)), papier);
+      bouton('Imprimer', 'Imprimer le schéma du bâtiment et sa légende (une page paysage, au format choisi à côté)', () => imprimer(papier.value, seul.checked)), papier, labSeul);
     const gEd = el('div', 'bx-groupe bx-ed');
     // (lot 227, « pouvoir rechercher un équipement ») un nom, une adresse, une MAC : sur les cartes, et dans ce qui est branché sur
     // chaque port (un poste, une imprimante…) — les trouvés ressortent, le reste s'estompe ; Entrée : le suivant, Échap : effacer
@@ -1036,13 +1040,15 @@
       lv.append(b);
     }
     if (!M.ids.length) lv.append(el('span', 'bx-muet', 'VLAN pas encore lus (lecture détaillée des switchs toutes les 15 minutes)'));
+    // (lot 255, « un filtre pour cacher les câbles transparents ») les câbles du routeur de secours, cachés ou non (ce poste)
+    const secoursCache = lsLire('phare-bx-secours-cache', false) === true;
     // (lot 212) le code couleur des câbles, avant les VLAN
     const code = el('div', 'bx-code');
     for (const [cls, txt, titre] of [['bx-c-rocade', 'Rocade', 'Câble entre switchs, ou vers le routeur'], ['bx-c-poe', 'PoE', 'Câble qui alimente l’équipement en PoE (le port est en jaune sur la façade)'],
       ['bx-c-routeur', 'Routeur', 'La sortie Internet du bâtiment : sa carte est encadrée, ses prises sont cerclées sur les façades']]) {
       const x = el('span', 'bx-cchip ' + cls); x.title = titre; x.append(el('i'), el('b', '', txt)); code.append(x);
     }
-    if (M.cables.some(c => c.secours)) {   // (lot 226)
+    if (M.cables.some(c => c.secours) && !secoursCache) {   // (lot 226)
       const x = el('span', 'bx-cchip bx-c-secours'); x.title = 'Câble du routeur de secours : en transparence, il ne sert qu’en cas de panne du nominal';
       x.append(el('i'), el('b', '', 'Secours')); code.append(x);
     }
@@ -1075,6 +1081,14 @@
         };
         fam.append(b);
       }
+    }
+    const nSecours = M.cables.filter(c => c.secours).length;   // (lot 255)
+    if (nSecours) {
+      const b = el('button', 'bx-vchip bx-fchip' + (secoursCache ? ' bx-masque' : '')); b.type = 'button'; b.setAttribute('aria-pressed', secoursCache ? 'false' : 'true');
+      b.append(el('b', '', 'Liens de secours'), el('span', '', String(nSecours)));
+      b.title = (secoursCache ? 'Montrer' : 'Cacher') + ' les câbles du routeur de secours (en transparence) — choix retenu sur ce poste, pour tous les bâtiments';
+      b.onclick = () => { if (st.edition) return; lsEcrire('phare-bx-secours-cache', !secoursCache); relire(); };
+      fam.append(b);
     }
     leg.append(code, fam, lv, el('p', 'bx-lire', 'Câble : bleu = rocade (switch ↔ switch ou routeur), jaune = alimente en PoE, sinon la couleur de son VLAN natif (une liaison qui ne porte qu’un seul VLAN autre que le 1 — téléphonie, scolaire… — prend sa couleur, même vers un switch ou le routeur) ; un trunk est plus épais, ses VLAN étiquetés en petits tirets au centre (et en petits carrés dans son étiquette) ; pointillés = ports pas encore connus · Port : son cadre = son VLAN natif, en jaune = délivre du PoE, barrette = ses VLAN étiquetés, pointillés = rien de branché, ▲ = vers l’amont · survol : le détail ; clic : ses ports dans le tableau'));
 
@@ -1319,7 +1333,7 @@
       // cadre épais et halo à la couleur des rocades, mention de la sortie Internet ; ses prises sont cerclées sur les façades
       if (n.m.type === 'Routeur') { c.classList.add('bx-routeur'); tx.append(el('span', 'bx-sous bx-routeur-tx', 'sortie Internet du bâtiment')); }
       // (lot 226) le nominal et son secours : les câbles du secours sont en transparence
-      if (n.secours && M.cables.some(x => x.secours)) tx.append(el('span', 'bx-sous', 'secours : ' + n.secours + ' (estompé)'));
+      if (n.secours && M.cables.some(x => x.secours)) tx.append(el('span', 'bx-sous', 'secours : ' + n.secours + (secoursCache ? ' (masqué)' : ' (estompé)')));
       // (lot 225) un hyperviseur compte ses machines virtuelles, chacune sur sa carte au bout d'un lien en pointillés ; une VM dit
       // de qui elle dépend
       if (n.vms && n.vms.length) tx.append(el('span', 'bx-sous', n.vms.length > 1 ? n.vms.length + ' machines virtuelles' : '1 machine virtuelle'));
@@ -1637,6 +1651,8 @@
       // L'ordre des sorties le long d'un bord évite que les câbles se croisent en partant : vers la droite, le câble qui tourne
       // le plus loin du bord sort le plus à gauche (son coude passe sous les autres), et à égalité celui qui va le plus loin ;
       // vers la gauche, l'inverse. « Tourner » : là où l'autre bout se prend — la sortie de son port, sinon le centre de sa carte.
+      // (lot 255) les câbles de secours cachés ne se tracent pas : ni départ réservé, ni couloir pris aux autres
+      const trace = (c) => !(secoursCache && c.secours);
       const parCarte = new Map();
       const noter = (ip, i, autre) => {
         const r = rects.get(ip), cx = (r.g + r.d) / 2, cy = (r.h + r.b) / 2;
@@ -1645,7 +1661,7 @@
         if (!parCarte.has(ip)) parCarte.set(ip, []);
         parCarte.get(ip).push({ i, tx: autre.c[0] - cx, ty: autre.c[1] - cy, py: Math.abs(ly - cy), px: Math.abs(lx - cx) });
       };
-      lc.forEach((c, i) => { const { A, B } = bouts[i]; if (!A.port) noter(c.a, i, B); if (!B.port) noter(c.b, i, A); });
+      lc.forEach((c, i) => { if (!trace(c)) return; const { A, B } = bouts[i]; if (!A.port) noter(c.a, i, B); if (!B.port) noter(c.b, i, A); });
       const ordre = (l, t, p, ecart) => l.slice().sort((u, v) => {
         const gu = u[t] < 0 ? 0 : 1, gv = v[t] < 0 ? 0 : 1; if (gu !== gv) return gu - gv;
         const s = gu ? -1 : 1;   // vers la droite (le bas) : le plus profond d'abord ; vers la gauche (le haut) : en dernier
@@ -1658,11 +1674,12 @@
       }
       // (lot 224) les câbles les plus courts d'abord : ils prennent les couloirs les plus proches, les longs passent autour
       const longueur = (i) => Math.abs(bouts[i].A.c[0] - bouts[i].B.c[0]) + Math.abs(bouts[i].A.c[1] - bouts[i].B.c[1]);
-      const aPoser = lc.map((c, i) => i).sort((u, v) => longueur(u) - longueur(v) || u - v);
+      const aPoser = lc.map((c, i) => i).filter(i => trace(lc[i])).sort((u, v) => longueur(u) - longueur(v) || u - v);
       // (lot 226, l'autocom de la DG : son câble, posé avant, prenait le couloir juste au-dessus du port 1, d'où le câble 5 part
       // forcément) le départ de CHAQUE port câblé est réservé d'avance, 24 px au-delà de sa sortie : les autres câbles ne le
       // longent pas, et le traverser compte un croisement — plus de câble qui file le long d'une rangée de ports
       lc.forEach((c, i) => {
+        if (!trace(c)) return;
         for (const S of [bouts[i].A, bouts[i].B]) {
           if (!S.port || S.s.length !== 1) continue;
           const [ex, ey] = S.s[0], dy = Math.sign(ey - S.c[1]);
@@ -1917,9 +1934,9 @@
     // copie dans une autre fenêtre — : posée seule dans la page le temps de l'impression, en clair, le plan cadré sur ce qu'il
     // contient (pas sur sa marge de travail), aussi grand que la page le permet et centré ; puis tout revient comme avant
     let enImpression = false;
-    const imprimer = (format) => {
+    const imprimer = (format, planSeul) => {
       if (enImpression || imp) return;
-      const MARGE_MM = 12;
+      const MARGE_MM = planSeul ? 5 : 12;   // (lot 256) le plan seul va presque au bord de la feuille
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const x of nds.values()) { const t = tailles.get(x.n.ip) || { w: 200, h: 80 }; x0 = Math.min(x0, x.x); y0 = Math.min(y0, x.y); x1 = Math.max(x1, x.x + t.w); y1 = Math.max(y1, x.y + t.h); }
       for (const v of baiesEl.values()) { x0 = Math.min(x0, v.b.x); y0 = Math.min(y0, v.b.y); x1 = Math.max(x1, v.b.x + v.b.l); y1 = Math.max(y1, v.b.y + v.b.h); }
@@ -1929,7 +1946,7 @@
       for (const t of (racine._traces || [])) for (const [px, py] of t.route) { x0 = Math.min(x0, px - MARGE - 8); x1 = Math.max(x1, px - MARGE + 8); y0 = Math.min(y0, py - MARGE - 8); y1 = Math.max(y1, py - MARGE + 8); }
       if (!isFinite(x0)) return;
       enImpression = true;
-      const bord = 24;
+      const bord = planSeul ? 8 : 24;
       // le format de la feuille (le navigateur le propose ; certains pilotes d'imprimante gardent le leur — le schéma s'adapte de
       // toute façon, voir plus bas)
       let stPage = document.getElementById('bx-page');
@@ -1940,7 +1957,7 @@
       const theme0 = document.documentElement.getAttribute('data-theme');
       const tete = el('div', 'bx-imp-tete'); tete.append(el('b', '', 'Branchements — ' + (s.nom || cle)), el('span', '', 'Phare · ' + new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })));
       racine.prepend(tete);
-      document.documentElement.classList.add('bx-impression'); document.documentElement.setAttribute('data-theme', 'light'); racine.classList.add('bx-imprime');
+      document.documentElement.classList.add('bx-impression'); document.documentElement.setAttribute('data-theme', 'light'); racine.classList.add('bx-imprime'); racine.classList.toggle('bx-imp-seul', !!planSeul);
       document.body.append(racine);
       /* (lot 218, « A4 ou A3 ne change pas mon réglage d'impression, et c'est toujours coupé en haut et à gauche ») le plan passe
          dans une IMAGE VECTORIELLE (SVG) dont le cadre (viewBox) est exactement son contenu, équipements et câbles : le navigateur
@@ -1959,7 +1976,7 @@
         window.removeEventListener('afterprint', fin);
         dim.append(plan); svgImp.remove();
         plan.style.transform = z.t; plan.style.left = z.l; plan.style.top = z.h;
-        document.documentElement.classList.remove('bx-impression'); racine.classList.remove('bx-imprime'); tete.remove();
+        document.documentElement.classList.remove('bx-impression'); racine.classList.remove('bx-imprime', 'bx-imp-seul'); tete.remove();
         if (theme0) document.documentElement.setAttribute('data-theme', theme0); else document.documentElement.removeAttribute('data-theme');
         if (parent) parent.insertBefore(racine, suivant);
         dimensionner(); revenir(); redessiner();
