@@ -471,8 +471,9 @@
     }
     if (k.interfaceVue) etape(k.interfaceVue + ' ne suffit pas ici : ' + (k.quoi === 'phare' || k.quoi === 'construire' ? 'l’image est construite sur le serveur, il ne sait pas la reconstruire.' : 'l’étiquette « ' + (k.tag || '?') + ' » fige la version, il retirerait la même.'));
     if (k.quoi === 'phare') {
-      etape('Dans le Dockerfile de Phare (/mnt/docker-data/docker-shared/phare) : ', cmd('PWSH_VERSION=' + k.vers), ', et ', cmd('PWSH_SHA256'), ' = l’empreinte de powershell-' + k.vers + '-linux-x64.tar.gz (fichier hashes.sha256 de la version, sur GitHub).');
-      etape('Dans ce dossier : ', cmd('sudo docker compose up -d --build'), ' — Phare redémarre (une demi-minute).');
+      // (lot 253, « lancer ce script sur le serveur ») outils/mettre-a-jour-phare.sh fait tout ; une gamme à changer lui est donnée
+      etape('Sur SRV-Docker, lancer ce script (un clic sélectionne la commande) : ', cmd('sudo bash /mnt/docker-data/docker-shared/phare/outils/mettre-a-jour-phare.sh' + (!k.vers && k.gamme ? ' ' + k.gamme : '')));
+      etape('Il prend la dernière version corrigée, vérifie son empreinte, reconstruit l’image et remplace Phare, coupé une minute environ. Si Phare ne repart pas, il remet l’ancienne version.');
     } else if (k.quoi === 'construire') {
       etape('Image construite sur le serveur : mettre ' + cible + ' dans son Dockerfile.');
       etape('Dans le dossier du projet : ', cmd('sudo docker compose up -d --build'), '.');

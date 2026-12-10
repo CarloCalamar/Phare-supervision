@@ -355,7 +355,7 @@ function Get-ComposantsConteneur {
 # Rend $null (rien à corriger) ou { quoi; vers; gamme; tag } :
 #   vers   la version qui corrige toutes les failles des avis (la plus haute de leurs corrections), '' si aucune ;
 #   gamme  pour un logiciel plus suivi, la gamme suivie conseillée ;
-#   quoi   phare      Phare lui-même (PowerShell de son image : PWSH_VERSION du Dockerfile, puis reconstruire)
+#   quoi   phare      Phare lui-même (PowerShell de son image : outils/mettre-a-jour-phare.sh, sur le serveur)
 #          construire une image construite sur le serveur (sans registre, nom inconnu, « -local ») : son Dockerfile
 #          tirer      l'étiquette suit la gamme (« 22 », « latest ») : tirer l'image à jour suffit
 #          etiquette  l'étiquette fige une version touchée (« 10.7 », « 22.12.0 ») : la changer dans docker-compose.yml
@@ -409,7 +409,7 @@ function Get-PhraseCorrection {
         if ([string]$Conseil.quoi -in @('phare', 'construire')) { " — pas par $vue : l'image est construite sur le serveur" } else { " — pas par $vue seul : l'étiquette « $($Conseil.tag) » fige la version" }
     } else { '' }
     switch ([string]$Conseil.quoi) {
-        'phare' { return "→ corriger : PWSH_VERSION=$($Conseil.vers) dans le Dockerfile de Phare, puis reconstruire l'image (sudo docker compose up -d --build)$pasUi" }
+        'phare' { return "→ corriger : sur SRV-Docker, lancer sudo bash /mnt/docker-data/docker-shared/phare/outils/mettre-a-jour-phare.sh$(if (-not $Conseil.vers -and $Conseil.gamme) { " $($Conseil.gamme)" })$pasUi" }
         'construire' { return "→ corriger : passer à $cible dans le Dockerfile de l'image, puis la reconstruire (sudo docker compose up -d --build)$pasUi" }
         'etiquette' { return "→ corriger : l'étiquette « $($Conseil.tag) » fige une version touchée ; passer à $cible dans docker-compose.yml, puis sudo docker compose up -d$pasUi" }
         'base' {

@@ -25,8 +25,8 @@
 # l'archive téléchargée).
 FROM debian:13-slim
 
-ARG PWSH_VERSION=7.6.10
-ARG PWSH_SHA256=e261cabc91c78a9afe8d1e5f24731ab0d38204735ab2ec94b0af55102652e10d
+ARG PWSH_VERSION=7.6.11
+ARG PWSH_SHA256=8c0150127a24e1d2058b725d205fde9c64217934f9ff7bb1b5e14ccc68a2d798
 
 # iputils-ping : .NET s'appuie dessus pour le ping quand il n'a pas CAP_NET_RAW
 # libicu76, libssl3t64 : globalisation et TLS de .NET

@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.68'
+$script:VERSION_PHARE = '2.69'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -2475,6 +2475,8 @@ if ($muettes.Count) {
         $wifiProchain = (Get-Date).Date.AddHours(6).AddMinutes(30); if ($wifiProchain -le (Get-Date)) { $wifiProchain = $wifiProchain.AddDays(1) }
         $wifiLuLe = if ($wifiLecture) { ConvertTo-DateTache $wifiLecture.lu } else { $null }
         if (-not $wifiLuLe -or ((Get-Date) - $wifiLuLe).TotalHours -ge 24) { $wifiProchain = (Get-Date).AddMinutes(5) }   # rien de frais : dans cinq minutes
+        # (lot 254) une lecture gardée d'avant le seuil de signal des bornes : refaite sans attendre le lendemain matin
+        elseif (-not @($wifiLecture.sites | ForEach-Object { $_.bornes } | ForEach-Object { $_.radios } | Where-Object { $_ -and $_.PSObject.Properties['rssi'] }).Count) { $wifiProchain = (Get-Date).AddMinutes(2) }
 
         $cheminTachesPhare = Join-Path $dossierDonnees 'taches-phare.json'
         $registreTaches = @{}; try { $registreTaches = Read-RegistreTaches -Chemin $cheminTachesPhare } catch {}

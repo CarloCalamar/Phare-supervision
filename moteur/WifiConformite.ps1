@@ -156,7 +156,8 @@ $script:TravailLectureWifi = {
                 $bornes = @(foreach ($b in (& $lire "/api/s/$n/stat/device")) {
                         if ([string]$b.type -ne 'uap') { continue }
                         [ordered]@{ nom = $(if ($b.name) { [string]$b.name } else { [string]$b.mac }); mac = [string]$b.mac; ip = [string]$b.ip; modele = [string]$b.model; etat = [int]$b.state
-                            radios = @(foreach ($rd in @($b.radio_table)) { [ordered]@{ radio = [string]$rd.radio; ht = [string]$rd.ht; canal = [string]$rd.channel } }) }
+                            # (lot 254) rssi : le seuil de signal (« Minimum RSSI ») de la radio, '' quand il n'est pas activé
+                            radios = @(foreach ($rd in @($b.radio_table)) { [ordered]@{ radio = [string]$rd.radio; ht = [string]$rd.ht; canal = [string]$rd.channel; rssi = $(if ($rd.min_rssi_enabled -and $null -ne $rd.min_rssi) { [string][int]$rd.min_rssi } else { '' }) } }) }
                     })
                 $res.sites.Add([ordered]@{ name = [string]$st.name; desc = [string]$st.desc
                         wlan = @(foreach ($w in (& $lire "/api/s/$n/rest/wlanconf")) { _propre $w })
@@ -218,6 +219,9 @@ $script:WIFI_AIDE = @{
     'Default WiFi Speeds' = @{ quoi = 'largeur de canal par défaut des bornes, par bande'; ou = 'Settings › WiFi › Default WiFi Speeds' }
     'Wireless Meshing' = @{ quoi = 'les bornes peuvent se relier entre elles sans câble'; ou = 'Settings › WiFi › Wireless Meshing' }
     'Device Auto-Recovery' = @{ quoi = 'un appareil qui ne répond plus est redémarré automatiquement'; ou = 'Settings › System › Device Auto-Recovery' }
+    'Minimum RSSI 2,4 GHz' = @{ quoi = 'en 2,4 GHz, la borne déconnecte un appareil reçu sous ce niveau de signal, pour qu''il en rejoigne une plus proche'; ou = 'UniFi Devices › la borne › Settings › Radios › 2.4 GHz › Minimum RSSI' }
+    'Minimum RSSI 5 GHz' = @{ quoi = 'en 5 GHz, la borne déconnecte un appareil reçu sous ce niveau de signal, pour qu''il en rejoigne une plus proche'; ou = 'UniFi Devices › la borne › Settings › Radios › 5 GHz › Minimum RSSI' }
+    'Minimum RSSI 6 GHz' = @{ quoi = 'en 6 GHz, la borne déconnecte un appareil reçu sous ce niveau de signal, pour qu''il en rejoigne une plus proche'; ou = 'UniFi Devices › la borne › Settings › Radios › 6 GHz › Minimum RSSI' }
     'Power Port Sequencing' = @{ quoi = 'délai entre l''allumage PoE de deux prises d''un switch, au démarrage (évite un pic de courant)'; ou = 'Settings › Networks › Global Switch Settings › Power Port Sequencing' }
     'Auto STP Edge' = @{ quoi = 'les prises vers des appareils passent d''elles-mêmes en « edge » (STP)'; ou = 'Settings › Networks › Global Switch Settings › Auto STP Edge' }
     'Link Debounce' = @{ quoi = 'anti-rebond : délai avant de déclarer tombé un lien qui coupe (masque les micro-coupures)'; ou = 'Settings › Networks › Global Switch Settings › Link Debounce' }
@@ -313,6 +317,40 @@ function Get-ConformiteWifi {
             }
         }
     }
+    # 4. (lot 254, « sur les bornes faudrait aussi me mettre le RSSI comme on a mis partout ») le seuil de signal de CHAQUE BORNE,
+    # bande par bande : un réglage de la borne, pas du site. La référence : la valeur choisie dans la page, sinon la plus
+    # répandue sur toutes les bornes (-75 dBm en 5 et 6 GHz, aucun en 2,4 GHz depuis le 04/12) ; le site modèle n'y change rien.
+    # Une lecture d'avant ce lot n'a pas le seuil ($null) : rien n'est dit.
+    $rssi = [System.Collections.Generic.List[object]]::new()
+    foreach ($b in $script:WIFI_BANDES.Keys) {
+        $nom = "Minimum RSSI $($script:WIFI_BANDES[$b])"
+        $vals = [ordered]@{}; $qui = @{}
+        foreach ($s in $sites) {
+            foreach ($x in @($s.bornes)) {
+                foreach ($rd in @($x.radios)) {
+                    if (-not $x -or [string]$rd.radio -ne $b -or $null -eq $rd.rssi) { continue }
+                    $cle = "$($s.desc)`n$(if ($x.mac) { $x.mac } else { $x.nom })"
+                    $vals[$cle] = $(if ([string]$rd.rssi -eq '') { 'aucun' } else { "$($rd.rssi) dBm" })
+                    $qui[$cle] = [ordered]@{ site = [string]$s.desc; nom = [string]$x.nom; ip = [string]$x.ip; enLigne = ([int]$x.etat -eq 1) }
+                }
+            }
+        }
+        if (-not $vals.Count) { continue }
+        $e = Get-EcartsParametre -Valeurs $vals -Choisi ([string]$Attendus["Bornes Wi-Fi|$nom"])
+        $hors = if ($e) { $vals.Count - [int]$e.refSites } else { 0 }
+        $rssi.Add([ordered]@{ bande = $script:WIFI_BANDES[$b]; ref = $(if ($e) { $e.ref } else { [string]@($vals.Values)[0] }); total = $vals.Count; hors = $hors })
+        if (-not $e) { continue }
+        $aide = $script:WIFI_AIDE[$nom]
+        $ecB = @(foreach ($g in $e.ecarts) {
+                $bs = @($g.sites | ForEach-Object { $qui[[string]$_] })
+                [ordered]@{ valeur = $g.valeur; sites = @($bs | ForEach-Object { $_.site } | Select-Object -Unique); bornes = $bs } })
+        $res.parametres.Add([ordered]@{ groupe = 'Bornes Wi-Fi'; nom = $nom; unite = 'borne'; ref = $e.ref; source = $e.source; refSites = $e.refSites; ecarts = $ecB; suivi = $true
+                majorite = $e.majorite; valeurs = $e.valeurs; quoi = [string]$aide.quoi; ou = [string]$aide.ou })
+        foreach ($g in $ecB) { foreach ($d in $g.sites) {
+                $noms = @($g.bornes | Where-Object { $_.site -ceq $d } | ForEach-Object { $_.nom })
+                $parSite[$d].Add([ordered]@{ groupe = 'Bornes Wi-Fi'; nom = $nom; valeur = "$($g.valeur) sur $($noms -join ', ')"; ref = $e.ref; suivi = $true }) } }
+    }
+    $res.rssi = $rssi.ToArray()
     foreach ($s in $sites) {
         $es = $parSite[[string]$s.desc].ToArray()
         $res.sites.Add([ordered]@{ desc = [string]$s.desc; name = [string]$s.name; bornes = @($s.bornes).Count; ips = @($s.bornes | ForEach-Object { [string]$_.ip } | Where-Object { $_ })

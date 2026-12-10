@@ -110,13 +110,15 @@
     const garde = (site) => sansBorne() || bornes[site] > 0;
     const marque = (site) => site + (bornes[site] > 0 ? '' : '°');
     const pastilles = (sites) => { const sp = el('div', 'wc2-pills'); for (const s of sites) sp.append(el('span', 'wc2-pill' + (bornes[s] > 0 ? '' : ' sans'), marque(s))); return sp; };
+    // (lot 254) les bornes d'un réglage propre à chacune (le seuil de signal) : « AP1902 · Jarlot »
+    const pastillesBornes = (bs) => { const sp = el('div', 'wc2-pills'); for (const b of bs) { const x = el('span', 'wc2-pill' + (b.enLigne ? '' : ' sans'), b.nom + ' · ' + b.site + (b.enLigne ? '' : ' (hors ligne)')); if (b.ip) x.title = b.ip; sp.append(x); } return sp; };
     if (sous) sous.textContent = '';
     const focus = (d.suivis || []).length > 0;
     const suivis = suivisEnCours || d.suivis || [];
     const estSsid = (g) => g.startsWith('« ');
     const nomSsid = (g) => g.replace(/^« /, '').replace(/ »$/, '');
     // les réglages en écart, sur les sites gardés ; ceux qui comptent (réseaux suivis, réglages généraux) d'abord
-    const params = (d.parametres || []).map(p => Object.assign({}, p, { ecarts: p.ecarts.map(g => ({ valeur: g.valeur, sites: g.sites.filter(garde) })).filter(g => g.sites.length) })).filter(p => p.ecarts.length);
+    const params = (d.parametres || []).map(p => Object.assign({}, p, { ecarts: p.ecarts.map(g => ({ valeur: g.valeur, sites: g.sites.filter(garde), bornes: g.bornes })).filter(g => g.sites.length) })).filter(p => p.ecarts.length);
     const haut = params.filter(p => !estSsid(p.groupe) || !focus || estSuivi(p));
     const bas = focus ? params.filter(p => estSsid(p.groupe) && !estSuivi(p)) : [];
     const reseaux = new Map();
@@ -172,7 +174,7 @@
       ' · contrôleur lu le ' + dateFr(d.lu) + (d.erreurLecture ? ' (dernière relecture en échec : ' + d.erreurLecture + ')' : '') + ' · une information : rien n’est changé dans UniFi'));
 
     // ---- une carte par réglage ----
-    const titreSur = (g) => estSsid(g) ? 'Réseau Wi-Fi « ' + nomSsid(g) + ' »' : 'Réglage général du site UniFi — vaut pour toutes ses bornes et tous ses réseaux Wi-Fi';
+    const titreSur = (g) => g === 'Bornes Wi-Fi' ? 'Bornes Wi-Fi — un réglage de chaque borne' : estSsid(g) ? 'Réseau Wi-Fi « ' + nomSsid(g) + ' »' : 'Réglage général du site UniFi — vaut pour toutes ses bornes et tous ses réseaux Wi-Fi';
     const carte = (p, cible) => {
       const k = el('section', 'wc2-reg' + (estSsid(p.groupe) ? '' : ' general'));
       const g = el('div', 'wc2-reg-g');
@@ -181,13 +183,14 @@
       const ou = estSsid(p.groupe) ? 'UniFi Network › Settings › WiFi › ' + nomSsid(p.groupe) + (p.ou ? ' › ' + p.ou : '') : (p.ou ? 'UniFi Network › ' + p.ou : '');
       if (ou) { const o = el('p', 'wc2-ou'); o.append(el('b', null, 'Où : '), document.createTextNode(ou)); g.append(o); }
       const a = el('div', 'wc2-att');
-      if (d.modele) {
+      const uB = p.unite === 'borne', compte = (n) => uB ? pl(n, 'borne', 'bornes') : pl(n, 'site', 'sites');   // (lot 254)
+      if (d.modele && !uB) {
         a.append(el('span', 'wc2-att-t', 'Attendu · site modèle ' + d.modele), el('strong', null, p.ref), el('small', null, pl(p.refSites, 'site', 'sites') + ' ainsi'));
       } else {
         const id = 'wc2-' + Math.random().toString(36).slice(2, 9);
         const lt = el('label', 'wc2-att-t', 'Valeur attendue'); lt.htmlFor = id;
         const s2 = el('select'); s2.id = id;
-        for (const v of (p.valeurs || [])) { const o = el('option', null, v.valeur + ' — ' + pl(v.n, 'site', 'sites') + (v.valeur === p.majorite ? ' (la plus répandue)' : '')); o.value = v.valeur; s2.append(o); }
+        for (const v of (p.valeurs || [])) { const o = el('option', null, v.valeur + ' — ' + compte(v.n) + (v.valeur === p.majorite ? ' (la plus répandue)' : '')); o.value = v.valeur; s2.append(o); }
         s2.value = p.ref;
         s2.onchange = () => {
           s2.disabled = true;
@@ -195,13 +198,13 @@
           msg = 'Valeur attendue de « ' + p.nom + ' » : ' + (val ? '« ' + val + ' »' : 'la plus répandue') + ' — calcul en cours…';
           envoyer({ attendu: { groupe: p.groupe, nom: p.nom, valeur: val } }, msg, true);
         };
-        a.append(lt, s2, el('small', null, (p.source === 'choisi' ? 'votre choix · ' : 'la plus répandue · ') + pl(p.refSites, 'site', 'sites') + ' ainsi'));
+        a.append(lt, s2, el('small', null, (p.source === 'choisi' ? 'votre choix · ' : 'la plus répandue · ') + compte(p.refSites) + ' ainsi'));
       }
       const hd = el('header'); hd.append(g, a); k.append(hd);
       for (const e of p.ecarts) {
         const l = el('div', 'wc2-ec');
-        const v = el('div', 'wc2-ec-v'); v.append(el('strong', null, e.valeur), el('span', null, pl(e.sites.length, 'site', 'sites') + ' à passer à « ' + p.ref + ' »'));
-        l.append(v, pastilles(e.sites)); k.append(l);
+        const v = el('div', 'wc2-ec-v'); v.append(el('strong', null, e.valeur), el('span', null, compte(uB ? e.bornes.length : e.sites.length) + ' à passer à « ' + p.ref + ' »'));
+        l.append(v, uB ? pastillesBornes(e.bornes) : pastilles(e.sites)); k.append(l);
       }
       cible.append(k);
     };
@@ -226,6 +229,9 @@
 
     // ---- en bas : les sites conformes, la largeur réelle des bornes ----
     if (conformes.length) { const ok = el('div', 'wc2-ok'); ok.append(el('span', 'wc2-ok-i', '✓'), el('b', null, pl(conformes.length, 'site conforme', 'sites conformes') + ' : '), document.createTextNode(conformes.map(s => marque(s.desc)).join(' · '))); c.append(ok); }
+    // (lot 254) le seuil de signal des bornes, sur les bandes où toutes s'accordent
+    const rs = (d.rssi || []).filter(x => !x.hors);
+    if (rs.length) { const ok = el('div', 'wc2-ok'); ok.append(el('span', 'wc2-ok-i', '✓'), el('b', null, 'RSSI minimal des bornes : '), document.createTextNode(rs.map(x => x.ref + ' en ' + x.bande + ' (' + pl(x.total, 'borne', 'bornes') + ')').join(' · '))); c.append(ok); }
     const lg = (d.largeurs || []).filter(x => garde(x.site));
     const hors = lg.filter(x => x.hors);
     if (lg.length && !hors.length) {
