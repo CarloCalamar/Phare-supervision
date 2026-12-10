@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.70'
+$script:VERSION_PHARE = '2.71'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -1552,6 +1552,7 @@ if ($muettes.Count) {
         if ($Demo -and $env:PHARE_UNIFI_ESSAI -eq '1' -and $sUnifi -and $sUnifi.url) { $unifiActif = $true }
         $unifiCadence = if ($sUnifi -and $sUnifi.cadenceSec) { [math]::Max(30, [int]$sUnifi.cadenceSec) } else { 120 }
         $derniereUnifi = [datetime]::MinValue
+        $pingUnifi = @{}   # (lot 263) ip d'un appareil UniFi choisi pour la fenêtre de la télé -> son dernier ping réussi
         # les compteurs des ports de chaque appareil (Get-AlertesUnifi), et la
         # lecture des clients du contrôleur : toutes les dix minutes, elle suffit
         # à dire où chacun est branché
@@ -4142,6 +4143,15 @@ if ($muettes.Count) {
                             # (10/11) un appareil UniFi déconnecté de son contrôleur garde l'état
                             # que le contrôleur lui donne : on note seulement que son adresse a
                             # répondu (au ping, ou sur son port SSH), rien d'autre
+                            # (lot 263) encore connecté, et choisi pour la fenêtre de la télé : s'il ne répond plus au ping alors qu'il y
+                            # répondait il y a moins de dix minutes, le contrôleur est relu tout de suite — au lieu d'attendre deux
+                            # minutes —, et redemandé à chaque ping tant que ça dure. C'est toujours lui qui dit l'état.
+                            if ([string]$rec.etatSource -eq 'unifi' -and [string]$rec.etat -ne 'injoignable') {
+                                $ipU2 = [string]$rec.ip
+                                if (($null -ne $msM -and $msM -ge 0) -or $presentsM.ContainsKey($ipU2)) { $pingUnifi[$ipU2] = Get-Date }
+                                elseif ($pingUnifi.ContainsKey($ipU2) -and ((Get-Date) - $pingUnifi[$ipU2]).TotalMinutes -lt 10 -and ((Get-Date) - $derniereUnifi).TotalSeconds -ge 20) { $derniereUnifi = [datetime]::MinValue }
+                                continue
+                            }
                             if ([string]$rec.etatSource -eq 'unifi') {
                                 if ($msM -ge 0 -or $presentsM.ContainsKey([string]$rec.ip)) { $rec.reponduLe = (Get-Date).ToString('o'); if ($msM -ge 0) { $rec.ms = $msM } }
                                 continue
@@ -5600,6 +5610,10 @@ if ($muettes.Count) {
                 $apresCorrelation = @(Resolve-Dependances -Hotes $hotes -Alertes $actives.ToArray() -Maintenant $maintenant)
                 $actives = [System.Collections.Generic.List[object]]::new()
                 foreach ($a in $apresCorrelation) { $actives.Add($a) }
+                # (lot 263) la panne d'une machine choisie pour la fenêtre de la télé : marquée (Merge-Alertes la confirme en une minute)
+                foreach ($a in $actives) {
+                    if ([string]$a.type -eq 'injoignable' -and [string]$a.gravite -eq 'critique' -and $hotes.Contains([string]$a.cible) -and (Test-FenetreChoisie $hotes[[string]$a.cible])) { $a.fenetre = $true }
+                }
 
                 # --- silences : les expirés disparaissent d'eux-mêmes ---
                 $expires = @()
@@ -6678,7 +6692,7 @@ if ($muettes.Count) {
                     # (10/11) Mais une fois DÉCONNECTÉ du contrôleur, on essaie son adresse :
                     # si elle répond, c'est le contact avec le contrôleur qui est perdu, pas
                     # l'appareil (« reponduLe », lu à la lecture suivante du contrôleur).
-                    $surveillees = @($hotes.Values | Where-Object { $_.surveille -and [string]$_.etatSource -ne 'demo' -and ([string]$_.etatSource -ne 'unifi' -or [string]$_.etat -eq 'injoignable') })   # (lot 197) le parc de démonstration n'est jamais pingué
+                    $surveillees = @($hotes.Values | Where-Object { $_.surveille -and [string]$_.etatSource -ne 'demo' -and ([string]$_.etatSource -ne 'unifi' -or [string]$_.etat -eq 'injoignable' -or (Test-FenetreChoisie $_)) })   # (lot 197) le parc de démonstration n'est jamais pingué
                     # (lot 80, 16/11 : « ok pour repinger les routeurs retirés de la surveillance ») Un routeur retiré
                     # à la main (lien « coupé normal ») n'était vu qu'aux relevés réseau : son état se périmait
                     # des heures, et deux adresses du MÊME routeur disaient « ok » et « injoignable » (Ploujean,

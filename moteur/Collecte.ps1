@@ -1357,8 +1357,16 @@ function Get-ImportanceSwitch {
     return $auto
 }
 
-# Corrélation de pannes : quand la liaison d'un site tombe, chaque équipement
-# derrière produisait sa propre alerte critique — un mur de dix-huit lignes où
+# (lot 263) Une machine choisie À LA MAIN pour la grande fenêtre de la télé : le bouton « Pop-up télé » de sa fiche, sinon
+# « Important ». (Les switchs que Phare dit importants de lui-même n'en sont pas : leurs mises à jour ouvriraient la fenêtre.)
+function Test-FenetreChoisie {
+    param($Enreg)
+    if ($null -eq $Enreg) { return $false }
+    if (Test-ChampDefini $Enreg 'popupTele') { return [bool]$Enreg.popupTele }
+    return ((Test-ChampDefini $Enreg 'important') -and [bool]$Enreg.important)
+}
+
+# Corrélation de pannes : quand la liaison d'un site tombe, chaque équipement# derrière produisait sa propre alerte critique — un mur de dix-huit lignes où
 # le coupable est noyé, et dix-huit fois le temps de comprendre. On rattache
 # donc chaque hôte à son amont, d'après la convention d'adressage du parc
 # (routeur .150 au-dessus du switch maître .231), et on ne publie que la racine,
@@ -1608,6 +1616,9 @@ function Merge-Alertes {
             # pas encore confirmée : on attend qu'elle dure, sans rien publier
             if ($null -ne $EnAttente) {
                 $delai = Get-DelaiConfirmation -Type ([string]$a.type) -Reglages $Delais -CibleType $(if (Test-ChampDefini $a 'cibleType') { [string]$a.cibleType } else { '' })
+                # (lot 263, « je n'ai pas la pop-up télé » : SW0110 débranché quatre minutes, pas d'alerte) une machine choisie pour
+                # la fenêtre de la télé : une minute de confirmation, comme un routeur, au lieu de trois
+                if ((Test-ChampDefini $a 'fenetre') -and $a.fenetre) { $delai = [math]::Min($delai, 60) }
                 if ($delai -gt 0) {
                     if (-not $EnAttente.ContainsKey([string]$a.id)) { $EnAttente[[string]$a.id] = $Maintenant; continue }
                     $premier = [datetime]$EnAttente[[string]$a.id]
@@ -1625,7 +1636,11 @@ function Merge-Alertes {
             $repris = ''
             if ($null -ne $AcquisRecents -and $AcquisRecents.ContainsKey([string]$a.id)) {
                 $ar = $AcquisRecents[[string]$a.id]
-                if (-not ($a.gravite -eq 'critique' -and [string]$ar.gravite -ne 'critique')) { $a.acquitte = $ar.acquitte; $repris = ' (déjà prise en charge)' }
+                # (lot 263) … sauf une machine choisie pour la fenêtre de la télé, revenue depuis dix minutes : c'est une nouvelle
+                # panne, et déjà prise en charge elle n'ouvrirait rien
+                if ((Test-ChampDefini $a 'fenetre') -and $a.fenetre -and ($Maintenant - [datetime]$ar.clos).TotalMinutes -ge 10) { $AcquisRecents.Remove([string]$a.id) }
+                else {                if (-not ($a.gravite -eq 'critique' -and [string]$ar.gravite -ne 'critique')) { $a.acquitte = $ar.acquitte; $repris = ' (déjà prise en charge)' }
+                }
             }
             $Magasin[$a.id] = $a
             & $noter ([pscustomobject]@{ date = $nowIso; libelle = "$($a.cibleNom) : $($a.raison)$repris"; categorie = 'Alerte'; id = [string]$a.id; cible = [string]$a.cible; de = $null; vers = $a.gravite; raison = $a.raison })
