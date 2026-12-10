@@ -102,6 +102,86 @@
   const court = (n) => (typeof portCourt === 'function' ? portCourt(n) : String(n || ''));   // eslint-disable-line no-undef
   const nomDe = (m) => m.nom ? (typeof nomCourt === 'function' ? nomCourt(m) : String(m.nom).split('.')[0]) : (m.ip || '');   // eslint-disable-line no-undef
   const etatDe = (m) => { try { return typeof etatPlan === 'function' ? etatPlan(m) : (m.etat === 'ok' ? 'ok' : 'inconnu'); } catch (e) { return 'inconnu'; } };   // eslint-disable-line no-undef
+  /* (lot 257, « quand un équipement tombe, sur le plan le mettre en rouge clignotant, et tous les équipements impactés derrière »)
+     CE QUI EST TOMBÉ, ET CE QUI EST COUPÉ DERRIÈRE. Tombé : un équipement surveillé qui ne répond plus (ou une borne, un
+     équipement d'infrastructure muet depuis moins de 24 h — un vieil appareil jamais retiré ne clignote pas, ni celui que Phare
+     croit remplacé). Coupé derrière : ce qui n'atteint plus le routeur qu'en passant par lui, d'après les câbles du schéma —
+     un équipement relié aussi par ailleurs (boucle, deuxième lien) n'en est pas. Ce que Phare a encore vu répondre APRÈS la
+     panne n'est pas coupé, quoi qu'en disent les câbles (un switch dont seule l'administration ne répond plus). */
+  const alertesDe = (ip) => { try { return typeof alertesDeMachine === 'function' ? (alertesDeMachine(ip) || []) : []; } catch (e) { return []; } };   // eslint-disable-line no-undef
+  const machineTombee = (m) => {
+    if (!m || m.etat !== 'injoignable' || m.horsService) return null;
+    if (m.unifi && (+m.unifi.derriere > 0 || m.unifi.repondEncore)) return null;   // perdu de vue par son contrôleur, mais il fonctionne
+    const al = alertesDe(m.ip).filter(a => a.type === 'injoignable');
+    if (al.length && !al.some(a => a.gravite === 'critique')) return null;   // « remplacé ? »
+    const vu = m.dernierVu ? new Date(m.dernierVu).getTime() : 0;
+    if (!m.surveille && !(etatDe(m) === 'muet' && vu && Date.now() - vu < 86400000)) return null;
+    const al0 = al[0], t = al0 && al0.depuis ? new Date(al0.depuis).getTime() : 0;
+    return { vu: vu || 0, depuis: t || vu || 0, pris: al.length > 0 && al.every(a => a.acquitte || a.silence) };
+  };
+  function calculerPannes(M, frais) {
+    const de = (m) => (m && m.ip && frais.get(m.ip)) || m;
+    const tombe = (n) => {
+      if (n.groupe) { const l = n.groupe.map(m => machineTombee(de(m))); return l.length && l.every(Boolean) ? l[0] : null; }
+      if (n.box || n.tiers || n.nonGere) return null;
+      if (n.adresses && n.adresses.length > 1) {   // la carte du routeur réunit ses adresses (nominal, secours, virtuelle) : tombé si aucune de celles que l'on surveille ne répond
+        const l = n.adresses.map(ip => frais.get(ip) || (M.parIp.get(ip) === n && n.m.ip === ip ? n.m : null)).filter(Boolean);
+        const sv = l.filter(m => m.surveille), ref = sv.length ? sv : l;
+        return ref.some(m => m.etat === 'ok') ? null : (ref.map(machineTombee).find(Boolean) || null);
+      }
+      if (n.hors) return n.suivi && n.suivi.etat === 'alerte' ? { vu: 0, depuis: n.suivi.depuis ? new Date(n.suivi.depuis).getTime() : 0, pris: false } : null;
+      return machineTombee(de(n.m));
+    };
+    const bas = new Map(); for (const n of M.noeuds) { const t = tombe(n); if (t) bas.set(n.ip, t); }
+    const res = { sources: [], derriere: new Map(), bas };   // derriere : ip -> ip de la source
+    if (!bas.size) return res;
+    const voisins = new Map(M.noeuds.map(n => [n.ip, new Set()]));
+    for (const c of M.cables.concat(M.virtuels || [])) if (voisins.has(c.a) && voisins.has(c.b)) { voisins.get(c.a).add(c.b); voisins.get(c.b).add(c.a); }
+    const noeudDe = new Map(M.noeuds.map(n => [n.ip, n]));
+    const t0 = Math.max(...[...bas.values()].map(t => t.vu));
+    // « encore vu après » : plus d'une minute après la dernière réponse de l'équipement tombé, ET il y a moins de 4 min (à l'heure
+    // de Phare : la réponse la plus récente de tout le parc) — un poste lu une fois l'heure, juste avant la panne, ne prouve rien
+    let maintenant = 0; try { for (const m of machinesCache) if (m.dernierVu) maintenant = Math.max(maintenant, new Date(m.dernierVu).getTime() || 0); } catch (e) { maintenant = Date.now(); }   // eslint-disable-line no-undef
+    const enVie = (m) => { m = de(m); if (!m || m.etat !== 'ok' || !m.dernierVu || !t0) return false; const v = new Date(m.dernierVu).getTime(); return v > t0 + 60000 && maintenant - v < 240000; };
+    const vivant = (n) => n.groupe ? n.groupe.some(enVie) : enVie(n.m);
+    // ce qui est atteint : depuis le routeur (sinon le switch principal), et depuis tout ce qui a répondu après la panne
+    const estSortie = (n) => !n.box && /^(Routeur|Pare-feu)$/.test(String(n.m.type || ''));
+    const sorties = M.noeuds.filter(estSortie);
+    const departs = sorties.length ? sorties : M.noeuds.filter(n => n.facade && n.m.roleReseau === 'maitre').slice(0, 1);
+    const atteints = new Set(), file = M.noeuds.filter(n => !bas.has(n.ip) && (departs.includes(n) || vivant(n))).map(n => n.ip);
+    // le réseau ne passe pas À TRAVERS un serveur ou une imprimante, même reliés à deux switchs : on s'arrête à eux (un
+    // hyperviseur mène à ses machines virtuelles). Un appareil vivant relié d'un seul câble prouve, lui, que son switch marche.
+    const passe = (n) => !!(n && (n.facade || n.nonGere || n.box || /^(Routeur|Pare-feu|Equipement reseau|Borne Wi-Fi)$/.test(String((n.m || {}).type || ''))));
+    const vms = new Map(); for (const c of (M.virtuels || [])) { if (!vms.has(c.a)) vms.set(c.a, new Set()); vms.get(c.a).add(c.b); }
+    const departsIp = new Set(file);
+    for (const ip of file) atteints.add(ip);
+    while (file.length) {
+      const ip = file.shift(), n = noeudDe.get(ip), v0 = voisins.get(ip);
+      const suivants = passe(n) ? v0 : (departsIp.has(ip) && v0.size === 1) ? v0 : (vms.get(ip) || []);
+      for (const v of suivants) if (!atteints.has(v) && !bas.has(v)) { atteints.add(v); file.push(v); }
+    }
+    // la panne d'origine : celle qui touche ce qui marche encore ; les autres tombés sont derrière elle
+    let src = [...bas.keys()].filter(ip => [...voisins.get(ip)].some(v => atteints.has(v)) || departs.some(n => n.ip === ip));
+    const vus = new Set(src), suite = src.map(ip => [ip, ip]);
+    const etendre = () => { while (suite.length) { const [ip, s] = suite.shift(); for (const v of voisins.get(ip)) if (!vus.has(v) && !atteints.has(v)) { vus.add(v); res.derriere.set(v, s); suite.push([v, s]); } } };
+    etendre();
+    const sortieBas = departs.length && departs.every(n => bas.has(n.ip)) ? departs[0].ip : '';
+    if (sortieBas) for (const n of M.noeuds) if (!vus.has(n.ip) && !atteints.has(n.ip) && !n.box) { vus.add(n.ip); res.derriere.set(n.ip, sortieBas); suite.push([n.ip, sortieBas]); etendre(); }   // le routeur du bâtiment : tout passe par lui, même sans câble connu
+    for (const ip of bas.keys()) if (!vus.has(ip)) { vus.add(ip); src.push(ip); suite.push([ip, ip]); etendre(); }   // un morceau sans lien connu avec le routeur
+    // le compte : les équipements du plan, et ceux qui n'y sont pas (postes, imprimantes…) branchés sur les switchs coupés
+    const ipsAtteintes = new Set(); for (const n of M.noeuds) if (atteints.has(n.ip)) for (const ip of [n.ip, ...(n.adresses || []), ...(n.groupe || []).map(m => m.ip)]) ipsAtteintes.add(ip);
+    for (const s of src) {
+      const n = noeudDe.get(s), coupes = new Map();
+      const ajouter = (m, ip, nom) => { if (ip !== s && !ipsAtteintes.has(ip) && !coupes.has(ip) && !(m && enVie(m))) coupes.set(ip, nom); };
+      for (const x of M.noeuds) {
+        if (x.ip !== s && res.derriere.get(x.ip) !== s) continue;
+        if (x.groupe) for (const m of x.groupe) ajouter(m, m.ip, nomDe(m)); else if (x.ip !== s) ajouter(x.m, x.ip, x.titre || nomDe(x.m));
+        if (x.facade) for (const [k, l] of M.occupants) if (k.startsWith(x.ip + '|')) for (const m of l) ajouter(m, m.ip, nomDe(m));
+      }
+      res.sources.push({ ip: s, n, t: bas.get(s), coupes: [...coupes].map(([ip, nom]) => ({ ip, nom })) });
+    }
+    return res;
+  }
   const numIp = (ip) => String(ip).split('.').reduce((a, b) => a * 256 + (+b || 0), 0);
   const virtuelle = (mac) => /^(00[:-]00[:-]5e[:-]00[:-]0[12]|00[:-]00[:-]0c[:-]07[:-]ac|00[:-]00[:-]0c[:-]9f[:-]f)/i.test(String(mac || ''));
   // (lot 224, « 3 équipements branchés sur un seul port ? ») une machine virtuelle se reconnaît à sa MAC : VMware, Hyper-V,
@@ -965,13 +1045,14 @@
     // la vue figée ne l'aurait jamais montré — et que rien n'est en cours (geste, enregistrement, nom) : elle est refaite, et la
     // modification continue (ses places sont déjà enregistrées ; seul l'historique Ctrl+Z repart de zéro)
     if (st.edition && dernier.cle === cle && dernier.el) {
+      if (dernier.pannes) dernier.pannes(eqs);   // (lot 257)
       if (dernier.el._occupe && dernier.el._occupe()) return dernier.el;
       const fc0 = famillesCachees();
       const ips0 = modele(eqs.filter(m => !auSchema(m) || familleDe(m) === 'reseau' || !fc0.has(familleDe(m))), details, opts.tous, fc0).noeuds.map(n => n.ip).sort().join(',');
       if (ips0 === dernier.ips) return dernier.el;
     }
     const sig = empreinte(cle, eqs, details, dispo) + '|' + sigTel;
-    if (dernier.cle === cle && dernier.sig === sig && dernier.el) return dernier.el;
+    if (dernier.cle === cle && dernier.sig === sig && dernier.el) { if (dernier.pannes) dernier.pannes(eqs); return dernier.el; }   // (lot 257)
     // les switchs du bâtiment qu'on n'a pas encore lus en détail (UniFi compris) : lus, puis la vue se refait
     if (typeof opts.lireDetail === 'function') {
       const manquants = eqs.filter(m => m.type === 'Equipement reseau' && !details.has(m.ip) && (m.unifi || (m.snmp && m.snmp.atteignable)));
@@ -1354,6 +1435,40 @@
     };
     for (const n of M.noeuds) { const e = n.facade ? facade(n) : carte(n); plan.append(e); nds.set(n.ip, { n, e, x: 0, y: 0 }); }
 
+    // --- (lot 257) les pannes : l'équipement tombé et ce qu'il coupe, en rouge clignotant ; leurs câbles en rouge ; un bandeau
+    // au-dessus du plan dit lequel, depuis quand, ce qui est coupé (la liste au survol), et y mène d'un clic
+    const bandeauKo = el('div', 'bx-bandeau-ko'); bandeauKo.setAttribute('role', 'alert'); bandeauKo.hidden = true;
+    let rouges = new Set(), sigKo = '';
+    const colorerCables = () => {
+      for (const g of svg.querySelectorAll('g.bx-cable')) { const c = M.cables[+g.getAttribute('data-i')]; g.classList.toggle('bx-cable-ko', !!c && (rouges.has(c.a) || rouges.has(c.b))); }
+    };
+    const depuisTx = (t) => { if (!t) return ''; const d = new Date(t), h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); return ' depuis ' + (d.toDateString() === new Date().toDateString() ? h : 'le ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + h); };
+    const majPannes = (liste) => {
+      let tout = []; try { tout = machinesCache; } catch (e) { /* vue ouverte hors de l'appli */ }   // eslint-disable-line no-undef
+      const P = calculerPannes(M, new Map(tout.concat(liste || []).map(m => [m.ip, m])));
+      const sg = JSON.stringify([P.sources.map(s => [s.ip, s.t, s.coupes.map(x => x.ip)]), [...P.derriere]]);
+      if (sg === sigKo) return; sigKo = sg;
+      rouges = new Set([...P.sources.map(s => s.ip), ...P.derriere.keys()]);
+      const src = new Map(P.sources.map(s => [s.ip, s]));
+      const nomN = (n) => n ? (n.titre || nomDe(n.m)) : '';
+      for (const [ip, x] of nds) {
+        const s = src.get(ip), d = P.derriere.get(ip), pris = s ? s.t.pris : (d && src.get(d) ? src.get(d).t.pris : false);
+        x.e.classList.toggle('bx-panne', !!s); x.e.classList.toggle('bx-impacte', !s && d != null); x.e.classList.toggle('bx-ko-pris', !!(s || d != null) && pris);
+        const vieux = x.e.querySelector(':scope > .bx-ko-tx'); if (vieux) vieux.remove();
+        if (s) { const t = el('span', 'bx-ko-tx', 'EN PANNE' + (s.coupes.length ? ' · ' + pl(s.coupes.length, 'équipement coupé', 'équipements coupés') : '')); x.e.append(t); }
+        else if (d != null) x.e.append(el('span', 'bx-ko-tx', 'coupé par ' + nomN(M.parIp.get(d))));
+      }
+      bandeauKo.textContent = ''; bandeauKo.hidden = !P.sources.length;
+      for (const s of P.sources) {
+        const b = el('button', 'bx-ko-ligne'); b.type = 'button';
+        b.append(el('b', '', nomN(s.n) + ' ne répond plus'), ' ', el('span', '', depuisTx(s.t.depuis).trim() + (s.coupes.length ? (s.t.depuis ? ' · ' : '') + pl(s.coupes.length, 'équipement coupé derrière', 'équipements coupés derrière') : '') + (s.t.pris ? ' · pris en charge' : '')), ' ', el('i', '', 'Voir'));
+        b.title = s.coupes.length ? 'Coupés derrière :\n' + s.coupes.slice(0, 30).map(x => '· ' + x.nom + (x.nom !== x.ip && /^\d+(\.\d+){3}$/.test(x.ip) ? ' — ' + x.ip : '')).join('\n') + (s.coupes.length > 30 ? '\n… et ' + (s.coupes.length - 30) + ' autres' : '') : 'Rien de connu derrière lui';
+        b.onclick = () => { const x = nds.get(s.ip); if (x) centrerSur(x.e); };
+        bandeauKo.append(b);
+      }
+      colorerCables();
+    };
+
     // --- (lot 227) la recherche : cartes et ports dont un nom, une adresse, une MAC (ou ce qui y est branché) contient le texte
     const norm = (t) => String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
     const dit = (m) => m ? [m.nom, m.ip, m.mac, m.type, m.fabricant].map(norm).join(' ') : '';
@@ -1523,6 +1638,7 @@
     const dessinerCables = () => {
       if (enImpression) return;   // (lot 218) le plan est dans l'image d'impression : ses câbles, déjà tirés, ne bougent pas
       tracerCadres();
+      requestAnimationFrame(colorerCables);   // (lot 257) une fois ce dessin fini
       svg.textContent = ''; pastilles.forEach(p => p.remove()); pastilles.length = 0;
       const o = plan.getBoundingClientRect();
       const rects = new Map();
@@ -2278,7 +2394,8 @@
       if (index != null) { const tr = tPorts.querySelector('tr[data-index="' + index + '"]'); if (tr) { tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); tr.classList.add('bx-flash'); setTimeout(() => tr.classList.remove('bx-flash'), 1600); } }
     };
 
-    racine.append(barre, leg, alerteCables, toile, el('h4', 'bx-titre', 'Liaisons'), tLiaisons, tPorts);
+    racine.append(barre, leg, bandeauKo, alerteCables, toile, el('h4', 'bx-titre', 'Liaisons'), tLiaisons, tPorts);
+    majPannes(eqs);   // (lot 257)
     if (st.edition) racine.classList.add('bx-edition');
     majBarreEdition();
     remplirPorts();
@@ -2297,10 +2414,10 @@
         if (!imp && !enImpression && racine.isConnected && h > 200 && toile.dataset.h && Math.abs(h - +toile.dataset.h) > 2) { toile.dataset.h = String(h); lsEcrire('phare-bx-hauteur', h); dimensionner(); }
       }).observe(toile);
     }
-    dernier = { cle, sig, el: racine, ips: M.noeuds.map(n => n.ip).sort().join(',') };
+    dernier = { cle, sig, el: racine, pannes: majPannes, ips: M.noeuds.map(n => n.ip).sort().join(',') };
     racine._occupe = () => !!geste || !!attenteSauve || !!racine.querySelector('.bx-baie-saisie');   // (lot 233) un geste, un enregistrement ou un nom en cours
     return racine;
   }
 
-  window.PhareBranchements = { vue, modele };
+  window.PhareBranchements = { vue, modele, calculerPannes };
 })();
