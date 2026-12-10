@@ -30,7 +30,7 @@
 .tableau-machines th.th-reste, .tableau-machines td.td-reste { padding: 0; }
 
 /* ------------------------------------------------------------- vers la vue du bâtiment (lot 95) */
-/* le site d'un switch, dans la liste : un lien (le plan du site, ce switch en évidence) */
+/* le site de chaque machine, dans la liste : un lien vers le plan du site (lot 95 pour les switchs, lot 258 pour toutes) */
 .tableau-machines .m-site-lien {
   display: block; max-width: 100%; padding: 0; margin: 0; border: 0; background: none; font: inherit; text-align: left;
   color: var(--accent); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

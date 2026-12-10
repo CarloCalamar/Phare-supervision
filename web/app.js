@@ -2516,10 +2516,13 @@ function ligneMachine(m, cles, rang) {
   c2.append(nm); if (m.nom) c2.title = m.nom;
   const c3 = document.createElement('td'); c3.className = 'm-type'; c3.textContent = beau(m.type || ''); c3.title = c3.textContent;
   const c4 = document.createElement('td'); c4.textContent = m.site || '—'; if (m.site) c4.title = m.site;
-  // (lot 95) dans la liste des switchs, le site est un lien : la vue du bâtiment, ce switch en évidence
-  if (m.site && familleDe(m.type) === 'reseau' && siteDeMachine(m)) {
+  // (lot 95) dans la liste, le site est un lien : la vue du bâtiment, le switch en évidence
+  // (lot 258, « je voudrais que tous les sites soient cliquables, comme certains le font ») pour toutes les machines, plus
+  // seulement les switchs
+  const plan = m.site ? planDeMachine(m) : null;
+  if (plan) {
     const a = document.createElement('button'); a.type = 'button'; a.className = 'm-site-lien'; a.textContent = m.site;
-    a.title = 'Voir le bâtiment : ' + m.site + ' (le plan du site, ce switch en évidence)'; c4.title = a.title;
+    a.title = plan.dc ? m.site + ' : voir le datacenter ' + plan.nom : 'Voir le bâtiment : ' + m.site; c4.title = a.title;
     a.onclick = (e) => { e.stopPropagation(); voirBatiment(m, 'machines'); };
     c4.textContent = ''; c4.append(a);
   }
@@ -4173,11 +4176,22 @@ function siteDeMachine(m) {
   const c = m && (m.siteCidr || m.cidr);
   return c ? (sitesInventaire().find(s => s.cidr === c) || null) : null;
 }
+// (lot 258) … ou, pour un serveur (réseau des serveurs, DMZ, pare-feu du datacenter : pas de plan à eux), la page du
+// datacenter nominal, qui les donne tous
+function planDeMachine(m) {
+  const s = siteDeMachine(m); if (s || !m) return s;
+  const et = dernierEtat || {}, c = m.siteCidr || m.cidr;
+  if (!(et.zonesServeurs || []).includes(c) && !/^data ?center/i.test(String(m.site || ''))) return null;
+  const dcs = sitesInventaire().filter(x => x.dc), nominal = (et.datacenters || []).find(x => x.role === 'nominal');
+  return dcs.find(x => nominal && x.dc === nominal.cle) || dcs[0] || null;
+}
 // ouvre la vue du bâtiment de cette machine, elle en évidence ; faux si Phare n'a pas de plan pour son site
 function voirBatiment(m, retour) {
-  const s = siteDeMachine(m); if (!s) return false;
+  const s = planDeMachine(m); if (!s) return false;
   if (!$('#siteDetail').hidden) fermerSite();   // (le tiroir ouvert se referme : le plan est dessous)
-  ouvrirPlanSite(s, { ip: m.ip, retour: retour || vueAppelante() });
+  // (lot 258) un poste, une imprimante… : c'est le switch où il est branché que le plan met en évidence
+  const sw = m.type !== 'Equipement reseau' && m.branchement && m.branchement.switchIp;
+  ouvrirPlanSite(s, { ip: sw || m.ip, retour: retour || vueAppelante() });
   return true;
 }
 window.voirBatiment = voirBatiment;
