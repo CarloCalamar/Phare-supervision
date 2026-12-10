@@ -7187,6 +7187,7 @@ try {
             $qT = $ctx.Request.QueryString
             # (+ le détail des switchs du plan, pour l'arbre du câblage : voisins LLDP)
             $pourTele = ($chemin -eq '/api/etat') -or ($chemin -like '/api/tuile/*') -or ($chemin -eq '/api/plan') -or ($chemin -eq '/api/switch') -or
+                ($chemin -eq '/api/disposition' -and $ctx.Request.HttpMethod -eq 'GET') -or   # (lot 261) la disposition du plan d'un bâtiment
                 ($chemin -eq '/api/incidents' -and ([string]$qT['resume'] -eq '1' -or [string]$qT['resume'] -eq 'liste')) -or
                 ($chemin -eq '/api/historique' -and [string]$qT['ip'] -and -not [string]$qT['parc'] -and @('', 'jour') -contains [string]$qT['periode'])
             $json401 = [Text.Encoding]::UTF8.GetBytes('{"erreur":"connexion requise"}')

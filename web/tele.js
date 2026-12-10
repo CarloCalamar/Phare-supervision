@@ -70,6 +70,8 @@
       '<div class="tl-panne" role="alert" hidden></div>' +
       // un serveur HS : la fenêtre qui le dit à tout l'écran (lot 82)
       '<div class="tl-hs" role="alert" hidden></div>' +
+      // (lot 261) en alternance avec elle : le plan du bâtiment, plein écran, ce qui est tombé en rouge
+      '<div class="tl-hs-plan" aria-hidden="true"><header class="tl-hp-tete"></header><div class="tl-hp-corps"></div></div>' +
       // (lot 162) plus de nouvelles de Phare : la DG est peut-être coupée — par-dessus tout
       '<div class="tl-coupe" role="alert" hidden></div>' +
       // un nouvel incident : les quatre bords de l'écran clignotent
@@ -427,6 +429,7 @@
     const fp = cadre.querySelector('.tl-panne'); if (fp) { fp.hidden = true; fp.textContent = ''; }
     clearTimeout(hsMinuteur); hsMinuteur = 0; hsSig = ''; clearInterval(hsPages); hsPages = 0;
     const fh = cadre.querySelector('.tl-hs'); if (fh) { fh.hidden = true; fh.textContent = ''; }
+    arreterTour();   // (lot 261)
     const fc = cadre.querySelector('.tl-coupe'); if (fc) { fc.hidden = true; fc.textContent = ''; }   // (lot 162)
     for (const p of places.reverse()) {
       if (p.suivant && p.suivant.parentNode === p.parent) p.parent.insertBefore(p.el, p.suivant);
@@ -600,9 +603,9 @@
   }
   // le plan d'un site, lu à part (/api/plan : la télé ne lit pas l'inventaire entier)
   const plans = new Map();
-  async function lirePlan(cidr) {
+  async function lirePlan(cidr, age) {   // age : au plus vieux de… (30 s)
     const c = plans.get(cidr);
-    if (c && Date.now() - c.t < 30000) return c.eqs;
+    if (c && Date.now() - c.t < (age || 30000)) return c.eqs;
     let eqs = null;
     try { const r = await fetch('/api/plan?cidr=' + encodeURIComponent(cidr), { cache: 'no-store' }); if (r.ok) eqs = await r.json(); } catch (e) { /* hors d'atteinte : l'ancien plan */ }
     if (Array.isArray(eqs) && window.PhareSite && window.PhareSite.normaliser) eqs.forEach(window.PhareSite.normaliser);
@@ -1279,9 +1282,75 @@
       .sort((x, y) => (Date.parse(y.a.depuis || '') || 0) - (Date.parse(x.a.depuis || '') || 0));
     montrerHs(vues);
   }
+  /* (lot 261, « quand on a une alerte pop-up à la télé, qu'il montre par intermittence avec l'alerte le plan entier du bâtiment, en
+     plein écran, avec les équipements clignotant en rouge, pour pouvoir identifier direct ») tant que la fenêtre est ouverte :
+     elle, douze secondes, puis le plan « Branchements » du bâtiment, vingt secondes (un par bâtiment touché, quatre au plus), et
+     on recommence. Un plan où rien n'est rouge — un service arrêté, un serveur du datacenter, un équipement dont Phare ne
+     connaît pas la prise — n'est pas montré : la fenêtre reste. Un clic ferme tout, comme sur la fenêtre. */
+  const TOUR_FENETRE = 12000, TOUR_PLAN = 20000, TOUR_RELIRE = 5000;
+  const tour = { cle: '', plans: [], rang: -1, jeton: 0, minuteur: 0, relire: 0 };
+  function arreterTour() {
+    tour.jeton++; tour.cle = ''; tour.plans = []; tour.rang = -1;
+    clearTimeout(tour.minuteur); clearInterval(tour.relire); tour.minuteur = 0; tour.relire = 0;
+    const p = cadre && cadre.querySelector('.tl-hs-plan'); if (p) { p.classList.remove('tl-hp-montre'); p.querySelector('.tl-hp-corps').replaceChildren(); }
+  }
+  function tourHs(vues) {
+    const sites = ((hsEtat && hsEtat.inventaire && hsEtat.inventaire.sites) || []).filter(x => !x.dc), plans = new Map();
+    for (const x of vues) {
+      if (!['switch', 'routeur', 'pare-feu', 'serveur', 'equipement'].includes(x.genre)) continue;
+      const s = siteDe(x.a, sites); if (!s) continue;
+      const bat = batimentDe(s, sites); if (!plans.has(bat[0].cidr)) plans.set(bat[0].cidr, { site: s, bat });
+    }
+    const cle = [...plans.keys()].sort().join(',');
+    if (cle === tour.cle) return;   // les mêmes bâtiments : le tour continue
+    arreterTour(); if (!cle) return;
+    tour.cle = cle; tour.plans = [...plans.values()].slice(0, 4);
+    const j = tour.jeton; tour.minuteur = setTimeout(() => passer(j), TOUR_FENETRE);
+  }
+  // le plan d'un bâtiment, à jour, dans son cadre ; vrai s'il montre quelque chose de tombé
+  async function poserPlanHs(p, j) {
+    const boite = cadre.querySelector('.tl-hs-plan'), corps = boite.querySelector('.tl-hp-corps');
+    const eqs = [].concat(...await Promise.all(p.bat.map(x => lirePlan(x.cidr, 4000))));
+    const details = new Map();
+    await Promise.all(eqs.filter(x => x.type === 'Equipement reseau').map(async x => { const d = await lireDetailSwitch(x.ip).catch(() => null); if (d) details.set(x.ip, d); }));   // eslint-disable-line no-undef
+    if (j !== tour.jeton) return false;
+    const site = p.bat.length > 1 && window.PhareSite ? window.PhareSite.siteBatiment(p.bat) : p.site;
+    const v = window.PhareSite && window.PhareSite.planMur ? window.PhareSite.planMur(site, p.bat, eqs, details, () => { if (j === tour.jeton) poserPlanHs(p, j); }) : null;
+    if (!v) return false;
+    if (corps.firstElementChild !== v || corps.childElementCount !== 1) {
+      const t = boite.querySelector('.tl-hp-tete'), h = document.createElement('h2'), q = document.createElement('span');
+      h.textContent = site.nom; q.textContent = 'plan du réseau'; t.replaceChildren(h, q);
+      corps.replaceChildren(v);
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 500))));   // (mesuré, posé, câblé)
+      if (j !== tour.jeton) return false;
+    }
+    return !!v.querySelector('.bx-panne, .bx-impacte');
+  }
+  async function passer(j) {
+    if (j !== tour.jeton || !cadre) return;
+    const boite = cadre.querySelector('.tl-hs-plan');
+    clearInterval(tour.relire); tour.relire = 0;
+    let ok = false;
+    while (!ok && ++tour.rang < tour.plans.length) {
+      // d'un plan au suivant, la fenêtre revient le temps de le préparer
+      boite.classList.remove('tl-hp-montre');
+      try { ok = await poserPlanHs(tour.plans[tour.rang], j); } catch (e) { ok = false; }
+      if (j !== tour.jeton) return;
+    }
+    if (ok) {
+      boite.classList.add('tl-hp-montre');
+      const p = tour.plans[tour.rang];
+      tour.relire = setInterval(() => { poserPlanHs(p, j).catch(() => { /* la lecture suivante */ }); }, TOUR_RELIRE);
+      tour.minuteur = setTimeout(() => passer(j), TOUR_PLAN);
+    } else {
+      tour.rang = -1; boite.classList.remove('tl-hp-montre');
+      tour.minuteur = setTimeout(() => passer(j), TOUR_FENETRE);
+    }
+  }
   function montrerHs(vues) {
     const f = cadre.querySelector('.tl-hs'); if (!f) return;
     clearTimeout(hsMinuteur); hsMinuteur = 0;
+    tourHs(vues);   // (lot 261)
     if (!vues.length) { clearInterval(hsPages); hsPages = 0; if (!f.hidden) { f.hidden = true; f.textContent = ''; } hsSig = ''; return; }
     const fin = Math.max(...vues.map(x => x.t)) + DUREE_HS;
     hsMinuteur = setTimeout(() => majHs(hsEtat || pourLeMur(etatCourant())), Math.max(1000, fin - Date.now() + 500));
@@ -1366,6 +1435,7 @@
     f.hidden = false;
     // un clic la ferme jusqu'au rappel (l'alerte reste ; le rappel garde son heure : un quart d'heure après le début de ce passage)
     f.onclick = () => { for (const y of vues) if (hsVus[y.cle]) hsVus[y.cle].c = 1; garderHs(); majHs(hsEtat || pourLeMur(etatCourant())); };
+    cadre.querySelector('.tl-hs-plan').onclick = f.onclick;   // (lot 261)
     const reste = Math.max(0, fin - Date.now());
     barre.animate([{ transform: 'scaleX(' + Math.min(1, reste / DUREE_HS).toFixed(4) + ')' }, { transform: 'scaleX(0)' }], { duration: Math.max(1, reste), easing: 'linear', fill: 'forwards' });
     if (nouvelle && !calme) boite.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
@@ -1422,6 +1492,7 @@
     // la fenêtre « serveur HS », pour les bancs d'essai : oublier ou poser la mémoire, et la recalculer ; ou la jouer sur un état donné
     hs: (oublier, poser, etat) => { if (oublier || poser) { hsVus = poser || {}; garderHs(); } majHs(etat || pourLeMur(etatCourant())); return hsVus; },
     popupAuto,   // (lot 260) pour le bouton « Pop-up télé » de la fiche
+    tourHs: () => ({ cle: tour.cle, rang: tour.rang, plans: tour.plans.length, montre: !!(cadre && cadre.querySelector('.tl-hs-plan.tl-hp-montre')) }), passerTour: () => { clearTimeout(tour.minuteur); return passer(tour.jeton); },   // (lot 261, bancs d'essai)
     serveursHs: (etat) => equipementsHs(etat).map(x => x.cle), equipementsHs: (etat) => equipementsHs(etat).map(x => ({ cle: x.cle, genre: x.genre, ips: x.ips, site: x.site, svc: x.svc || '', dk: x.dk || '', projet: x.projet || '', boucle: !!x.boucle })), rouvrirHs, armer: armerPleinEcran };
   if (new URLSearchParams(location.search).get('tele') === '1') entrer(false);
 })();

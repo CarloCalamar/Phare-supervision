@@ -10,6 +10,7 @@
 .bx { display: grid; gap: 10px; }
 .bx-barre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .bx-groupe { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bx-carte.bx-groupe { display: flex; flex-wrap: nowrap; gap: 9px; }   /* (lot 261) la carte « N bornes », pas un groupe de boutons : son icône passait au-dessus du texte */
 .bx-btn { padding: 5px 12px; border-radius: 8px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 12.5px; cursor: pointer; }
 .bx-btn:hover:not(:disabled) { border-color: var(--accent); }
 .bx-btn:disabled { opacity: .55; cursor: not-allowed; }
@@ -299,3 +300,16 @@
 .bx-ko-ligne i { margin-left: auto; font-style: normal; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .bx-ko-ligne:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media print { .bx-n.bx-panne::after, .bx-n.bx-impacte::after, .bx-n.bx-partiel::after, .bx-cables g.bx-cable-ko { animation: none; } .bx-imprime .bx-bandeau-ko { display: none !important; } }
+/* (lot 261) la version murale, sur la télé : le plan seul, plein cadre, les étiquettes d'une taille lisible de loin quel que soit
+   le zoom (--bx-z) */
+.bx.bx-mur { height: 100%; min-height: 0; grid-template-rows: auto minmax(0, 1fr); gap: 1.4vh; pointer-events: none; }
+.bx-mur > .bx-barre, .bx-mur > .bx-legende, .bx-mur > .bx-alerte-cables, .bx-mur > .bx-titre, .bx-mur > .bx-toile ~ * { display: none !important; }
+.bx-mur > .bx-bandeau-ko { grid-row: 1; margin: 0; gap: .8vh; }
+.bx-mur > .bx-toile { grid-row: 2; height: auto; min-height: 0; overflow: hidden; resize: none; border-radius: 1.4vh; }
+.bx-mur .bx-ko-ligne { padding: 1vh 1.4vw; font-size: 2.6vh; border-left-width: .8vh; }
+.bx-mur .bx-ko-ligne i { display: none; }
+.bx-mur .bx-ko-tx { font-size: calc(19px / var(--bx-z, 1)); line-height: 1.3; top: auto; bottom: calc(100% + 2px / var(--bx-z, 1)); left: 0; max-width: none; padding: 0 .5em; z-index: 6; }
+.bx-mur .bx-panne > .bx-ko-tx { font-size: calc(30px / var(--bx-z, 1)); }
+.bx-mur .bx-n.bx-panne { z-index: 8; }
+.bx-mur .bx-n.bx-panne::after { border-width: calc(6px / var(--bx-z, 1)); inset: calc(-9px / var(--bx-z, 1)); }
+.bx-mur .bx-n.bx-impacte::after, .bx-mur .bx-n.bx-partiel::after { border-width: calc(4px / var(--bx-z, 1)); }

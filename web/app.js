@@ -5895,7 +5895,15 @@ function sectionWifiSite(bornes) {
 }
 // plusieurs sites ne font UN bâtiment (une bulle, un plan, un onglet par réseau) que s'ils sont la DG
 const unBatiment = (l) => l.length > 1 && batimentDe(l[0], l).length === l.length;
-window.PhareSite = { construire: construirePlanSite, etat: etatPlan, ipDans, batiment: batimentDe, unBatiment, siteBatiment, nomBatiment, normaliser: normaliserMachine };
+window.PhareSite = { construire: construirePlanSite, etat: etatPlan, ipDans, batiment: batimentDe, unBatiment, siteBatiment, nomBatiment, normaliser: normaliserMachine,
+  // (lot 261) le plan « Branchements » d'un bâtiment, en version murale, pour la télé : s le site (ou le bâtiment réuni), bat ses
+  // réseaux, eqs ses machines ; rend l'élément à poser, ou null
+  planMur: (s, bat, eqs, details, rafraichir) => {
+    if (!window.PhareBranchements || !window.PhareBranchements.mur) return null;
+    const cle = bat.length > 1 ? 'bat:' + (String(bat[0].batiment || '').trim().toLowerCase() || bat[0].cidr) : s.cidr;
+    const tel = (dernierEtat && dernierEtat.telephonie) || [];
+    return window.PhareBranchements.mur(s, eqs, { details, tous: eqs, cle, rafraichir, telephonie: { vlan: telProfil().vlan, ici: telephonieDuSite(s, tel, bat).ici, tous: tel } });
+  } };
 
 /* ---- bulle d'un port : que se passe-t-il derrière CETTE prise ? ------------
    Machines identifiées, voisin LLDP, description saisie sur le switch,

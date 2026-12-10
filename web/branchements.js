@@ -141,7 +141,8 @@
     const t0 = Math.max(...[...bas.values()].map(t => t.vu));
     // « encore vu après » : plus d'une minute après la dernière réponse de l'équipement tombé, ET il y a moins de 4 min (à l'heure
     // de Phare : la réponse la plus récente de tout le parc) — un poste lu une fois l'heure, juste avant la panne, ne prouve rien
-    let maintenant = 0; try { for (const m of machinesCache) if (m.dernierVu) maintenant = Math.max(maintenant, new Date(m.dernierVu).getTime() || 0); } catch (e) { maintenant = Date.now(); }   // eslint-disable-line no-undef
+    // (lot 261 : sur la télé, qui ne lit pas tout le parc, celles du bâtiment)
+    let maintenant = 0; for (const m of frais.values()) if (m.dernierVu) maintenant = Math.max(maintenant, new Date(m.dernierVu).getTime() || 0);
     const enVie = (m) => { m = de(m); if (!m || m.etat !== 'ok' || !m.dernierVu || !t0) return false; const v = new Date(m.dernierVu).getTime(); return v > t0 + 60000 && maintenant - v < 240000; };
     const vivant = (n) => n.groupe ? n.groupe.some(enVie) : enVie(n.m);
     // ce qui est atteint : depuis le routeur (sinon le switch principal), et depuis tout ce qui a répondu après la panne
@@ -1093,8 +1094,9 @@
     const sigTel = telSite.tous.map(a => a && a.ip + ':' + a.etat).join(',') + '/' + telSite.ici.map(a => a && a.ip).join(',');
     const relire = () => { dernier.sig = ''; if (typeof opts.rafraichir === 'function') opts.rafraichir(); };
     const dispo = lireDispo(cle, relire);
-    if (!etats.has(cle)) etats.set(cle, { zoom: 0.8, x: null, y: null, place: false, choisi: '', sansInactifs: lsLire('phare-br-inactifs', false), edition: false, brouillon: null, masques: new Set(lsLire('phare-br-masques-' + cle, [])) });
-    const st = etats.get(cle);
+    const cleEtat = (opts.mur ? 'mur:' : '') + cle;
+    if (!etats.has(cleEtat)) etats.set(cleEtat, { zoom: 0.8, x: null, y: null, place: false, choisi: '', sansInactifs: lsLire('phare-br-inactifs', false), edition: false, brouillon: null, masques: new Set(lsLire('phare-br-masques-' + cle, [])) });
+    const st = etats.get(cleEtat);
     // en cours de modification : rien n'est refait sous la main de celui qui range
     // (lot 233, « toujours pas mon autocom ») sauf si un équipement est apparu ou a disparu depuis l'entrée en modification —
     // la vue figée ne l'aurait jamais montré — et que rien n'est en cours (geste, enregistrement, nom) : elle est refaite, et la
@@ -1113,7 +1115,7 @@
       const manquants = eqs.filter(m => m.type === 'Equipement reseau' && !details.has(m.ip) && (m.unifi || (m.snmp && m.snmp.atteignable)));
       if (manquants.length) Promise.all(manquants.map(m => opts.lireDetail(m.ip).then(d => !!d))).then(r => { if (r.some(Boolean)) relire(); });
     }
-    const racine = el('section', 'bx');
+    const racine = el('section', 'bx' + (opts.mur ? ' bx-mur' : ''));
     // (lot 227) le filtre par famille : ce qui est caché ne va pas au schéma (switchs, routeur et pare-feu toujours) ; la
     // disposition garde la place de ce qui est caché
     const famCachees = famillesCachees();
@@ -1527,7 +1529,8 @@
         x.e.classList.toggle('bx-partiel', !!pt);
         x.e.classList.toggle('bx-panne', !!s); x.e.classList.toggle('bx-impacte', !s && d != null); x.e.classList.toggle('bx-ko-pris', pris);
         const vieux = x.e.querySelector(':scope > .bx-ko-tx'); if (vieux) vieux.remove();
-        if (s) { const t = el('span', 'bx-ko-tx', 'EN PANNE' + (s.coupes.length ? ' · ' + pl(s.coupes.length, 'équipement coupé', 'équipements coupés') : '')); x.e.append(t); }
+        if (opts.mur && (s || d != null || pt)) x.e.append(el('span', 'bx-ko-tx' + (pt ? ' bx-ko-partiel' : ''), nomN(x.n) + (s ? ' EN PANNE' : pt ? ' · ' + ditVlan([...pt.vlans]) : '')));
+        else if (s) { const t = el('span', 'bx-ko-tx', 'EN PANNE' + (s.coupes.length ? ' · ' + pl(s.coupes.length, 'équipement coupé', 'équipements coupés') : '')); x.e.append(t); }
         else if (d != null) x.e.append(el('span', 'bx-ko-tx', 'coupé par ' + nomN(M.parIp.get(d))));
         else if (pt) x.e.append(el('span', 'bx-ko-tx bx-ko-partiel', ditVlan([...pt.vlans])));
       }
@@ -1688,6 +1691,7 @@
       // (lot 209, « quand on dézoome, il réduit le cadre du schéma en entier ») la toile garde sa hauteur, quel que soit le zoom
       // (lot 211, « tu peux m'agrandir le cadre de la fenêtre ») le cadre prend la hauteur de la fenêtre (moins l'en-tête du
       // bâtiment), quel que soit le bâtiment ; on l'étire à la souris par son coin, et cette hauteur est retenue (ce poste)
+      if (opts.mur) { cadrerMur(); return; }
       if (!toile.dataset.h) toile.dataset.h = String(Math.round(lsLire('phare-bx-hauteur', 0) || Math.max(560, innerHeight - 190)));
       toile.style.height = toile.dataset.h + 'px';
       // (lot 209, « toujours pas centré, l'impression ») pendant l'impression, la géométrie de la feuille — quoi qu'il appelle
@@ -1713,7 +1717,7 @@
     const dessinerCables = () => {
       if (enImpression) return;   // (lot 218) le plan est dans l'image d'impression : ses câbles, déjà tirés, ne bougent pas
       tracerCadres();
-      requestAnimationFrame(colorerCables);   // (lot 257) une fois ce dessin fini
+      requestAnimationFrame(() => { colorerCables(); if (opts.mur) cadrerMur(); });   // (lot 257) une fois ce dessin fini
       svg.textContent = ''; pastilles.forEach(p => p.remove()); pastilles.length = 0;
       const o = plan.getBoundingClientRect();
       const rects = new Map();
@@ -2114,6 +2118,15 @@
       // recalcule plus (seulement s'ils n'ont encore jamais été tirés)
       toile.scrollLeft = lx * z + marge.x - px; toile.scrollTop = ly * z + marge.y - py; if (!racine._traces) redessiner();
     };
+    /* (lot 261, « à la télé, le plan entier du bâtiment, en plein écran ») la version murale : ce que le plan contient, aussi grand
+       que la place le permet, centré ; ni barre, ni légende, ni tableaux (branchements.css, .bx-mur) */
+    function cadrerMur() {
+      const W = toile.clientWidth, H = toile.clientHeight, c = W && H ? contenu() : null; if (!c) return;
+      const bord = 28, w = Math.max(1, c.x1 - c.x0), h = Math.max(1, c.y1 - c.y0), z = Math.min(1.7, (W - 2 * bord) / w, (H - 2 * bord) / h);
+      st.zoom = z; plan.style.transform = 'scale(' + z + ')'; plan.style.setProperty('--bx-z', z.toFixed(3));
+      plan.style.left = Math.round((W - w * z) / 2 - (c.x0 + MARGE) * z) + 'px'; plan.style.top = Math.round((H - h * z) / 2 - (c.y0 + MARGE) * z) + 'px';
+      dim.style.width = '100%'; dim.style.height = '100%';
+    }
     const ajuster = () => {
       const r = toile.getBoundingClientRect(); if (!r.width) return;
       zoomer(Math.min(1, (r.width - 30) / lPlan, (Math.max(300, toile.clientHeight) - 30) / hPlan));   // (lot 211) le cadre tel qu'il est
@@ -2126,9 +2139,8 @@
     // copie dans une autre fenêtre — : posée seule dans la page le temps de l'impression, en clair, le plan cadré sur ce qu'il
     // contient (pas sur sa marge de travail), aussi grand que la page le permet et centré ; puis tout revient comme avant
     let enImpression = false;
-    const imprimer = (format, planSeul) => {
-      if (enImpression || imp) return;
-      const MARGE_MM = planSeul ? 5 : 12;   // (lot 256) le plan seul va presque au bord de la feuille
+    // ce que le plan contient vraiment, sans sa marge de travail : équipements, baies, pastilles, câbles
+    const contenu = () => {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const x of nds.values()) { const t = tailles.get(x.n.ip) || { w: 200, h: 80 }; x0 = Math.min(x0, x.x); y0 = Math.min(y0, x.y); x1 = Math.max(x1, x.x + t.w); y1 = Math.max(y1, x.y + t.h); }
       for (const v of baiesEl.values()) { x0 = Math.min(x0, v.b.x); y0 = Math.min(y0, v.b.y); x1 = Math.max(x1, v.b.x + v.b.l); y1 = Math.max(y1, v.b.y + v.b.h); }
@@ -2136,7 +2148,13 @@
       // (lot 216, « j'ai les coins en haut à gauche qui sont coupés à l'impression ») les CÂBLES aussi : un câble qui contourne
       // les équipements passe jusqu'à une centaine de points au-dessus ou à gauche du premier — il sortait du cadre de la feuille
       for (const t of (racine._traces || [])) for (const [px, py] of t.route) { x0 = Math.min(x0, px - MARGE - 8); x1 = Math.max(x1, px - MARGE + 8); y0 = Math.min(y0, py - MARGE - 8); y1 = Math.max(y1, py - MARGE + 8); }
-      if (!isFinite(x0)) return;
+      return isFinite(x0) ? { x0, y0, x1, y1 } : null;
+    };
+    const imprimer = (format, planSeul) => {
+      if (enImpression || imp) return;
+      const MARGE_MM = planSeul ? 5 : 12;   // (lot 256) le plan seul va presque au bord de la feuille
+      const cont = contenu(); if (!cont) return;
+      const { x0, y0, x1, y1 } = cont;
       enImpression = true;
       const bord = planSeul ? 8 : 24;
       // le format de la feuille (le navigateur le propose ; certains pilotes d'imprimante gardent le leur — le schéma s'adapte de
@@ -2479,7 +2497,8 @@
     requestAnimationFrame(() => {
       if (!racine.isConnected) return;
       appliquerPositions(st.edition && st.brouillon ? st.brouillon : dispo.d);
-      if (st.place && st.vx != null) { revenir(); dessinerCables(); } else { st.place = true; ajuster(); retenir(); }
+      if (opts.mur) { dessinerCables(); cadrerMur(); }
+      else if (st.place && st.vx != null) { revenir(); dessinerCables(); } else { st.place = true; ajuster(); retenir(); }
     });
     if (typeof ResizeObserver === 'function') {
       let l0 = 0;
@@ -2495,5 +2514,11 @@
     return racine;
   }
 
-  window.PhareBranchements = { vue, modele, calculerPannes };
+  // (lot 261) la vue murale de la télé : sa mémoire est à part de celle de la page (le plan qu'on y regarde reste en place)
+  let dernierMur = { cle: '', sig: '', el: null };
+  function mur(s, eqs, opts) {
+    const page = dernier; dernier = dernierMur;
+    try { return vue(s, eqs, Object.assign({}, opts, { mur: true })); } finally { dernierMur = dernier; dernier = page; }
+  }
+  window.PhareBranchements = { vue, mur, modele, calculerPannes };
 })();
