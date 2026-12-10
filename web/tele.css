@@ -400,7 +400,7 @@
 .tele .ps-branche { font-size: 15px; }
 /* (lot 261) le plan du bâtiment, en alternance avec la fenêtre « … HS » : tout l'écran, bordé de rouge. Préparé derrière elle (il
    garde sa place, invisible : le plan se mesure), il paraît d'un coup. */
-.tl-hs-plan { position: absolute; inset: 0; z-index: 16; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 1.2vh; padding: 2.2vh 1.6vw 1.8vh; background: var(--fond); border: .8vh solid var(--etat-critique); visibility: hidden; opacity: 0; cursor: pointer; }
+.tl-hs-plan { position: absolute; inset: 0; z-index: 16; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 1.2vh; padding: 2.2vh 1.6vw 1.8vh; background: var(--fond); color: var(--texte); color-scheme: light; border: .8vh solid var(--etat-critique); visibility: hidden; opacity: 0; cursor: pointer; }
 .tl-hs-plan.tl-hp-montre { visibility: visible; opacity: 1; transition: opacity .25s ease; }
 .tl-hp-tete { display: flex; align-items: baseline; gap: 1.2vw; }
 .tl-hp-tete h2 { margin: 0; font-size: 4.6vh; font-weight: 800; line-height: 1.1; }

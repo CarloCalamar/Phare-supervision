@@ -1020,8 +1020,49 @@
        de zoom) passe à la ligne : les colonnes se rangent sur autant de lignes qu'il faut pour approcher la forme du cadre
        (deux fois plus large que haut) ; l'ordre de l'arbre est gardé, le cœur et son routeur restent en haut à gauche. */
     const RAPPORT = 1.6, ENTRE_LIGNES = 150;   // (lot 212 : 2 → 1,6, mesuré sur les 48 bâtiments ; Penalle 11 → 3 croisements)
+    /* (lot 262, « tu peux arranger au mieux le plan d'Avelgenwerzh ? ») L'ÉTOILE : un cœur qui n'alimente que des switchs, quatre
+       au moins, eux-mêmes sans autre switch derrière. Le cœur au milieu, le routeur à sa gauche ; au-dessus, les switchs des prises de sa
+       rangée du haut, au-dessous ceux de la rangée du bas, dans l'ordre des ports — chaque câble part droit vers le sien, sans
+       tourner autour du cœur. Avelgenwerzh : 3 croisements → 0, et un plan deux fois plus large que haut, à la forme de l'écran. */
+    const etoile = (a, x0) => {
+      const coeur = a.racine, kids = a.enfants.get(coeur) || [], suite = (k) => a.enfants.get(k) || [];
+      const sw = kids.filter(k => parIp.get(k).facade), cartes = kids.filter(k => !parIp.get(k).facade);
+      const rtr = [...new Set([...a.dessus, ...cartes])];
+      if (sw.length < 4 || sw.length > 10 || rtr.length > 2 || rtr.some(k => !estRouteur(parIp.get(k)) || suite(k).length)) return null;
+      if (sw.some(k => suite(k).some(g => parIp.get(g).facade || suite(g).length))) return null;
+      const rang = (de, k) => ((adj.get(de) || []).find(e => e.ip === k) || {}).rang;
+      const haut = sw.filter(k => rang(coeur, k) === 1), dess = sw.filter(k => rang(coeur, k) !== 1), nC = Math.ceil(sw.length / 2);
+      while (haut.length > nC) dess.push(haut.pop());
+      while (dess.length > nC) haut.push(dess.pop());
+      const GV = 70, COULOIR = 115;
+      // les cartes d'un switch : sur une ligne si elles y tiennent ; sous lui, toutes, pour ceux du dessous (le couloir vers le
+      // cœur reste aux câbles)
+      const ranger = (l, t) => { const e = enLigne(l); return e.w <= t.w + 40 ? e : grille(l, t.w); };
+      const bloc = (k, sous) => { const t = T(k), l = suite(k), gH = ranger(sous ? [] : l.filter(g => rang(k, g) === 1), t), gB = ranger(sous ? l : l.filter(g => rang(k, g) !== 1), t); return { k, t, gH, gB, w: Math.max(t.w, gH.w, gB.w) }; };
+      const H = haut.map(k => bloc(k, false)), B = dess.map(k => bloc(k, true)), cols = [];
+      for (let i = 0; i < Math.max(H.length, B.length); i++) cols.push(Math.max(H[i] ? H[i].w : 0, B[i] ? B[i].w : 0));
+      const W = cols.reduce((s, v) => s + v, 0) + GXB * (cols.length - 1), tc = T(coeur);
+      const lR = rtr.reduce((s, k) => Math.max(s, T(k).w), 0);
+      // le routeur à gauche du cœur : s'il dépasse des colonnes, tout se décale d'autant
+      const xc0 = (W - tc.w) / 2, debord = Math.max(0, lR ? lR + 160 - xc0 : 0), xc = x0 + debord + xc0;
+      const max = (l, f) => l.length ? Math.max(...l.map(f)) : 0, marge = (v) => v ? v + GV : 0;
+      const yA = marge(max(H, b => b.gH.h)), finA = H.length ? yA + max(H, b => b.t.h) + marge(max(H, b => b.gB.h)) : 0;
+      const yC = finA ? finA + COULOIR : 0, yB = yC + tc.h + COULOIR + marge(max(B, b => b.gH.h));
+      const poserLigne = (l, y) => { let cx = x0 + debord; l.forEach((b, i) => {
+        const c = cx + cols[i] / 2; pos.set(b.k, { x: ar(c - b.t.w / 2), y: ar(y) });
+        if (b.gH.h) b.gH.poser(c - b.gH.w / 2, y - GV - b.gH.h); if (b.gB.h) b.gB.poser(c - b.gB.w / 2, y + b.t.h + GV);
+        cx += cols[i] + GXB; }); };
+      poserLigne(H, yA); poserLigne(B, yB); pos.set(coeur, { x: ar(xc), y: ar(yC) });
+      // le routeur à gauche du cœur : au milieu de la première colonne quand elle est toute à lui (les câbles passent de part et
+      // d'autre)
+      const px = cols.length > 2 && lR ? Math.min(xc - 160, x0 + debord + (cols[0] + lR) / 2) : xc - 160;
+      let yR = yC + (tc.h - (rtr.reduce((s, k) => s + T(k).h + 40, 0) - 40)) / 2;
+      for (const k of rtr) { pos.set(k, { x: ar(px - T(k).w), y: ar(yR) }); yR += T(k).h + 40; }
+      return { w: debord + W, h: yB + max(B, b => b.t.h + marge(b.gB.h)) };
+    };
     let x = 0, bas = 0;
     for (const a of arbres) {
+      const et = etoile(a, x); if (et) { x += et.w + 160; bas = Math.max(bas, et.h); continue; }
       const cols = colonnes(a.racine, a.enfants, []);
       const lD = a.dessus.reduce((s, ip) => s + T(ip).w, 0) + GX * Math.max(0, a.dessus.length - 1), hD = a.dessus.length ? Math.max(...a.dessus.map(ip => T(ip).h)) + GY : 0;
       const Wt = cols.reduce((s, c) => s + c.colW, 0) + GXB * (cols.length - 1);

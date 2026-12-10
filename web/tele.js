@@ -1307,9 +1307,24 @@
     tour.cle = cle; tour.plans = [...plans.values()].slice(0, 4);
     const j = tour.jeton; tour.minuteur = setTimeout(() => passer(j), TOUR_FENETRE);
   }
+  /* (lot 262, « le plan à la télé, je le veux en clair ») la télé reste sombre, le plan seul est clair : les couleurs du thème clair
+     (les variables de la racine, dans app.css) sont reposées sur son cadre — changer le thème de toute la page, deux fois par
+     minute, redessinerait aussi la carte. Celles du mode daltonien, s'il est choisi, par-dessus. */
+  function eclaircir(boite) {
+    if (boite.dataset.clair) return;
+    const c = document.documentElement.dataset.couleurs, sels = [':root', ':root[data-theme="light"]'].concat(c ? [':root[data-couleurs="' + c + '"]'] : []);
+    for (const f of document.styleSheets) {
+      let regles = []; try { regles = f.cssRules; } catch (e) { continue; }   // une feuille d'ailleurs
+      for (const r of regles) {
+        if (!r.selectorText || !r.style || !r.selectorText.split(',').some(x => sels.includes(x.trim().replace(/'/g, '"')))) continue;
+        for (const p of r.style) if (p.startsWith('--')) { boite.style.setProperty(p, r.style.getPropertyValue(p)); boite.dataset.clair = '1'; }
+      }
+    }
+  }
   // le plan d'un bâtiment, à jour, dans son cadre ; vrai s'il montre quelque chose de tombé
   async function poserPlanHs(p, j) {
     const boite = cadre.querySelector('.tl-hs-plan'), corps = boite.querySelector('.tl-hp-corps');
+    eclaircir(boite);
     const eqs = [].concat(...await Promise.all(p.bat.map(x => lirePlan(x.cidr, 4000))));
     const details = new Map();
     await Promise.all(eqs.filter(x => x.type === 'Equipement reseau').map(async x => { const d = await lireDetailSwitch(x.ip).catch(() => null); if (d) details.set(x.ip, d); }));   // eslint-disable-line no-undef

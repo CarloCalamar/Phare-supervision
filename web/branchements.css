@@ -304,6 +304,9 @@
    le zoom (--bx-z) */
 .bx.bx-mur { height: 100%; min-height: 0; grid-template-rows: auto minmax(0, 1fr); gap: 1.4vh; pointer-events: none; }
 .bx-mur > .bx-barre, .bx-mur > .bx-legende, .bx-mur > .bx-alerte-cables, .bx-mur > .bx-titre, .bx-mur > .bx-toile ~ * { display: none !important; }
+/* (lot 262) toujours en clair, même sur une télé sombre (tele.js, eclaircir) : ses couleurs à elle aussi */
+.tele .tl-hs-plan .bx.bx-mur { --bx-rocade: #3d6fd1; --bx-poe: #c99a22; --bx-poe-fond: #f5d364; --bx-vm: #64748b; }
+.tele .tl-hs-plan .bx-mur .bx-lent { color: #b45309; }
 .bx-mur > .bx-bandeau-ko { grid-row: 1; margin: 0; gap: .8vh; }
 .bx-mur > .bx-toile { grid-row: 2; height: auto; min-height: 0; overflow: hidden; resize: none; border-radius: 1.4vh; }
 .bx-mur .bx-ko-ligne { padding: 1vh 1.4vw; font-size: 2.6vh; border-left-width: .8vh; }
