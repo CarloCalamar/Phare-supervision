@@ -1272,6 +1272,7 @@ const silencesIci = new Map();   // ip -> { v: silence|null, le }
 const sitesRenommes = new Map(); // cidr -> { nom, le }
 const CHAMPS_PRESENCE = new Set(['silenceJusqua']);   // l'heure exacte est celle du serveur
 function memeValeur(k, a, b) {
+  if (k === 'popupTele') return a === b;   // (lot 260) absent n'est pas « non »
   if (CHAMPS_PRESENCE.has(k) || typeof b === 'boolean' || b === undefined) return !!a === !!b;
   if (k === 'horaires') return !!a && !!b && a.debut === b.debut && a.fin === b.fin && [].concat(a.jours).join() === [].concat(b.jours).join();
   return a === b;
@@ -1444,6 +1445,7 @@ const PICTOS = {
   // (lot 119) la barre d'actions de la fiche, reprise de la nouvelle interface
   silence: 'M11 5 6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6',
   oeil: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  ecran: 'M3 4.5h18v11.5H3zM8.5 20h7M12 16v4',
   etoile: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z',
   crayon: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
   etiquette: 'M3 12V4h8l9 9-8 8zM7.5 8h.01',
@@ -7372,6 +7374,17 @@ function epinglerFiche(m, on) {
 function importantFiche(m, on) {
   envoyerCommande({ type: 'important', ip: m.ip, on }); retoucher(m, { important: on }); apresActionLocale(); redessinerFiche(m);
 }
+/* (lot 260, « une option sur la fiche des machines, c'est d'activer ou non le pop-up télé ») La règle de la télé (serveurs,
+   routeurs, switchs importants) vaut d'office ; le bouton la change pour CETTE machine, et revenir au même avis que la règle
+   efface le choix. Sans surveillance, pas d'alerte, donc pas de fenêtre : l'activer met la machine sous surveillance. */
+const popupTeleAuto = (m) => !!(window.PhareTele && window.PhareTele.popupAuto && window.PhareTele.popupAuto(m, dernierEtat || {}));
+const popupTeleDe = (m) => !!m.surveille && (m.popupTele === true || (m.popupTele !== false && popupTeleAuto(m)));
+function popupTeleFiche(m, on) {
+  const auto = popupTeleAuto(m) === on;
+  envoyerCommande({ type: 'popup-tele', ip: m.ip, on, auto });
+  retoucher(m, Object.assign({ popupTele: auto ? undefined : on }, on && !m.surveille ? { surveille: true, surveilleManuel: true } : {}));
+  apresActionLocale(); redessinerFiche(m);
+}
 // la barre d'actions, comme dans la nouvelle interface ; chaque bouton dit ce qu'il fait au survol
 function actionsFiche(m) {
   const bar = $('#fpActions'); if (!bar) return;
@@ -7394,6 +7407,9 @@ function actionsFiche(m) {
     const imp = estImportant(m);
     btn('alertes', 'Important', () => importantFiche(m, !imp), { presse: imp, titre: 'S’il ne répond plus : alerte rouge, et la télé clignote' + (m.importance ? ' · d’après Phare : ' + m.importance : '') });
   }
+  const pop = popupTeleDe(m);
+  btn('ecran', 'Pop-up télé', () => popupTeleFiche(m, !pop), { presse: pop, titre: pop ? 'Si elle ne répond plus, une grande fenêtre s’ouvre sur la télé ; cliquer pour ne plus l’ouvrir'
+    : 'Ouvrir une grande fenêtre sur la télé si elle ne répond plus' + (m.surveille ? '' : ' (la met aussi sous surveillance)') });
   btn('crayon', 'Renommer', () => allerAuChamp('sdNomManuel'), { titre: 'Donner un nom à cette machine' });
   btn('etiquette', 'Classer', () => allerAuChamp('sdCategorie'), { titre: 'Choisir sa catégorie à la main' });
   if (siteDeMachine(m)) btn('immeuble', 'Voir le bâtiment', () => voirBatiment(m, retourDeFiche()), { titre: 'Ouvrir le plan du site ; cette machine y est mise en évidence' });

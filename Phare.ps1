@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.69'
+$script:VERSION_PHARE = '2.70'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -2340,6 +2340,10 @@ if ($muettes.Count) {
                         if (@($triU.postes).Count) { $rs.prisesPostes = @($triU.postes) } elseif ($rs.Contains('prisesPostes')) { $rs.Remove('prisesPostes') }
                         & $marquerPrisesPostes ([string]$ap.ip) $pu.sante $branchesParSwitch[[string]$ap.ip]
                     } catch {}
+                    # (lot 260, « j'ai débranché SW0110 : le lien rose vers le serveur ESXi, il me l'a enlevé, pourquoi ? ») un switch que
+                    # le contrôleur a perdu : il rend ses ports vides. La dernière lecture faite de son vivant reste — ses prises, ce qui
+                    # y est branché —, pour que le plan dise ce qui est derrière lui, jusqu'à son retour.
+                    if ([string]$ap.etat -in @('deconnecte', 'battement-perdu', 'isole') -and $Partage.Switchs.ContainsKey([string]$ap.ip)) { continue }
                     try { & $lienRouteur ([string]$ap.ip) $pu.sante $pu.resume } catch {}   # (lot 191)
                     $rs.portsResume = $pu.resume
                     if ($pu.poe) { $rs.poe = $pu.poe } elseif ($rs.Contains('poe')) { $rs.Remove('poe') }
@@ -3011,6 +3015,19 @@ if ($muettes.Count) {
                             $qui = if ($cmd.par) { " (par $(([string]$cmd.par).Trim()))" } else { '' }
                             & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Action'; cible = [string]$cmd.ip; de = $null; vers = 'info'
                                     libelle = $(if ($ri.important) { "$nomC : switch important, en rouge s'il ne répond plus$qui" } else { "$nomC : n'est plus tenu pour un switch important$qui" }) })
+                            & $sauverHotes
+                        }
+                        elseif ($cmd.type -eq 'popup-tele' -and $cmd.ip -and $hotes.Contains([string]$cmd.ip)) {
+                            # (lot 260, « une option sur la fiche des machines, activer ou non le pop-up télé ») popupTele : vrai = si elle
+                            # ne répond plus, la grande fenêtre s'ouvre ; faux = jamais pour elle ; absent = la règle de la télé (serveurs,
+                            # routeurs, switchs importants). L'activer met la machine sous surveillance : sans alerte, pas de fenêtre.
+                            $rt = $hotes[[string]$cmd.ip]
+                            if ($cmd.auto) { if ($rt.Contains('popupTele')) { $rt.Remove('popupTele') } } else { $rt.popupTele = [bool]$cmd.on }
+                            if ($cmd.on -and -not $rt.surveille) { $rt.surveille = $true; $rt.surveilleManuel = $true }
+                            $nomC = if ($rt.nom) { [string]$rt.nom } else { [string]$cmd.ip }
+                            $qui = if ($cmd.par) { " (par $(([string]$cmd.par).Trim()))" } else { '' }
+                            & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Action'; cible = [string]$cmd.ip; de = $null; vers = 'info'
+                                    libelle = "$nomC : pop-up télé $(if ($cmd.on) { 'activé' } else { 'désactivé' })$qui" })
                             & $sauverHotes
                         }
                         elseif ($cmd.type -eq 'horaires' -and $cmd.ip -and $hotes.Contains([string]$cmd.ip)) {
@@ -6237,6 +6254,8 @@ if ($muettes.Count) {
                     # …plus les serveurs du référentiel qui sont ailleurs (sauvegarde, hyperviseurs)
                     # (hors zone, seul un serveur documenté compte : on ne passe que ceux-là en revue)
                     serveursHorsZones = @($hotes.Values | Where-Object { $_.nomDocumente -and (& $horsZone $_.ip) -and (& $estServeurProd $_) } | ForEach-Object { [string]$_.ip })
+                    # (lot 260) le choix « pop-up télé » fait dans la fiche de ces machines-là (ip -> vrai / faux)
+                    popupTele = $($ptE = [ordered]@{}; foreach ($hE in @($hotes.Values)) { if ($hE.Contains('popupTele')) { $ptE[[string]$hE.ip] = [bool]$hE.popupTele } }; $ptE)
                     # inventaire matériel : versions logicielles des switchs par modèle
                     # (pour repérer ceux à mettre à jour), et équipements que les
                     # switchs voient en LLDP sans que le relevé les connaisse

@@ -133,7 +133,7 @@
       return machineTombee(de(n.m));
     };
     const bas = new Map(); for (const n of M.noeuds) { const t = tombe(n); if (t) bas.set(n.ip, t); }
-    const res = { sources: [], derriere: new Map(), bas };   // derriere : ip -> ip de la source
+    const res = { sources: [], derriere: new Map(), bas, partiel: new Map() };   // derriere : ip -> ip de la source ; partiel : ip -> { source, vlans }
     if (!bas.size) return res;
     const voisins = new Map(M.noeuds.map(n => [n.ip, new Set()]));
     for (const c of M.cables.concat(M.virtuels || [])) if (voisins.has(c.a) && voisins.has(c.b)) { voisins.get(c.a).add(c.b); voisins.get(c.b).add(c.a); }
@@ -178,8 +178,25 @@
         if (x.groupe) for (const m of x.groupe) ajouter(m, m.ip, nomDe(m)); else if (x.ip !== s) ajouter(x.m, x.ip, x.titre || nomDe(x.m));
         if (x.facade) for (const [k, l] of M.occupants) if (k.startsWith(x.ip + '|')) for (const m of l) ajouter(m, m.ip, nomDe(m));
       }
-      res.sources.push({ ip: s, n, t: bas.get(s), coupes: [...coupes].map(([ip, nom]) => ({ ip, nom })) });
+      res.sources.push({ ip: s, n, t: bas.get(s), coupes: [...coupes].map(([ip, nom]) => ({ ip, nom })), partiels: [] });
     }
+    // (lot 260, « je ne pouvais plus savoir que j'avais cet équipement derrière, qui ne fonctionnait plus pour le VLAN 4 de
+    // déploiement ») TOUCHÉ EN PARTIE : un serveur, une VM… qui répond encore par un autre câble, mais perd celui-ci — et les
+    // VLAN qu'aucun autre de ses câbles ne porte. Pas les switchs ni le routeur : ils perdent une branche, pas un service.
+    const mort = (ip) => vus.has(ip), vlansDe = (c) => [c.natif, ...(c.etiq || [])].filter(v => v != null).map(Number);
+    const noter = (ip, mortIp, vl) => {
+      const p = res.partiel.get(ip) || { source: res.derriere.get(mortIp) || mortIp, vlans: new Set() };
+      for (const v of vl) p.vlans.add(v); res.partiel.set(ip, p);
+    };
+    for (const n of M.noeuds) {
+      if (mort(n.ip) || passe(n)) continue;
+      const mien = M.cables.filter(c => c.a === n.ip || c.b === n.ip), autre = (c) => c.a === n.ip ? c.b : c.a;
+      const perdus = mien.filter(c => mort(autre(c))); if (!perdus.length) continue;
+      const reste = new Set(mien.filter(c => !mort(autre(c))).flatMap(vlansDe));
+      for (const c of perdus) noter(n.ip, autre(c), vlansDe(c).filter(v => !reste.has(v)));
+    }
+    for (const v of (M.virtuels || [])) if (!mort(v.b)) for (const x of (v.cartes || [])) if (mort(x.switchIp)) noter(v.b, x.switchIp, x.natif != null ? [+x.natif] : []);
+    for (const [ip, p] of res.partiel) { const s = res.sources.find(x => x.ip === p.source), n = noeudDe.get(ip); if (s && n) s.partiels.push({ ip, nom: n.titre || nomDe(n.m), vlans: [...p.vlans].sort((a, b) => a - b) }); }
     return res;
   }
   const numIp = (ip) => String(ip).split('.').reduce((a, b) => a * 256 + (+b || 0), 0);
@@ -676,6 +693,24 @@
        Wi-Fi » et UN câble, parti de la prise du milieu, une accolade le long de la façade sur toutes leurs prises. La carte
        prend l'adresse de sa première borne (sa place se garde comme celle d'un équipement). */
     const degre = new Map(); for (const c of cables.values()) { degre.set(c.a, (degre.get(c.a) || 0) + 1); degre.set(c.b, (degre.get(c.b) || 0) + 1); }
+    /* (lot 260, « pourquoi les bornes ne sont pas mises ensemble sur le schéma ? », Avelgenwerzh) des bornes dont Phare connaît le
+       SWITCH (le contrôleur UniFi le donne) mais pas la prise : l'adresse qu'elles annoncent au switch n'est plus la leur. Si ce
+       switch a juste autant de prises libres où il voit une borne (LLDP), ou qui alimentent un appareil en PoE, ce sont elles —
+       laquelle est sur laquelle, on ne le sait pas, mais ensemble, si : le groupement ci-dessous les prend. */
+    const devinees = [];
+    for (const S of noeuds) {
+      if (!S.facade || !S.ports.length) continue;
+      const sans = [], prises = new Set();
+      for (const c of cables.values()) {
+        if (c.a !== S.ip && c.b !== S.ip) continue;
+        const p = c.a === S.ip ? c.pa : c.pb, n = parIp.get(c.a === S.ip ? c.b : c.a);
+        if (p) prises.add(+p.index); else if (n && !n.facade && !n.groupe && n.m.type === 'Borne Wi-Fi' && degre.get(n.ip) === 1) sans.push(c);
+      }
+      if (!sans.length) continue;
+      const libres = (f) => S.ports.filter(p => p.up && !p.uplink && !prises.has(+p.index) && f(p));
+      const l = [p => p.borne, p => p.poe && !(Array.isArray(p.machines) && p.machines.length)].map(libres).find(x => x.length === sans.length);
+      if (l) sans.forEach((c, i) => { const cote = c.a === S.ip ? 'pa' : 'pb'; c[cote] = l[i]; devinees.push([c, cote]); });
+    }
     const plages = (l) => { const r = []; for (const i of l) { const d = r[r.length - 1]; if (d && i === d[1] + 1) d[1] = i; else r.push([i, i]); } return r.map(([a, b]) => a === b ? String(a) : a + '–' + b).join(', '); };
     for (const S of noeuds.slice()) {
       if (!S.facade || !S.ports.length) continue;
@@ -709,6 +744,26 @@
         cables.set(k, { a: S.ip, b: ip, pa: pm, pb: null, sources: ['bornes regroupées'], groupe: su.slice(), nGroupe: mbr.length });
         if (numIp(ip) < numIp(S.ip)) { const c = cables.get(k); [c.a, c.b, c.pa, c.pb] = [ip, S.ip, null, pm]; }
       }
+    }
+    // (lot 260) une prise devinée ne vaut que dans un groupe : seule, la borne redevient « prise pas connue » ; et celles d'un
+    // même switch restées sans prise (deux ou plus) font UNE carte, au lieu d'une carte et d'un trait pointillé chacune
+    for (const [c, cote] of devinees) if ([...cables.values()].includes(c)) c[cote] = null;
+    for (const S of noeuds.slice()) {
+      if (!S.facade) continue;
+      const mbr = [];
+      for (const [k, c] of cables) {
+        if ((c.a !== S.ip && c.b !== S.ip) || c.pa || c.pb) continue;
+        const n = parIp.get(c.a === S.ip ? c.b : c.a);
+        if (n && !n.facade && !n.groupe && !n.tiers && n.m.type === 'Borne Wi-Fi' && degre.get(n.ip) === 1) mbr.push({ k, n });
+      }
+      if (mbr.length < 2) continue;
+      const ip = mbr[0].n.ip, membres = mbr.map(x => x.n.m);
+      const G = { ip, m: { ip, nom: mbr.length + ' bornes Wi-Fi', type: 'Borne Wi-Fi', etat: membres.every(m => m.etat === 'ok') ? 'ok' : (membres.find(m => m.etat !== 'ok') || {}).etat },
+        d: null, ports: [], facade: false, groupe: membres, prises: [], plages: '', switchIp: S.ip, rangee: 2 };
+      for (const x of mbr) { cables.delete(x.k); const i = noeuds.indexOf(x.n); if (i >= 0) noeuds.splice(i, 1); parIp.set(x.n.ip, G); }
+      noeuds.push(G); parIp.set(ip, G);
+      const [a, b] = numIp(S.ip) < numIp(ip) ? [S.ip, ip] : [ip, S.ip];
+      cables.set(a + '|' + b, { a, b, pa: null, pb: null, sources: ['contrôleur UniFi (bornes de ce switch, prises pas connues)'], nGroupe: mbr.length });
     }
     // (lot 215, « pourquoi à Kerborchis mes bornes n'ont pas de lien ? ») les bornes dont Phare ne connaît pas la prise — ni leur
     // adresse MAC (Aerohive hors contrôleur, site distant, pas de LLDP) — : UNE carte « N bornes Wi-Fi · prise inconnue », la
@@ -778,7 +833,7 @@
         const sans = noeuds.filter(n => !n.facade && !n.groupe && f.types.includes(String(n.m.type)) && !lies.has(n.ip) && !n.m.epingle);
         if (!sans.length) continue;
         for (const n of sans) { const i = noeuds.indexOf(n); if (i >= 0) noeuds.splice(i, 1); parIp.delete(n.ip); }
-        sansPrise.push({ un: f.un || f.nom.toLowerCase(), membres: sans.map(n => n.m) });
+        sansPrise.push({ cle: f.cle, un: f.un || f.nom.toLowerCase(), membres: sans.map(n => n.m) });
       }
     }
     // ce qui est branché sur chaque port (toutes les machines du parc, pas seulement celles de baie)
@@ -1103,7 +1158,7 @@
     const alerteCables = el('div', 'bx-alerte-cables'), alerteTx = el('span', ''); alerteCables.append(alerteTx);
     // (lot 228) ce qui n'est pas au schéma faute de prise connue : compté ici, la liste au survol
     for (const g of (M.sansPrise || [])) {
-      const n = g.membres.length, x = el('span', 'bx-sans-prise', ' · ' + n + ' ' + g.un + (n > 1 ? 's' : '') + ' sans prise connue');
+      const n = g.membres.length, x = el('span', 'bx-sans-prise', ' · ' + n + ' ' + (n > 1 ? g.un.replace(/^\S+/, '$&s') : g.un) + ' sans prise connue');
       x.title = (n > 1 ? 'Ces équipements ne sont' : 'Cet équipement n’est') + ' pas au schéma : aucun switch lu par Phare (contrôleur UniFi, tables des switchs) ne les voit — branchés derrière un petit switch, sur un autre réseau, ou éteints.\n'
         + g.membres.map(m => '· ' + nomDe(m) + ' — ' + m.ip + ((m.identite && m.identite.produit) ? ' · ' + m.identite.produit : '') + (etatDe(m) !== 'ok' ? ' (' + etatDe(m) + ')' : '')).join('\n');
       res.append(x);
@@ -1153,8 +1208,11 @@
         const n = compte.get(f.cle); if (!n) continue;
         const cache = famCachees.has(f.cle);
         const b = el('button', 'bx-vchip bx-fchip' + (cache ? ' bx-masque' : '')); b.type = 'button';
-        b.append(el('b', '', f.nom), el('span', '', String(n)));
-        b.title = (cache ? 'Montrer' : 'Cacher') + ' : ' + f.nom.toLowerCase() + ' (' + n + ' dans ce bâtiment) — choix retenu sur ce poste, pour tous les bâtiments';
+        // (lot 260, « le filtre Écrans ne fait rien apparaître ») ceux dont la prise n'est pas connue ne sont pas au schéma : le dire
+        const hors = cache ? 0 : (((M.sansPrise || []).find(x => x.cle === f.cle) || {}).membres || []).length;
+        b.append(el('b', '', f.nom), el('span', '', !hors ? String(n) : hors >= n ? n + ' sans prise' : (n - hors) + ' sur ' + n));
+        if (hors && hors >= n) b.classList.add('bx-hors-plan');
+        b.title = (hors ? hors + ' sur ' + n + ' : Phare ne sait pas sur quelle prise, ils ne sont pas sur le schéma (leur liste : au survol du résumé, en haut à droite)\n' : '') + (cache ? 'Montrer' : 'Cacher') + ' : ' + f.nom.toLowerCase() + ' (' + n + ' dans ce bâtiment) — choix retenu sur ce poste, pour tous les bâtiments';
         b.onclick = () => {
           if (st.edition) return;
           const s2 = famillesCachees(); if (s2.has(f.cle)) s2.delete(f.cle); else s2.add(f.cle);
@@ -1372,7 +1430,7 @@
         const tx = el('div', 'bx-tx');
         const modTx = mod.size ? [...mod].map(([x, k]) => x + (k > 1 ? ' ×' + k : '')).join(', ') : '';
         // (lot 227) un groupe d'une autre famille (copieurs…) dit son nom ; ses modèles restent dans la bulle (la carte resterait étroite)
-        tx.append(el('b', '', n.groupe.length + ' ' + (n.groupeNom || 'bornes Wi-Fi')), el('span', 'bx-sous', n.sansPrise ? 'prise inconnue' + (modTx && !n.groupeNom ? ' · ' + modTx : '') : 'ports ' + n.plages + (modTx ? ' · ' + modTx : '')));
+        tx.append(el('b', '', n.groupe.length + ' ' + (n.groupeNom || 'bornes Wi-Fi')), el('span', 'bx-sous', n.sansPrise ? 'prise inconnue' + (modTx && !n.groupeNom ? ' · ' + modTx : '') : (n.plages ? 'ports ' + n.plages : 'prises pas connues') + (modTx ? ' · ' + modTx : '')));
         if (n.sansPrise) tx.append(el('span', 'bx-sous', n.groupeNom ? 'vus sur aucune prise des switchs' : n.sansMac === n.groupe.length ? 'Phare ne connaît pas leur adresse MAC' : n.sansMac + ' sans adresse MAC connue'));
         if (n.sansPrise && n.repereesAilleurs) tx.append(el('span', 'bx-sous', n.repereesAilleurs + ' repérée' + (n.repereesAilleurs > 1 ? 's' : '') + ' sur des prises, sans savoir lesquelles'));
         if (ko.length) tx.append(el('span', 'bx-sous bx-non', ko.length + ' à voir : ' + ko.slice(0, 3).map(nomDe).join(', ') + (ko.length > 3 ? '…' : '')));
@@ -1383,6 +1441,7 @@
           ? n.groupe.length + ' ' + n.groupeNom + ' dont la prise n’est pas connue : aucun switch lu par Phare (contrôleur UniFi, tables des switchs) ne les voit — branchés derrière un petit switch, un autre réseau, ou éteints.\n' + liste
           : n.sansPrise
           ? n.groupe.length + ' bornes dont la prise n’est pas connue : sans leur adresse MAC (ni contrôleur UniFi, ni LLDP, ni bail DHCP), Phare ne peut pas les retrouver dans les tables des switchs.\n' + liste
+          : !n.plages ? n.groupe.length + ' bornes branchées sur ' + nomDe(M.parIp.get(n.switchIp).m) + ', d’après le contrôleur UniFi — sur quelles prises, Phare ne le sait pas :\n' + liste
           : n.groupe.length + ' bornes sur les ports ' + n.plages + ' de ' + nomDe(M.parIp.get(n.switchIp).m) + ' :\n' + liste;
         return c;
       }
@@ -1439,40 +1498,46 @@
     // au-dessus du plan dit lequel, depuis quand, ce qui est coupé (la liste au survol), et y mène d'un clic
     const bandeauKo = el('div', 'bx-bandeau-ko'); bandeauKo.setAttribute('role', 'alert'); bandeauKo.hidden = true;
     // (lot 259, « je veux bien aussi les liaisons qui clignotent ») ses câbles, et les liens vers ses machines virtuelles, clignotent
-    // avec lui ; tout bat ensemble : le battement de chacun part de la même horloge
+    // avec lui ; tout bat ensemble : chaque battement est calé sur la même horloge, celle de la page
     let rouges = new Map(), sigKo = '';   // rouges : ip -> pris en charge (fixe) ou non
-    const battre = (e) => e.style.setProperty('--bx-phase', '-' + Math.round(performance.now() % 1000) + 'ms');
+    const accorder = () => requestAnimationFrame(() => { try { for (const a of racine.getAnimations({ subtree: true })) if (a.animationName === 'bx-clignote') a.startTime = 0; } catch (e) { /* vieux navigateur : chacun son rythme */ } });
     const colorerCables = () => {
       for (const g of svg.querySelectorAll('g.bx-cable, g.bx-vm-g')) {
         const bouts = g.dataset.a ? [g.dataset.a, g.dataset.b] : (c => c ? [c.a, c.b] : [])(M.cables[+g.getAttribute('data-i')]);
         const ko = bouts.filter(ip => rouges.has(ip));
-        if (ko.length && !g.classList.contains('bx-cable-ko')) battre(g);
         g.classList.toggle('bx-cable-ko', ko.length > 0);
         g.classList.toggle('bx-ko-pris', ko.length > 0 && ko.every(ip => rouges.get(ip)));
       }
+      if (rouges.size) accorder();
     };
     const depuisTx = (t) => { if (!t) return ''; const d = new Date(t), h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); return ' depuis ' + (d.toDateString() === new Date().toDateString() ? h : 'le ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + h); };
     const majPannes = (liste) => {
       let tout = []; try { tout = machinesCache; } catch (e) { /* vue ouverte hors de l'appli */ }   // eslint-disable-line no-undef
       const P = calculerPannes(M, new Map(tout.concat(liste || []).map(m => [m.ip, m])));
-      const sg = JSON.stringify([P.sources.map(s => [s.ip, s.t, s.coupes.map(x => x.ip)]), [...P.derriere]]);
+      const sg = JSON.stringify([P.sources.map(s => [s.ip, s.t, s.coupes.map(x => x.ip), s.partiels]), [...P.derriere]]);
       if (sg === sigKo) return; sigKo = sg;
       const src = new Map(P.sources.map(s => [s.ip, s]));
       rouges = new Map([...P.sources.map(s => [s.ip, s.t.pris]), ...[...P.derriere].map(([ip, d]) => [ip, !!(src.get(d) && src.get(d).t.pris)])]);
       const nomN = (n) => n ? (n.titre || nomDe(n.m)) : '';
+      const ditVlan = (vl, long) => vl.length ? 'VLAN ' + vl.map(v => v + (long && M.vlans.get(v) ? ' ' + String(M.vlans.get(v)).replace(/^VLAN\s+/i, '') : '')).join(', ') + ' coupé' : 'une liaison perdue';   // (lot 260)
+      // les touchés en partie, regroupés par ce qu'ils perdent : « VLAN 4 DEPLOIEMENT coupé pour esxifmt-infra, SRV-FOG »
+      const partiels = (s) => { const g = new Map(); for (const p of s.partiels) { const q = ditVlan(p.vlans, true); if (!g.has(q)) g.set(q, []); g.get(q).push(p.nom); } return [...g]; };
       for (const [ip, x] of nds) {
-        const s = src.get(ip), d = P.derriere.get(ip), pris = s ? s.t.pris : (d && src.get(d) ? src.get(d).t.pris : false);
-        if ((s || d != null) && !x.e.matches('.bx-panne, .bx-impacte')) battre(x.e);
-        x.e.classList.toggle('bx-panne', !!s); x.e.classList.toggle('bx-impacte', !s && d != null); x.e.classList.toggle('bx-ko-pris', !!(s || d != null) && pris);
+        const s = src.get(ip), d = P.derriere.get(ip), pt = !s && d == null ? P.partiel.get(ip) : null, de = src.get(d != null ? d : (pt ? pt.source : '')), pris = s ? s.t.pris : !!(de && de.t.pris);
+        x.e.classList.toggle('bx-partiel', !!pt);
+        x.e.classList.toggle('bx-panne', !!s); x.e.classList.toggle('bx-impacte', !s && d != null); x.e.classList.toggle('bx-ko-pris', pris);
         const vieux = x.e.querySelector(':scope > .bx-ko-tx'); if (vieux) vieux.remove();
         if (s) { const t = el('span', 'bx-ko-tx', 'EN PANNE' + (s.coupes.length ? ' · ' + pl(s.coupes.length, 'équipement coupé', 'équipements coupés') : '')); x.e.append(t); }
         else if (d != null) x.e.append(el('span', 'bx-ko-tx', 'coupé par ' + nomN(M.parIp.get(d))));
+        else if (pt) x.e.append(el('span', 'bx-ko-tx bx-ko-partiel', ditVlan([...pt.vlans])));
       }
       bandeauKo.textContent = ''; bandeauKo.hidden = !P.sources.length;
       for (const s of P.sources) {
         const b = el('button', 'bx-ko-ligne'); b.type = 'button';
-        b.append(el('b', '', nomN(s.n) + ' ne répond plus'), ' ', el('span', '', depuisTx(s.t.depuis).trim() + (s.coupes.length ? (s.t.depuis ? ' · ' : '') + pl(s.coupes.length, 'équipement coupé derrière', 'équipements coupés derrière') : '') + (s.t.pris ? ' · pris en charge' : '')), ' ', el('i', '', 'Voir'));
-        b.title = s.coupes.length ? 'Coupés derrière :\n' + s.coupes.slice(0, 30).map(x => '· ' + x.nom + (x.nom !== x.ip && /^\d+(\.\d+){3}$/.test(x.ip) ? ' — ' + x.ip : '')).join('\n') + (s.coupes.length > 30 ? '\n… et ' + (s.coupes.length - 30) + ' autres' : '') : 'Rien de connu derrière lui';
+        b.append(el('b', '', nomN(s.n) + ' ne répond plus'), ' ', el('span', '', depuisTx(s.t.depuis).trim() + (s.coupes.length ? (s.t.depuis ? ' · ' : '') + pl(s.coupes.length, 'équipement coupé derrière', 'équipements coupés derrière') : '') + partiels(s).map(([q, l]) => ' · ' + q + ' pour ' + l.slice(0, 3).join(', ') + (l.length > 3 ? ' et ' + (l.length - 3) + ' autres' : '')).join('') + (s.t.pris ? ' · pris en charge' : '')), ' ', el('i', '', 'Voir'));
+        const aussi = s.partiels.length ? '\nTouchés en partie (ils répondent encore par ailleurs) :\n' + s.partiels.map(p => '· ' + p.nom + ' — ' + ditVlan(p.vlans, true)).join('\n') : '';
+        b.title = s.coupes.length ? 'Coupés derrière :\n' + s.coupes.slice(0, 30).map(x => '· ' + x.nom + (x.nom !== x.ip && /^\d+(\.\d+){3}$/.test(x.ip) ? ' — ' + x.ip : '')).join('\n') + (s.coupes.length > 30 ? '\n… et ' + (s.coupes.length - 30) + ' autres' : '') : (aussi ? '' : 'Rien de connu derrière lui');
+        b.title = (b.title + aussi).trim();
         b.onclick = () => { const x = nds.get(s.ip); if (x) centrerSur(x.e); };
         bandeauKo.append(b);
       }

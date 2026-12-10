@@ -1160,7 +1160,7 @@
          (contrôle de santé), en pause, disparu (supprimé, peut-être exprès) ou une liste périmée n'ouvrent rien.
      Rend [{ a, cle, genre, ips, site, svc, dk }] : cle = 'hs|<ip>' (serveur, switch), 'hs|routeur|<site>|<fin>' (routeur),
      'hs|svc|<ip>|<service>' (service) ou 'hs|docker|<conteneur>' (conteneur). */
-  const GENRES_HS = { serveur: ['serveur', 'serveurs'], routeur: ['routeur', 'routeurs'], 'pare-feu': ['pare-feu', 'pare-feu'], switch: ['switch', 'switchs'], service: ['service', 'services'], conteneur: ['conteneur', 'conteneurs'], intrus: ['appareil inconnu', 'appareils inconnus'] };
+  const GENRES_HS = { serveur: ['serveur', 'serveurs'], equipement: ['équipement', 'équipements'], routeur: ['routeur', 'routeurs'], 'pare-feu': ['pare-feu', 'pare-feu'], switch: ['switch', 'switchs'], service: ['service', 'services'], conteneur: ['conteneur', 'conteneurs'], intrus: ['appareil inconnu', 'appareils inconnus'] };
   const HOTE_DOCKER = 'SRV-Docker';   // (la seule machine dont Phare lit les conteneurs : Conteneurs.ps1)
   const SERVICES_HS = {
     ADSync: { nom: 'Synchronisation Microsoft 365', effet: 'comptes, groupes et mots de passe ne passent plus vers Microsoft 365' },
@@ -1172,13 +1172,28 @@
   };
   const finAdresse = (ip) => { const o = +String(ip).split('.')[3]; return isNaN(o) ? 0 : (o >= 200 ? o - 100 : o); };
   const nomDeSite = (s) => { s = String(s || ''); return /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(s) ? '' : s; };   // « 10.10.254.0/24 » n'est pas un nom
-  function equipementsHs(etat) {
+  function zoneDesServeurs(etat) {
     const zones = etat.zonesServeurs || [], ailleurs = new Set(etat.serveursHorsZones || []);
     const ipDans = window.PhareSite && window.PhareSite.ipDans;
-    const enZone = (ip) => !zones.length || !ipDans || zones.some(z => ipDans(ip, z)) || ailleurs.has(String(ip));
+    return (ip) => !zones.length || !ipDans || zones.some(z => ipDans(ip, z)) || ailleurs.has(String(ip));
+  }
+  /* (lot 260, « une option sur la fiche des machines, activer ou non le pop-up télé ») sans choix dans sa fiche, cette machine
+     ouvre-t-elle la fenêtre quand elle ne répond plus ? La règle d'equipementsHs, vue de la fiche. */
+  function popupAuto(m, etat) {
+    if (m.type === 'Routeur' || m.type === 'Pare-feu') return true;
+    if (m.type === 'Equipement reseau') return m.important === true || (m.important !== false && !!(m.importance || ''));
+    return TYPES_SERVEUR_TELE.has(m.type) && zoneDesServeurs(etat || {})(m.ip);
+  }
+  function equipementsHs(etat) {
+    const enZone = zoneDesServeurs(etat);
+    // (lot 260) le choix de la fiche passe avant tout : faux, rien de cette machine n'ouvre la fenêtre (ni ses services, ni ses
+    // conteneurs) ; vrai, sa panne l'ouvre quel que soit son type. Un routeur a deux adresses : le refus de l'une vaut pour lui.
+    const choix = etat.popupTele || {}, refus = new Set();
     const par = new Map();
     for (const a of vivesTele(etat)) {
       if (!a.cible) continue;
+      const estRouteur = a.cibleType === 'Routeur' || a.cibleType === 'Pare-feu', non = choix[String(a.cible)] === false;
+      if (non && !estRouteur) continue;
       // (lot 91) un conteneur qui ne tourne plus : arrêté (critique) ou en boucle de redémarrage
       const dk = conteneurDe(a);
       if (dk && !dk.liste) {
@@ -1208,15 +1223,18 @@
         continue;
       }
       if (t !== 'injoignable') continue;
-      if (a.cibleType === 'Routeur' || a.cibleType === 'Pare-feu') {
+      if (estRouteur) {
         const site = nomDeSite(a.site || a.cibleSite), cle = 'hs|routeur|' + (site || ip) + '|' + finAdresse(ip);
+        if (non) { refus.add(cle); continue; }
         const e = par.get(cle);
         if (!e) par.set(cle, { a, cle, genre: a.cibleType === 'Pare-feu' ? 'pare-feu' : 'routeur', ips: [ip], site });
         else { if (!e.ips.includes(ip)) e.ips.push(ip); if (a.impacts && !e.a.impacts) e.a = a; }   // (l'alerte « site coupé » dit le plus)
         continue;
       }
       if (a.important === true && a.cibleType === 'Equipement reseau') par.set('hs|' + ip, { a, cle: 'hs|' + ip, genre: 'switch', ips: [ip], site: nomDeSite(a.cibleSite) });
+      else if (choix[ip] === true) par.set('hs|' + ip, { a, cle: 'hs|' + ip, genre: a.cibleType === 'Equipement reseau' ? 'switch' : (TYPES_SERVEUR_TELE.has(a.cibleType) ? 'serveur' : 'equipement'), ips: [ip], site: nomDeSite(a.cibleSite) });
     }
+    for (const c of refus) par.delete(c);
     return [...par.values()];
   }
   // (lot 94) le dernier état qui a servi : le clic et la fin des dix minutes recalculent la fenêtre sur LUI (et non sur un
@@ -1305,12 +1323,14 @@
       // ce qui compte pour cette famille : ce que porte le serveur, l'étendue de la coupure d'un routeur, pourquoi un switch
       // est important, ce qu'un service arrêté empêche
       const impacts = routeur && a.impacts ? 'site coupé : ' + a.impacts + ' ' + plur(a.impacts, 'équipement injoignable', 'équipements injoignables') : '';
-      const pourquoi = x.genre === 'switch' && a.importance ? a.importance + (x.site ? ' · ' + x.site : '') : '';
+      // (lot 260) choisi dans sa fiche : ni rôle ni importance à dire, son site
+      const lieu = (x.genre === 'equipement' || (x.genre === 'switch' && !a.importance)) ? (x.site || '') : '';
+      const pourquoi = x.genre === 'switch' && a.importance ? a.importance + (x.site ? ' · ' + x.site : '') : lieu;
       const plus = intrus ? 'à vérifier, ou à classer s’il est légitime' : (x.genre === 'serveur' ? roles : (routeur ? impacts : (service ? service.effet : (docker ? x.projet : pourquoi))));
       const etat = intrus ? 'ni nom, ni type reconnu' : (service ? 'arrêté sur ' + nomMachine(a) : (docker ? (x.boucle ? 'redémarre en boucle' : 'arrêté') + ' sur ' + HOTE_DOCKER : 'ne répond plus'));
       if (grand) {
         bloc.append(n('p', 'tl-p-etat', intrus ? 'Appareil non identifié : ni nom, ni type reconnu' : (service ? 'Service arrêté sur ' + nomMachine(a) : (docker ? (x.boucle ? 'Redémarre en boucle sur ' : 'Conteneur arrêté sur ') + HOTE_DOCKER : 'Ne répond plus au ping'))));
-        if (plus) { const e = n('p', 'tl-p-touche'); e.append(n('span', 'tl-p-lib', intrus ? 'Que faire : ' : (x.genre === 'serveur' ? 'Il porte : ' : (docker ? 'Application : ' : (routeur || service ? 'Conséquence : ' : 'Il compte : ')))), plus); bloc.append(e); }
+        if (plus) { const e = n('p', 'tl-p-touche'); e.append(n('span', 'tl-p-lib', intrus ? 'Que faire : ' : (x.genre === 'serveur' ? 'Il porte : ' : (docker ? 'Application : ' : (routeur || service ? 'Conséquence : ' : (lieu ? 'Site : ' : 'Il compte : '))))), plus); bloc.append(e); }
         else if (routeur && x.site) { const e = n('p', 'tl-p-touche'); e.append(n('span', 'tl-p-lib', mot.charAt(0).toUpperCase() + mot.slice(1) + ' du site ' + x.site)); bloc.append(e); }
         bloc.append(q);
       } else {
@@ -1401,6 +1421,7 @@
     panne: (oublier, poser) => { if (oublier || poser) { pannesVues = poser || {}; garderPannes(); } majPanne(pourLeMur(etatCourant())); return pannesVues; },
     // la fenêtre « serveur HS », pour les bancs d'essai : oublier ou poser la mémoire, et la recalculer ; ou la jouer sur un état donné
     hs: (oublier, poser, etat) => { if (oublier || poser) { hsVus = poser || {}; garderHs(); } majHs(etat || pourLeMur(etatCourant())); return hsVus; },
+    popupAuto,   // (lot 260) pour le bouton « Pop-up télé » de la fiche
     serveursHs: (etat) => equipementsHs(etat).map(x => x.cle), equipementsHs: (etat) => equipementsHs(etat).map(x => ({ cle: x.cle, genre: x.genre, ips: x.ips, site: x.site, svc: x.svc || '', dk: x.dk || '', projet: x.projet || '', boucle: !!x.boucle })), rouvrirHs, armer: armerPleinEcran };
   if (new URLSearchParams(location.search).get('tele') === '1') entrer(false);
 })();
