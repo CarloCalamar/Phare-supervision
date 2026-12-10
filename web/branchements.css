@@ -271,7 +271,7 @@
    par-dessus l'équipement, qui s'allume et s'éteint chaque seconde ; trait plein pour celui qui est tombé, tirets pour ceux qu'il
    coupe. Deux états sans fondu (step-end) : deux dessins par seconde, même sans carte graphique. Pris en charge : fixe. */
 .bx { --bx-ko: var(--trait-critique, #c62828); }
-.bx-n.bx-panne::after, .bx-n.bx-impacte::after { content: ""; position: absolute; inset: -6px; z-index: 2; border: 4px solid var(--bx-ko); border-radius: 14px; background: color-mix(in srgb, var(--bx-ko) 26%, transparent); pointer-events: none; animation: bx-clignote 1s step-end infinite; }
+.bx-n.bx-panne::after, .bx-n.bx-impacte::after { content: ""; position: absolute; inset: -6px; z-index: 2; border: 4px solid var(--bx-ko); border-radius: 14px; background: color-mix(in srgb, var(--bx-ko) 26%, transparent); pointer-events: none; animation: bx-clignote 1s step-end var(--bx-phase, 0ms) infinite; }
 .bx-n.bx-impacte::after { border: 3px dashed var(--bx-ko); background: color-mix(in srgb, var(--bx-ko) 14%, transparent); }
 .bx-n.bx-ko-pris::after { animation: none; }
 .bx-n.bx-panne, .bx-n.bx-impacte { z-index: 5; }
@@ -280,8 +280,12 @@
 @media (prefers-reduced-motion: reduce) { .bx-n.bx-panne::after, .bx-n.bx-impacte::after { animation: none; } }
 .bx-ko-tx { position: absolute; left: 10px; top: -16px; z-index: 3; max-width: calc(100% + 60px); padding: 1px 8px; border-radius: 999px; background: var(--puce-critique-fond, #b42318); color: var(--puce-critique-encre, #fff); font: 700 11px/16px system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .bx-impacte > .bx-ko-tx { font-weight: 600; font-size: 10.5px; }
-.bx-cables g.bx-cable-ko { opacity: 1; }
+/* (lot 259) les liaisons clignotent avec l'équipement ; au survol d'un câble, plus rien ne bat : c'est lui qu'on regarde */
+.bx-cables g.bx-cable-ko { opacity: 1; animation: bx-clignote 1s step-end var(--bx-phase, 0ms) infinite; }
+.bx-cables g.bx-cable-ko.bx-ko-pris, .bx-survol-cable .bx-cables g.bx-cable-ko { animation: none; }
+@media (prefers-reduced-motion: reduce) { .bx-cables g.bx-cable-ko { animation: none; } }
 .bx-cables g.bx-cable-ko path:nth-child(2) { stroke: var(--bx-ko); }
+.bx-cables g.bx-vm-g.bx-cable-ko path:nth-child(2) { stroke-dasharray: 0.1 6.9; }
 .bx-cables g.bx-cable-ko path:nth-child(n+3) { display: none; }
 .bx-bandeau-ko { display: grid; gap: 6px; margin: 6px 0; }
 .bx-bandeau-ko[hidden] { display: none; }
@@ -289,4 +293,4 @@
 .bx-ko-ligne b { color: var(--etiq-critique); }
 .bx-ko-ligne i { margin-left: auto; font-style: normal; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .bx-ko-ligne:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media print { .bx-n.bx-panne::after, .bx-n.bx-impacte::after { animation: none; } .bx-imprime .bx-bandeau-ko { display: none !important; } }
+@media print { .bx-n.bx-panne::after, .bx-n.bx-impacte::after, .bx-cables g.bx-cable-ko { animation: none; } .bx-imprime .bx-bandeau-ko { display: none !important; } }

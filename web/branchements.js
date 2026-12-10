@@ -1438,9 +1438,18 @@
     // --- (lot 257) les pannes : l'équipement tombé et ce qu'il coupe, en rouge clignotant ; leurs câbles en rouge ; un bandeau
     // au-dessus du plan dit lequel, depuis quand, ce qui est coupé (la liste au survol), et y mène d'un clic
     const bandeauKo = el('div', 'bx-bandeau-ko'); bandeauKo.setAttribute('role', 'alert'); bandeauKo.hidden = true;
-    let rouges = new Set(), sigKo = '';
+    // (lot 259, « je veux bien aussi les liaisons qui clignotent ») ses câbles, et les liens vers ses machines virtuelles, clignotent
+    // avec lui ; tout bat ensemble : le battement de chacun part de la même horloge
+    let rouges = new Map(), sigKo = '';   // rouges : ip -> pris en charge (fixe) ou non
+    const battre = (e) => e.style.setProperty('--bx-phase', '-' + Math.round(performance.now() % 1000) + 'ms');
     const colorerCables = () => {
-      for (const g of svg.querySelectorAll('g.bx-cable')) { const c = M.cables[+g.getAttribute('data-i')]; g.classList.toggle('bx-cable-ko', !!c && (rouges.has(c.a) || rouges.has(c.b))); }
+      for (const g of svg.querySelectorAll('g.bx-cable, g.bx-vm-g')) {
+        const bouts = g.dataset.a ? [g.dataset.a, g.dataset.b] : (c => c ? [c.a, c.b] : [])(M.cables[+g.getAttribute('data-i')]);
+        const ko = bouts.filter(ip => rouges.has(ip));
+        if (ko.length && !g.classList.contains('bx-cable-ko')) battre(g);
+        g.classList.toggle('bx-cable-ko', ko.length > 0);
+        g.classList.toggle('bx-ko-pris', ko.length > 0 && ko.every(ip => rouges.get(ip)));
+      }
     };
     const depuisTx = (t) => { if (!t) return ''; const d = new Date(t), h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); return ' depuis ' + (d.toDateString() === new Date().toDateString() ? h : 'le ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + h); };
     const majPannes = (liste) => {
@@ -1448,11 +1457,12 @@
       const P = calculerPannes(M, new Map(tout.concat(liste || []).map(m => [m.ip, m])));
       const sg = JSON.stringify([P.sources.map(s => [s.ip, s.t, s.coupes.map(x => x.ip)]), [...P.derriere]]);
       if (sg === sigKo) return; sigKo = sg;
-      rouges = new Set([...P.sources.map(s => s.ip), ...P.derriere.keys()]);
       const src = new Map(P.sources.map(s => [s.ip, s]));
+      rouges = new Map([...P.sources.map(s => [s.ip, s.t.pris]), ...[...P.derriere].map(([ip, d]) => [ip, !!(src.get(d) && src.get(d).t.pris)])]);
       const nomN = (n) => n ? (n.titre || nomDe(n.m)) : '';
       for (const [ip, x] of nds) {
         const s = src.get(ip), d = P.derriere.get(ip), pris = s ? s.t.pris : (d && src.get(d) ? src.get(d).t.pris : false);
+        if ((s || d != null) && !x.e.matches('.bx-panne, .bx-impacte')) battre(x.e);
         x.e.classList.toggle('bx-panne', !!s); x.e.classList.toggle('bx-impacte', !s && d != null); x.e.classList.toggle('bx-ko-pris', !!(s || d != null) && pris);
         const vieux = x.e.querySelector(':scope > .bx-ko-tx'); if (vieux) vieux.remove();
         if (s) { const t = el('span', 'bx-ko-tx', 'EN PANNE' + (s.coupes.length ? ' · ' + pl(s.coupes.length, 'équipement coupé', 'équipements coupés') : '')); x.e.append(t); }
@@ -1917,10 +1927,11 @@
         if (c.virtuel) {
           const vv = vis(c.vlans || []), per = 7 * Math.max(1, vv.length);
           const pts = vv.length ? vv.map((v, k) => [coul(v), String(-k * 7)]) : [['var(--bx-vm)', '']];
+          const gVm = document.createElementNS(SVG, 'g'); gVm.setAttribute('class', 'bx-vm-g'); gVm.dataset.a = c.a; gVm.dataset.b = c.b; svg.append(gVm);
           const tracer = (stroke, w, dash, decal) => {
             const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', stroke); p.setAttribute('stroke-width', w);
             p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round'); if (dash) p.setAttribute('stroke-dasharray', dash); if (decal) p.setAttribute('stroke-dashoffset', decal);
-            p.setAttribute('class', 'bx-lien-vm'); svg.append(p);
+            p.setAttribute('class', 'bx-lien-vm'); gVm.append(p);
           };
           tracer('var(--fond-doux)', 6, '');
           for (const [col, dec] of pts) tracer(col, 3.4, '0.1 ' + (per - 0.1), dec);
