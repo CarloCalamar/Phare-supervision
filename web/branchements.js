@@ -647,6 +647,8 @@
           // un autre Mitel du port 7 que Phare range en « téléphone IP » — sans doute une 2e interface de l'autocom)
           const aussi = (Array.isArray(p.machines) ? p.machines : []).filter(x => x && x.ip);
           if (!h || !AUTOCOM.test(String(h.nom || '')) || aussi.some(x => parIp.has(x.ip))) continue;
+          // (lot 264) l'autocom que Phare relève désormais lui-même : sa carte existe, elle prend cette prise
+          if (h.ip && parIp.has(h.ip)) { ajouter(S.ip, p.index, h.ip, null, 'autocom reconnu sur cette prise'); continue; }
           const ip = 'ctrl:' + String(h.mac || h.ip).toLowerCase();
           if (parIp.has(ip)) continue;
           const sv = h.suivi;

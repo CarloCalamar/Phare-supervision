@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.71'
+$script:VERSION_PHARE = '2.72'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -1303,8 +1303,51 @@ if ($muettes.Count) {
         # d'un réseau de téléphonie donné par son préfixe « a.b.c » ('' : pas de convention)
         $estReseauTelephonie = { param([string]$CidrT) [bool](Get-NumeroModele -Modele ([string]$profil.telephonie.reseau) -Valeur $CidrT) }
         $autocomDuReseau = { param([string]$PrefixeT) $nT = Get-NumeroModele -Modele ([string]$profil.telephonie.reseau) -Valeur "$PrefixeT.0/24"; Format-ModeleReseau ([string]$profil.telephonie.autocom) $nT }
-        # les VLAN du profil (FMT : site 1, usagers 29, téléphonie 100) — null : inconnu, rien n'en est déduit
-        $vlUsagers = $profil.vlans.usagers
+        # (lot 264, « faire tout remonter » : la règle du pare-feu « Phare-vers-voix » posée le 11/12, les téléphones répondent) LES
+        # RÉSEAUX DE TÉLÉPHONIE QUI RÉPONDENT SONT RELEVÉS. Pour chaque site, celui que donne la convention (« 10.10.{n}.0/24 » →
+        # « 172.16.{n}.0/24 »), et ceux déclarés « téléphonie » : si l'autocom (.1) ou une passerelle (.150, .254) y répond au ping, il
+        # est rattaché au site et relevé avec lui. Muet (un site sans autocom, les EHPAD), il reste comme avant, sans rien dire.
+        # On essaie deux fois par jour ; un réseau ignoré, ou rangé autrement par l'exploitant, n'est pas touché.
+        $prefixeVoix = ([string]$profil.telephonie.reseau -split '\{n\}')[0]
+        $octetsRouteurVoix = @(@($profil.routeurs.dernierOctet) + @(252, 253, 254) | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ })
+        $prochaineSondeVoix = [datetime]::MinValue
+        $rattacherVoix = {
+            if (-not $prefixeVoix -or -not $inventaire -or -not $inventaire.sites) { return }
+            $cands = @{}
+            foreach ($sV in @($inventaire.sites)) {
+                $nV = Get-NumeroModele -Modele ([string]$profil.telephonie.site) -Valeur ([string]$sV.cidr)
+                $cV = Format-ModeleReseau ([string]$profil.telephonie.reseau) $nV
+                if ($cV) { $cands[$cV] = [string]$sV.cidr }
+            }
+            foreach ($saV in @($sitesAjoutes.Values)) { if ([string]$saV.type -eq 'telephonie' -and $saV.site) { $cands[[string]$saV.cidr] = [string]$saV.site } }
+            foreach ($cV in @($cands.Keys)) {
+                if ($rattach.ContainsKey($cV) -or $reseauxIgnores.Contains($cV) -or @($inventaire.sites | Where-Object { [string]$_.cidr -eq $cV }).Count -or
+                    ($sitesAjoutes.Contains($cV) -and [string]$sitesAjoutes[$cV].type -ne 'telephonie') -or $cV -notmatch '^(\d{1,3}\.){3}0/24$') { $cands.Remove($cV) }
+            }
+            if (-not $cands.Count) { return }
+            $ipsV = @(foreach ($cV in $cands.Keys) { $pV = $cV -replace '0/24$', ''; foreach ($oV in @(1) + $octetsRouteurVoix) { "$pV$oV" } })
+            $resV = Test-PingMulti -Hotes $ipsV -DelaiMs 1200
+            $neufsV = @()
+            foreach ($cV in @($cands.Keys | Sort-Object { [version](($_ -split '/')[0]) })) {
+                $pV = $cV -replace '0/24$', ''
+                if (@($resV.Keys | Where-Object { ([string]$_).StartsWith($pV) -and [int]$resV[$_] -ge 0 }).Count) { $rattach[$cV] = [string]$cands[$cV]; $rattachAutres[$cV] = $true; $neufsV += $cV }
+            }
+            if ($neufsV.Count) {
+                $connu24.Clear()
+                & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); libelle = "Téléphonie : $($neufsV.Count) réseau$(if ($neufsV.Count -gt 1) { 'x' }) qui répond$(if ($neufsV.Count -gt 1) { 'ent' }), relevé$(if ($neufsV.Count -gt 1) { 's' }) avec leur site — $($neufsV -join ', ')"; categorie = 'Relevé'; de = $null; vers = 'info' })
+            }
+        }
+        # le type d'une machine d'un réseau de téléphonie : l'autocom, les passerelles, et le reste — ce que rien d'autre ne désigne —
+        # des téléphones (le pare-feu ouvre 80, 443 et 5060 pour n'importe quelle adresse : les ports n'y disent rien)
+        $typeVoix = {
+            param([string]$IpV, [string]$TypeV)
+            if (-not $prefixeVoix -or -not $IpV.StartsWith($prefixeVoix)) { return $TypeV }
+            if ($autocoms.Contains($IpV)) { return 'Serveur telephonie' }
+            if ([int]($IpV -split '\.')[3] -in $octetsRouteurVoix) { return 'Routeur' }
+            if ($TypeV -in @('Hote', 'Hote (ports fermes)', 'Hote Linux / SSH', 'Serveur web')) { return 'Telephone IP' }
+            return $TypeV
+        }
+        # les VLAN du profil (FMT : site 1, usagers 29, téléphonie 100) — null : inconnu, rien n'en est déduit        $vlUsagers = $profil.vlans.usagers
         $vlansConnus = @(@($profil.vlans.site, $profil.vlans.usagers) | Where-Object { $null -ne $_ -and "$_" -ne '' } | ForEach-Object { [int]$_ })
         $txtVlan = { param($nV) if ($null -ne $nV -and "$nV" -ne '') { " (VLAN $nV)" } else { '' } }
         # La TÉLÉPHONIE (12/11) : les autocoms (Mitel MiVoice 5000). Ils ne répondent
@@ -2315,7 +2358,7 @@ if ($muettes.Count) {
                 if ($resUnifi.avecClients) {
                     try {
                         foreach ($c in $clientsU) {
-                            if (-not $c.filaire -or -not $c.alias -or -not $c.swMac -or -not $c.swPort -or ($c.ip -and $hotes.Contains([string]$c.ip))) { continue }
+                            if (-not $c.filaire -or -not $c.alias -or -not $c.swMac -or -not $c.swPort -or ($c.ip -and $hotes.Contains([string]$c.ip) -and -not $autocoms.Contains([string]$c.ip))) { continue }   # (lot 264) sauf l'autocom
                             $km = [string]$c.swMac; $kp = [string]$c.swPort
                             if (-not $horsPort.ContainsKey($km)) { $horsPort[$km] = @{} }
                             if (-not $horsPort[$km].ContainsKey($kp)) { $horsPort[$km][$kp] = [System.Collections.Generic.List[object]]::new() }
@@ -2865,7 +2908,7 @@ if ($muettes.Count) {
                                 $deA = if ($siteObj) { " de « $($siteObj.nom) »" } else { '' }
                                 if ($declareA) {
                                     & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Site'; cible = $cd; de = $null; vers = 'info'
-                                            libelle = $(if ($genreA -eq 'usager') { "Réseau $cd déclaré réseau usagers$(& $txtVlan $vlUsagers)$deA$quiA : ni relevé ni surveillé" } else { "Réseau $cd déclaré téléphonie$(& $txtVlan $profil.telephonie.vlan)$deA$quiA : non relevé, son autocom est suivi s'il répond" }) })
+                                            libelle = $(if ($genreA -eq 'usager') { "Réseau $cd déclaré réseau usagers$(& $txtVlan $vlUsagers)$deA$quiA : ni relevé ni surveillé" } else { "Réseau $cd déclaré téléphonie$(& $txtVlan $profil.telephonie.vlan)$deA$quiA : relevé avec son site s'il répond, son autocom suivi" }) })
                                 }
                                 else {
                                     # relevé tout de suite : ce qu'il y a dans ce réseau
@@ -2916,7 +2959,7 @@ if ($muettes.Count) {
                         elseif ($cmd.type -eq 'retirer-ajout' -and $cmd.cidr -and $sitesAjoutes.Contains([string]$cmd.cidr)) {
                             $cd = [string]$cmd.cidr; $sa = $sitesAjoutes[$cd]; $tyR = [string]$sa.type
                             $sitesAjoutes.Remove($cd); & $sauverSitesAjoutes
-                            if ($tyR -in @('wifi', 'reseau')) { $rattach.Remove($cd); $rattachAutres.Remove($cd) }
+                            if ($tyR -in @('wifi', 'reseau', 'telephonie')) { $rattach.Remove($cd); $rattachAutres.Remove($cd) }
                             elseif ($tyR -eq 'site' -and $inventaire -and $inventaire.sites) { $inventaire.sites = @($inventaire.sites | Where-Object { [string]$_.cidr -ne $cd }) }
                             # (l'autocom repris de ce réseau part avec lui ; la passe suivante le reprend s'il y a lieu)
                             foreach ($ipT in @($autocoms.Keys)) { if ([string]$autocoms[$ipT].source -eq 'reseau' -and (Test-IpDansCidr -Ip ([string]$ipT) -Cidr $cd)) { $autocoms.Remove($ipT) } }
@@ -3153,6 +3196,11 @@ if ($muettes.Count) {
                 # scans automatiques : enfiler les sous-réseaux dus
                 if ($planif.actif -and -not $pauseDecouverte -and $maintenant -ge $prochainScanAuto) {
                     $prochainScanAuto = $maintenant.AddMinutes([double]$planif.toutesLesMinutes)
+                    # (lot 264) deux fois par jour, les réseaux de téléphonie qui se sont mis à répondre
+                    if (-not $Demo -and $maintenant -ge $prochaineSondeVoix) {
+                        $prochaineSondeVoix = $maintenant.AddHours(12)
+                        try { & $rattacherVoix; $dernierCalculInconnus = [datetime]::MinValue } catch { $Partage.Erreur = "Réseaux de téléphonie : $($_.Exception.Message)" }
+                    }
                     # « annuaire » (ou liste vide) = tous les sous-réseaux de sites connus de l'AD,
                     # pour couvrir TOUT le parc et non une poignée de sous-réseaux figés.
                     $ciblesPlan = if ($Demo) { $sousReseauxLocaux }
@@ -3235,9 +3283,13 @@ if ($muettes.Count) {
                         if (-not $st -and $renommages.Contains([string]$cidrSite) -and [string]$renommages[[string]$cidrSite].nom) { $siteNom = [string]$renommages[[string]$cidrSite].nom }
                         $maintenantIso = (Get-Date).ToString('o')
                         $vus = @{}
+                        $estVoixR = [bool](& $estReseauTelephonie ([string]$scan.cidr))   # (lot 264)
                         foreach ($h in @($scan.hotes)) {
                             $vus[[string]$h.ip] = $true
-                            # surveillance d'office des serveurs — mais pas d'une simple page web ou d'un
+                            # (lot 264) sur la téléphonie, une adresse de switch (.231…) est l'interface voix d'un switch déjà suivi
+                            # sous son adresse à lui : pas une machine de plus
+                            $finR = [int](([string]$h.ip) -split '\.')[3]
+                            if ($estVoixR -and $null -ne $plageSw.debut -and $null -ne $plageSw.fin -and $finR -ge [int]$plageSw.debut -and $finR -le [int]$plageSw.fin) { continue }                            # surveillance d'office des serveurs — mais pas d'une simple page web ou d'un
                             # port de base de données hors des sous-réseaux de serveurs (une imprimante,
                             # une caméra : les surveiller produisait des alertes à chaque extinction)
                             if (-not $hotes.Contains([string]$h.ip)) { $hotes[[string]$h.ip] = [ordered]@{ ip = $h.ip; premierVu = $maintenantIso; surveille = ((Est-Serveur $h.type) -and -not (($h.type -in @('Serveur web', 'Base de donnees')) -and (& $horsZone $h.ip))) } }
@@ -3268,7 +3320,7 @@ if ($muettes.Count) {
                             if ($rec.Contains('pingBloque')) { $rec.Remove('pingBloque') }   # il répond de nouveau au ping
                             # l'adresse suggère un rôle réseau : on sonde en SNMP dans tous les
                             # cas, mais le type n'est forcé que si rien de plus sûr ne le dit
-                            $role = & $roleReseauAdresse $h.ip $scan.cidr
+                            $role = if ($estVoixR) { '' } else { & $roleReseauAdresse $h.ip $scan.cidr }   # (lot 264) pas de rôle d'après une adresse de téléphonie
                             # démenti par le contrôleur UniFi : seul sur sa prise, pas un switch
                             if ($role -in @('switch', 'maitre') -and $rec.Contains('pasUnSwitch')) { $role = '' }
                             if ($role) {
@@ -3321,7 +3373,11 @@ if ($muettes.Count) {
                                 # (lot 101) pas une borne du contrôleur UniFi : celui-ci décide de sa surveillance (Test-SurveillerParUbnt)
                                 if (Test-SurveillerParUbnt $rec) { $rec.surveille = $true; $rec.snmpPrefere = $true }
                                 & $surveillerSiAppelMalade $rec
+                                if ($estVoixR) { $rec.type = & $typeVoix ([string]$h.ip) ([string]$rec.type) }   # (lot 264)
                             }
+                            # (lot 264) rien n'y est surveillé d'office : l'autocom a déjà son contrôle (orange, jamais rouge), et une
+                            # règle de pare-feu retirée ferait tomber quinze réseaux d'un coup
+                            if ($estVoixR -and -not $rec.surveilleManuel) { $rec.surveille = $false }
                         }
                         $muets = [System.Collections.Generic.List[object]]::new()
                         foreach ($ipc in @($hotes.Keys)) {
@@ -3576,6 +3632,7 @@ if ($muettes.Count) {
                             # (lot 117) le nom de son bail DHCP compte aussi, à défaut du sien (conventions de nommage, annuaire)
                             $nt = Resolve-TypeHote -TypePorts $base -Nom (Get-NomPourClassement $rk) -OsParNom $osAD -Snmp $snmpK -RoleReseau $roleK -Documente $docK -HorsZoneServeurs (& $horsZone $ipk) `
                                 -Smb (Get-Preuve $rk 'smb') -Ubnt (Get-Preuve $rk 'ubnt') -Web (Get-Preuve $rk 'web') -Bannieres (Get-Preuve $rk 'bannieres') -Fabricant ([string]$rk.fabricant) -Mac ([string]$rk.mac)
+                            if ($prefixeVoix -and ([string]$ipk).StartsWith($prefixeVoix)) { $nt = & $typeVoix ([string]$ipk) ([string]$nt) }   # (lot 264)
                             # (10/11) Un appareil tenu par le contrôleur UniFi garde le type que le
                             # contrôleur lui donne. Déconnecté, son SNMP « UniFi » ne compte plus :
                             # cette passe le rangeait « Hôte Linux / SSH » d'après son seul port 22

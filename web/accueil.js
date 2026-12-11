@@ -870,13 +870,13 @@
      [clé, le choix, ce que Phare en fait, son nom court dans la liste des réseaux rangés] */
   const NATURES = [
     ['usager', 'un réseau usagers (VLAN 29, box à part)', 'Ni relevé ni surveillé : il paraît sur le plan du site, avec sa box quand elle est vue sur une prise.', 'réseau usagers'],
-    ['telephonie', 'la téléphonie (VLAN 100)', 'Pas relevé — les téléphones ne répondent pas depuis le datacenter ; son autocom (.1) est suivi dès qu’il répond.', 'téléphonie'],
+    ['telephonie', 'la téléphonie (VLAN 100)', 'Relevée avec son site si elle répond depuis le datacenter : ses téléphones s’y rangent, et son autocom (.1) est suivi.', 'téléphonie'],
     ['wifi', 'le Wi-Fi professionnel d’un site', 'Relevé tout de suite ; ses machines se rangent sous le site, en Wi-Fi.', 'Wi-Fi du site'],
     ['reseau', 'un autre réseau d’un site (caméras, scolaire…)', 'Relevé tout de suite ; ses machines se rangent sous le site.', 'réseau du site'],
     ['site', 'un nouveau site (un établissement qui ouvre)', 'Un site de plus sur la carte, relevé tout de suite.', 'site']
   ];
   const natureDe = (cle) => NATURES.find(n => n[0] === cle);
-  const DECLARES = ['usager', 'telephonie'];   // déclarés : ni rattachés ni relevés
+  const DECLARES = ['usager', 'telephonie'];   // déclarés (la téléphonie est relevée si elle répond, lot 264)
   // Ce que Phare propose, sans décider : le VLAN lu d'abord, puis les usages du parc
   // (192.168.x : les box des usagers ; 172.16.x : la téléphonie ; 10.x : un site ou son réseau).
   function natureProbable(r) {
