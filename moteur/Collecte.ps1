@@ -1127,6 +1127,10 @@ function Get-AlertesMachine {
     if (-not $inj -and (Test-ChampDefini $Enreg 'alertesPorts')) {
         foreach ($ap in @($Enreg.alertesPorts)) { if ($ap -and $ap.raison) { $out.Add((_a ([string]$ap.slug) ([string]$ap.gravite) ([string]$ap.raison) $ap.valeur)) } }
     }
+    # (lot 270) les boucles entre switchs (Topologie.ps1, Get-BouclesSwitchs) : deux câbles entre deux switchs, un anneau
+    if (-not $inj -and (Test-ChampDefini $Enreg 'alertesBoucles')) {
+        foreach ($ab in @($Enreg.alertesBoucles)) { if ($ab -and $ab.raison) { $out.Add((_a ([string]$ab.slug) ([string]$ab.gravite) ([string]$ab.raison) $ab.valeur)) } }
+    }
     # Ce que le contrôleur UniFi dit de l'appareil : liaison lente, surchauffe,
     # Wi-Fi, erreurs et coupures de ses ports (Unifi.ps1, Get-AlertesUnifi)
     if (-not $inj -and (Test-ChampDefini $Enreg 'alertesUnifi')) {
@@ -1532,7 +1536,7 @@ $script:CONFIRMATION_DEFAUT = [ordered]@{
     'injoignable-routeur' = 60
     'injoignable' = 180; 'metriques' = 1800; 'non-vu' = 3600
     # (lot 269) une boucle : deux minutes, elle ouvre la pop-up de la télé
-    'port-boucle-*' = 120; 'port-stp-*' = 120
+    'port-boucle-*' = 120; 'port-stp-*' = 120; 'port-double-*' = 120; 'port-anneau-*' = 120   # (lot 270) entre switchs
     'lien-*' = 900; 'ports-charge' = 1800; 'port-charge-*' = 1800; 'port-*' = 600; 'poe' = 600; 'materiel-*' = 300
     # UniFi (02/11) : un appareil qui redémarre renégocie son câble, et une borne
     # a des pointes d'occupation passagères

@@ -887,6 +887,8 @@ body.cmd-en-cours .pouls { opacity: 1; animation: pouls-attente 1s ease-in-out i
 .m-ip-x[data-etat="injoignable"] { color: var(--etat-critique); }
 .m-ip-x[data-etat="injoignable"] .m-ip-vlan { color: var(--etat-critique); }
 .m-ip-x[data-etat="muette"] { opacity: .62; }
+.m-ip-lien { cursor: pointer; width: max-content; }
+.m-ip-lien:hover > span:first-child { text-decoration: underline; text-underline-offset: 2px; }
 .tableau-machines tr.m-espace td { padding: 0; border: 0; }
 .tableau-machines .m-nom { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .tableau-machines .m-nom-t { overflow: hidden; text-overflow: ellipsis; }

@@ -1206,7 +1206,7 @@
     if (/^infra-DOCKER/.test(t)) return 'conteneur';
     if (t === 'ram' || /^compteur-Fichier/.test(t)) return 'memoire';
     if (t === 'cpu' || t === 'certificat') return t;
-    if (/^port-(boucle|stp)-/.test(t)) return 'boucle';
+    if (/^port-(boucle|stp|double|anneau)-/.test(t)) return 'boucle';
     if (/^ports?-charge/.test(t)) return 'charge';
     if (t === 'poe' || /^(port-poe-|unifi-surchauffe|materiel-)/.test(t)) return 'poe';
     if (/^port-/.test(t) || t === 'unifi-lien-lent') return 'ports';
@@ -1245,7 +1245,10 @@
     const par = new Map();
     for (const a of vivesTele(etat)) {
       if (!a.cible) continue;
-      const estRouteur = a.cibleType === 'Routeur' || a.cibleType === 'Pare-feu', dit = popupDit(etat, a.cible, popupCle(a)), non = dit === false;
+      let dit = popupDit(etat, a.cible, popupCle(a));
+      // (lot 270) une boucle entre switchs ne s'inscrit que sur l'un d'eux : la case « Boucle » cochée sur n'importe lequel la montre
+      if (dit !== true && /^port-(double|anneau)-/.test(String(a.type || '')) && String(a.valeur || '').split(/[;~]/).some(t => popupDit(etat, t.split(':')[0], 'boucle') === true)) dit = true;
+      const estRouteur = a.cibleType === 'Routeur' || a.cibleType === 'Pare-feu', non = dit === false;
       if (non && !estRouteur) continue;
       // (lot 91) un conteneur qui ne tourne plus : arrêté (critique) ou en boucle de redémarrage
       const dk = conteneurDe(a);
@@ -1476,6 +1479,9 @@
   function boucleDite(a) {
     const court = (x) => (/(\d+)\s*$/.exec(x) || ['', x])[1], rs = String(a.raison || ''), m = /^Ports (.+?) et (.+?) câblés/.exec(rs);   // (« Gi1/0/19 » : 19, comme sur le plan)
     if (m) return 'ports ' + court(m[1]) + ' et ' + court(m[2]) + ' câblés l’un sur l’autre';
+    const dble = /^Boucle avec (.+?) : /.exec(rs), ann = /^Boucle entre (.+?) : /.exec(rs);   // (lot 270) entre switchs
+    if (dble) return 'plusieurs câbles vers ' + dble[1];
+    if (ann) return 'anneau entre ' + ann[1];
     const num = (/^port-(?:boucle|stp)-(.+)$/.exec(String(a.type || '')) || [])[1] || '';
     return 'port ' + num + (/^port-stp-/.test(String(a.type || '')) ? ' bloqué par le spanning-tree' : ' : un câble revient sur ce même switch');
   }

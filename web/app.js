@@ -1370,6 +1370,19 @@ function reconnaitreAutres(liste) {
       m.reconnu = 'adresse physique d’un routeur — la .' + pr.dernierOctet + ' du réseau est leur adresse partagée';
     }
   }
+  // (lot 270) et leurs adresses physiques sur le Wi-Fi du site (Kerborchis 10.10.141.151 et .152, Lycée-KBZ 10.10.162.152) : muettes sur
+  // tous leurs ports, elles passaient pour des « appareils Wi-Fi ». Le Wi-Fi donne ses adresses à des téléphones : il faut que le VLAN 1
+  // du MÊME site ait, sous le même numéro, une adresse physique de routeur — et que le Wi-Fi ait la sienne, partagée
+  const prW = profilReseau().routeurs || {}, physW = [].concat(prW.physiques || []).map(Number);
+  if (prW.dernierOctet != null) for (const m of liste) {
+    if (m.reseau !== 'Wi-Fi' || m.nom || !m.siteCidr || !(generique(m) || m.type === 'Appareil Wi-Fi') || ports(m).length) continue;
+    const o = String(m.ip || '').split('.'), v1 = String(m.siteCidr).split('/')[0].split('.').slice(0, 3).join('.') + '.';
+    if (o.length !== 4 || !physW.includes(+o[3])) continue;
+    const estR = (ip) => { const x = parIp.get(ip); return !!x && familleDe(x.type) === 'routeurs'; };
+    if (!estR(o.slice(0, 3).join('.') + '.' + prW.dernierOctet) || !estR(v1 + prW.dernierOctet) || !estR(v1 + o[3])) continue;
+    m.typeOrigine = m.typeOrigine || 'Hote (ports fermes)'; m.type = 'Routeur';
+    m.reconnu = 'adresse physique d’un routeur du site sur le Wi-Fi';
+  }
   const horsLigne = (dernierEtat && dernierEtat.unifi && dernierEtat.unifi.horsLigne) || [];
   const TYPE_UNIFI = { uap: 'Borne Wi-Fi', usw: 'Equipement reseau', ugw: 'Routeur', udm: 'Routeur', uxg: 'Routeur' };
   for (const h of horsLigne) {
@@ -1503,7 +1516,13 @@ function familleDe(type) {
    1. les routeurs du Siège, déclarés ci-dessous d'après la configuration que l'exploitant a donnée (le 16/11) ;
    2. les autres sites : le routeur du Wi-Fi est celui dont le réseau est RATTACHÉ au site comme Wi-Fi (reseau = « Wi-Fi »,
       rattachement que l'exploitant gère dans Phare) et qui finit par le même nombre (.150 ↔ .150). Sans équivalent sûr, il
-      reste seul. (Le champ « wifi » du référentiel n'est PAS utilisé : il diverge de Phare et se trompe.) */
+      reste seul. (Le champ « wifi » du référentiel n'est PAS utilisé : il diverge de Phare et se trompe.)
+   (lot 270, « pourquoi ces routeurs ne sont pas fusionnés ? », « et les 172.16 sur les routeurs correspondants aussi »)
+   3. les adresses PHYSIQUES (.151 à .153) vont sous l'adresse partagée (.150) du même site, celles du Wi-Fi comme celles du
+      VLAN 1 : Kerborchis faisait trois lignes pour une seule paire de routeurs ;
+   4. l'adresse de la VOIX (172.16.x) va sous le routeur du même site qui finit par le même nombre ; une .254 (la passerelle)
+      sous l'unique routeur du site. Une adresse de voix qui ne correspond à aucune (172.16.8.220, Massé : un AUTRE boîtier,
+      d'après sa carte) reste sur sa propre ligne, dite « Voix ». */
 // Siège : trois routeurs logiques — l'adresse virtuelle (.150), le nominal (.152) et le secours (.153). Config de « Rtr Nominal » :
 // GigabitEthernet 0/0 10.10.1.152 « LAN SERVEUR », 0/0.22 10.10.131.252 « VLAN WIFI », 0/1 172.16.1.252 « LAN VOIX »,
 // 0/2.11 10.10.101.152 « LAN UTILISATEUR », 0/2.18 10.10.108.152 « LAN ADMINISTRATEUR ». Le secours suit la même logique
@@ -1521,13 +1540,31 @@ function pairesRouteurs() {
     extras.set(a.ip, lst); pris.add(a.ip);
     for (const x of lst) { pris.add(x.ip); if (x.rec && familleDe(x.rec.type) === 'routeurs') cachees.add(x.ip); }
   }
-  const fin = (ip) => String(ip).split('.')[3];
-  for (const w of rs) {
-    if (pris.has(w.ip) || w.reseau !== 'Wi-Fi' || !w.siteCidr) continue;
-    const c = rs.filter(m => !pris.has(m.ip) && m.reseau !== 'Wi-Fi' && m.siteCidr === w.siteCidr && m.cidr === m.siteCidr && fin(m.ip) === fin(w.ip));
-    const vw = (profilReseau().vlans || {}).wifi;   // (lot 170) le VLAN du Wi-Fi d'après le profil (FMT : 22)
-    if (c.length === 1 && !extras.has(c[0].ip)) { extras.set(c[0].ip, [{ ip: w.ip, vlan: vw != null ? 'VLAN ' + vw + ' · Wi-Fi' : 'Wi-Fi', rec: w }]); cachees.add(w.ip); }
+  const fin = (ip) => +String(ip).split('.')[3], tete = (ip) => String(ip).split('.').slice(0, 3).join('.') + '.';
+  const pr = profilReseau().routeurs || {}, phys = [].concat(pr.physiques || []).map(Number), partage = pr.dernierOctet == null ? null : +pr.dernierOctet;
+  const vw = (profilReseau().vlans || {}).wifi, vt = telProfil().vlan;   // (lot 170) les VLAN d'après le profil (FMT : Wi-Fi 22, voix 100)
+  // une adresse physique : .151 à .153 d'un réseau dont la .150 est elle-même un routeur
+  const physique = (m) => { if (partage == null || !phys.includes(fin(m.ip))) return false; const p = parIp.get(tete(m.ip) + partage); return !!p && familleDe(p.type) === 'routeurs'; };
+  const principaux = new Map(), autres = [];
+  for (const m of rs) {
+    if (pris.has(m.ip) || !m.siteCidr) continue;
+    const voix = estIpTelephonie(m.ip), wifi = m.reseau === 'Wi-Fi', ph = physique(m);
+    if (!voix && !wifi && !ph && m.cidr === m.siteCidr) { if (!principaux.has(m.siteCidr)) principaux.set(m.siteCidr, []); principaux.get(m.siteCidr).push(m); }
+    else if (voix || wifi || ph) autres.push({ m, voix, wifi, ph });
   }
+  for (const x of autres) {
+    const ps = principaux.get(x.m.siteCidr) || [], o = x.ph ? partage : fin(x.m.ip);
+    let c = ps.filter(p => fin(p.ip) === o);
+    if (!c.length && x.voix && o === 254) c = ps;
+    if (c.length !== 1) continue;
+    const vlan = x.voix ? 'Voix' + (vt != null ? ' · VLAN ' + vt : '')
+      : x.wifi ? (x.ph ? 'Wi-Fi · physique' : vw != null ? 'VLAN ' + vw + ' · Wi-Fi' : 'Wi-Fi')
+      : 'VLAN 1 · physique';
+    if (!extras.has(c[0].ip)) extras.set(c[0].ip, []);
+    extras.get(c[0].ip).push({ ip: x.m.ip, vlan, rec: x.m, physique: x.ph, rang: x.voix ? 3 : x.wifi ? (x.ph ? 2 : 1) : 0 });
+    cachees.add(x.m.ip);
+  }
+  for (const l of extras.values()) if (l.some(x => x.rang)) l.sort((a, b) => (a.rang || 0) - (b.rang || 0) || fin(a.ip) - fin(b.ip));
   return { extras, cachees };
 }
 // hauteur d'une ligne de l'onglet des routeurs : une ligne de 17 px par adresse, jamais moins que deux (le pas de base)
@@ -2486,8 +2523,13 @@ function ligneMachine(m, cles, rang) {
     };
     const lst = P.extras.get(m.ip) || [];
     c1.textContent = ''; c1.classList.add('m-ip-deux'); tr.classList.add('m-deux');
-    c1.append(m.reseau === 'Wi-Fi'
+    const vTel = telProfil().vlan;
+    c1.append(estIpTelephonie(m.ip)
+      ? unVlan(m.ip, 'Voix' + (vTel != null ? ' · VLAN ' + vTel : ''), 'Adresse sur le réseau de la téléphonie — aucun routeur du site ne porte le même numéro')
+      : m.reseau === 'Wi-Fi'
       ? unVlan(m.ip, 'VLAN 22 · Wi-Fi', 'Adresse du routeur sur le Wi-Fi (VLAN 22) — son adresse du VLAN 1 n’est pas relevée')
+      : lst.some(x => x.physique && x.rang === 0)
+      ? unVlan(m.ip, 'VLAN 1 · partagée', 'Adresse partagée (VRRP) : deux routeurs se relaient derrière elle — si l’un tombe, l’autre la reprend. Leurs adresses propres sont en dessous.')
       : unVlan(m.ip, 'VLAN 1', 'Adresse du routeur sur le réseau principal (VLAN 1)'));
     for (const x of lst) {
       const r = x.rec, jour = r && r.dernierVu && (Date.now() - Date.parse(r.dernierVu)) < 86400000;
@@ -2497,6 +2539,8 @@ function ligneMachine(m, cles, rang) {
       else if (jour) { etatX = 'injoignable'; suite = ' · HS'; titre += 'ne répond pas (elle répondait il y a moins d’un jour)'; }
       else { etatX = 'muette'; suite = ' · pas vue'; titre += 'ne répond pas à Phare' + (r.dernierVu ? ' depuis le ' + new Date(r.dernierVu).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : ' (jamais vue)') + ' — réseau peut-être fermé au serveur'; }
       const l = unVlan(x.ip, x.vlan, titre, etatX, suite); l.classList.add('m-ip-x'); c1.append(l);
+      // (lot 270) l'adresse réunie n'a plus de ligne à elle dans cet onglet : un clic dessus ouvre SA fiche
+      if (r && !modeMenage()) { l.classList.add('m-ip-lien'); l.title = titre + ' — clic : sa fiche'; l.onclick = (e) => { e.stopPropagation(); ouvrirHote(r); }; }
     }
     const h = hauteurRouteur(lst.length + 1); if (h > 56) tr.style.height = h + 'px';
   }
@@ -7485,6 +7529,7 @@ function libelleIncident(i) {
   if (/^disque-/.test(t)) return 'Disque ' + t.slice(7) + ' presque plein';
   if (/^service-/.test(t)) return 'Service arrêté : ' + t.slice(8);
   if (/^lien-/.test(t)) return 'Liaison dégradée';
+  if (/^port-(boucle|stp|double|anneau)-/.test(t)) return 'Boucle sur le réseau';
   if (/^port-/.test(t)) return 'Port ' + t.slice(5) + ' hors service';
   if (/^infra-/.test(t)) return 'Contrôle en défaut';
   return t || 'incident';

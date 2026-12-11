@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.76'
+$script:VERSION_PHARE = '2.77'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -473,6 +473,8 @@ if ($muettes.Count) {
 
         # topologie et santé des ports (lecture profonde des switchs, 15 min)
         $topoPrec = @{}; $detailSwitch = @{}; $fdbSwitch = @{}; $topoProchain = @{}
+        # (lot 270) les ports des switchs UniFi à leur dernière lecture, et le dernier calcul des boucles entre switchs
+        $portsUnifiLus = @{}; $bouclesVues = Get-Date
         $topoEnVol = [System.Collections.Generic.List[object]]::new()
         # Équipements que les switchs voient en LLDP sans que le relevé les
         # connaisse, recalculés après chaque lecture de switch. Les vingt
@@ -1973,7 +1975,7 @@ if ($muettes.Count) {
                     # rien d'autre que le contrôleur ne connaissait cette adresse : elle disparaît
                     $autre = ($rd.Contains('services') -and @($rd.services).Count) -or $rd.Contains('smb') -or $rd.Contains('web')
                     if (-not $autre) { $hotes.Remove($ipD); return }
-                    foreach ($cle in @('unifi', 'etatSource', 'mac', 'mesureOk', 'alertesUnifi', 'prisesPostes')) { if ($rd.Contains($cle)) { $rd.Remove($cle) } }
+                    foreach ($cle in @('unifi', 'etatSource', 'mac', 'mesureOk', 'alertesUnifi', 'alertesBoucles', 'prisesPostes')) { if ($rd.Contains($cle)) { $rd.Remove($cle) } }
                     if ($rd.Contains('snmp') -and $rd.snmp -and [string]$rd.snmp.source -eq 'unifi') { $rd.Remove('snmp') }
                     # son nom et son type redeviennent ceux que le relevé lui trouve
                     if (-not $rd.nomManuel) {
@@ -2390,6 +2392,7 @@ if ($muettes.Count) {
                     if ([string]$ap.etat -in @('deconnecte', 'battement-perdu', 'isole') -and $Partage.Switchs.ContainsKey([string]$ap.ip)) { continue }
                     try { & $lienRouteur ([string]$ap.ip) $pu.sante $pu.resume } catch {}   # (lot 191)
                     $rs.portsResume = $pu.resume
+                    $portsUnifiLus[[string]$ap.ip] = @($pu.sante)   # (lot 270)
                     if ($pu.poe) { $rs.poe = $pu.poe } elseif ($rs.Contains('poe')) { $rs.Remove('poe') }
                     $Partage.Switchs[[string]$ap.ip] = ([ordered]@{ ip = [string]$ap.ip; resume = $pu.resume; poe = $pu.poe; materiel = $null; voisins = @(); vlans = @($ap.vlans | Where-Object { $_ }); ports = @($pu.sante) } | ConvertTo-Json -Depth 6 -Compress)
                     $ph = $precUnifi[[string]$ap.mac]
@@ -5653,7 +5656,17 @@ if ($muettes.Count) {
                 $actives = [System.Collections.Generic.List[object]]::new()
                 # (une borne n'est pas surveillée une à une, mais ce que le contrôleur
                 # UniFi en dit — câble lent, Wi-Fi saturé — vaut une alerte)
-                foreach ($rec in @($hotes.Values | Where-Object { $_.surveille -or $_.Contains('alertesUnifi') })) {
+                # (lot 270, « ajoute entre tous les switchs ») les boucles entre switchs, une fois par minute, d'après les dernières lectures.
+                # Après un redémarrage, une boucle connue le reste vingt minutes : le temps que chaque switch ait été relu
+                if (($maintenant - $bouclesVues).TotalSeconds -ge 60) {
+                    $bouclesVues = $maintenant
+                    try {
+                        $bcl = Get-BouclesSwitchs -Details $detailSwitch -Unifi $portsUnifiLus -Hotes $hotes
+                        foreach ($ipB in @($bcl.Keys)) { $hotes[$ipB].alertesBoucles = @($bcl[$ipB]) }
+                        if (($maintenant - $voisinsDepuis).TotalMinutes -ge 20) { foreach ($hB in @($hotes.Values)) { if ($hB.Contains('alertesBoucles') -and -not $bcl.ContainsKey([string]$hB.ip)) { $hB.Remove('alertesBoucles') } } }
+                    } catch { $Partage.Erreur = "Boucles entre switchs : $($_.Exception.Message)" }
+                }
+                foreach ($rec in @($hotes.Values | Where-Object { $_.surveille -or $_.Contains('alertesUnifi') -or $_.Contains('alertesBoucles') })) {
                     $met = if ($rec.Contains('metriques')) { $rec.metriques } else { $null }
                     foreach ($a in (Get-AlertesMachine -Enreg $rec -Metriques $met -Seuils $seuils -Maintenant $maintenant -Ouvertes $alertes)) { $actives.Add($a) }
                 }

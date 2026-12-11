@@ -281,7 +281,7 @@ $script:TravailTopologie = {
         return $m
     }
 
-    $r = [ordered]@{ atteignable = $false; erreur = $null; sysName = ''; ports = @(); fdb = @{}; arp = @{}; voisins = @(); poe = $null; materiel = $null; duree = 0 }
+    $r = [ordered]@{ atteignable = $false; erreur = $null; sysName = ''; ports = @(); fdb = @{}; arp = @{}; voisins = @(); poe = $null; materiel = $null; stp = $false; duree = 0 }
     $t0 = Get-Date
     try {
         # Patience à la PREMIÈRE requête seulement : un 2530 assoupi met
@@ -328,6 +328,21 @@ $script:TravailTopologie = {
 
         # table d'adresses MAC -> index d'interface
         $bp = _col '1.3.6.1.2.1.17.1.4.1.2' { param($e) [int](_num $e) }
+        # (lot 270, « ajoute entre tous les switchs » : les boucles) l'état de chaque prise dans le spanning-tree (BRIDGE-MIB,
+        # dot1dStpPortState : 1 coupée, 2 bloquée, 3 écoute, 4 apprentissage, 5 passante, 6 en défaut) : une prise bloquée dont le
+        # lien est actif, c'est le câble en trop d'une boucle — le contrôleur UniFi le dit des siens, les HP jamais jusqu'ici
+        $stpEtat = _col '1.3.6.1.2.1.17.2.15.1.3' { param($e) [int](_num $e) }
+        if ($stpEtat.Count) {
+            $stpIfx = @{}
+            foreach ($kb in $stpEtat.Keys) { $ifxS = if ($bp.ContainsKey([string]$kb)) { [string]$bp[[string]$kb] } else { [string]$kb }; $stpIfx[$ifxS] = [int]$stpEtat[$kb] }
+            foreach ($pS in $r.ports) { if ($stpIfx.ContainsKey([string]$pS.index)) { $pS.stp = switch ($stpIfx[[string]$pS.index]) { 1 { 'disabled' } 2 { 'blocking' } 3 { 'listening' } 4 { 'learning' } 5 { 'forwarding' } 6 { 'broken' } default { '' } } } }
+            $r.stp = $true
+        }
+        # une prise d'un agrégat (HP « Trk1 », LACP) n'est plus un port du pont — son agrégat l'est : deux câbles voulus, pas une boucle
+        if ($bp.Count -ge 4) {
+            $pontIfx = @{}; foreach ($ib in $bp.Values) { $pontIfx[[string]$ib] = $true }
+            foreach ($pS in $r.ports) { if ($pS.up -and -not $pontIfx.ContainsKey([string]$pS.index)) { $pS.lag = $true } }
+        }
         $fdbT = _table '1.3.6.1.2.1.17.7.1.2.2.1.2' 4000
         if ($fdbT.Count -eq 0) { $fdbT = _table '1.3.6.1.2.1.17.4.3.1.2' 4000 }
         $fdb = @{}
@@ -599,6 +614,7 @@ function Get-SanteSwitch {
                 erreursH = $(if ($null -ne $errH) { [int][math]::Round($errH) } else { $null })
                 erreursTotal = [uint64]$p.erreursIn
                 macs = $n; uplink = $uplink; borne = $borne; boucle = $boucle
+                stp = [string]$p.stp; lag = $(if ($p.lag) { $true } else { $null })   # (lot 270) membre d'un agrégat HP (Trk)
                 voisin = $(if ($nomVoisin.Count) { [string]$nomVoisin[0] } else { '' }); nbVoisins = $vs.Count
                 voisinIp = $(if ($ipVoisin.Count) { $ipVoisin[0] } else { '' })
                 # plusieurs voisins LLDP sur une même prise, ou plusieurs appareils
@@ -844,6 +860,11 @@ function Get-AlertesPorts {
             # une seule alerte pour la paire
             $res.Add(@{ slug = "port-boucle-$($p.index)"; gravite = 'alerte'; raison = "Ports $($p.nom) et $($p.boucle) câblés l'un sur l'autre : boucle sur le même switch (le spanning-tree en bloque normalement un — câble à retirer)"; valeur = $p.nom })
         }
+        # (lot 270) bloquée par le spanning-tree sans être reliée à ce même switch : un câble en trop ailleurs sur le réseau, ou un lien
+        # de secours voulu, que l'on prend en charge — comme pour les switchs UniFi (Unifi.ps1)
+        elseif (-not $p.boucle -and [string]$p.stp -in 'blocking', 'broken') {
+            $res.Add(@{ slug = "port-stp-$($p.index)"; gravite = 'alerte'; raison = "$lib bloqué par le spanning-tree (STP) : un câble forme une boucle sur le réseau — câble en trop à retirer, ou lien de secours voulu"; valeur = $p.nom })
+        }
         if ($p.duplex -eq 'half' -and $p.vitesse -ge 100) {
             $res.Add(@{ slug = "port-duplex-$($p.index)"; gravite = 'alerte'; raison = "$lib en half-duplex à $($p.vitesse) Mb/s — négociation à vérifier"; valeur = $p.vitesse })
         }
@@ -881,6 +902,115 @@ function Get-AlertesPorts {
         }
     }
     return $res.ToArray()
+}
+
+# LES BOUCLES ENTRE SWITCHS (lot 270, « ajoute entre tous les switchs, ça va de pair »), d'après ce que chaque switch voit au bout de
+# ses prises (LLDP des HP, contrôleur UniFi) : deux câbles entre les deux mêmes switchs sans agrégat, ou un anneau de trois switchs et
+# plus. Le spanning-tree le dirait, mais une trentaine de switchs HP n'en publient aucun (mesuré le 11/12) : chez eux, rien ne bloque
+# un câble en trop. Pour ne jamais crier au loup :
+#   - un lien ne compte que si les DEUX switchs se voient l'un l'autre sur une prise active ;
+#   - une prise qui en voit plusieurs (un petit switch muet entre eux) ne compte pas : on y verrait de faux anneaux ;
+#   - les prises d'un agrégat comptent pour une ;
+#   - une boucle que le spanning-tree tient déjà (une prise bloquée sur le chemin) a déjà son alerte, « port-stp ».
+# -Details : ip -> lecture d'un switch SNMP (voisins, sante) ; -Unifi : ip -> les ports d'un switch UniFi ; -Hotes : le magasin.
+# Rend ip -> @( @{ slug; gravite; raison; valeur } ). valeur : les câbles en cause, « ip:prise~ip:prise;… » (le plan les fait clignoter).
+function Get-BouclesSwitchs {
+    param([hashtable]$Details, [hashtable]$Unifi, $Hotes)
+    Set-StrictMode -Off
+    $res = @{}
+    $tous = @(@($Details.Keys) + @($Unifi.Keys) | Where-Object { $_ -and $Hotes.Contains([string]$_) } | Sort-Object { try { [version]$_ } catch { [version]'0.0' } } -Unique)
+    if ($tous.Count -lt 2) { return $res }
+    $macNorm = { param($x) $h = ([string]$x -replace '[^0-9A-Fa-f]', '').ToLowerInvariant(); if ($h.Length -eq 12) { $h } else { '' } }
+    $court = { param($x) (([string]$x -split '\.')[0]).Trim().ToLowerInvariant() }
+    $estSw = @{}; $parMac = @{}; $parNom = @{}; $nomDe = @{}
+    foreach ($ip in $tous) {
+        $estSw[$ip] = $true; $h = $Hotes[$ip]
+        $mc = & $macNorm $h.mac; if ($mc) { $parMac[$mc] = $ip }
+        $nc = & $court $h.nom; if ($nc -and $nc -notmatch '^\d+$') { if ($parNom.ContainsKey($nc)) { $parNom[$nc] = '' } else { $parNom[$nc] = $ip } }
+        $nomDe[$ip] = if ($h.nom -and [string]$h.nom -notmatch '^\d+\.\d+\.\d+\.\d+$') { ([string]$h.nom -split '\.')[0] } else { $ip }
+    }
+    $quelSwitch = { param($de, $vIp, $vMac, $vNom)
+        $c = [System.Collections.Generic.List[string]]::new()
+        if ($vIp -and $estSw.ContainsKey([string]$vIp)) { $c.Add([string]$vIp) }
+        $m1 = & $macNorm $vMac; if ($m1 -and $parMac.ContainsKey($m1)) { $c.Add([string]$parMac[$m1]) }
+        if (-not $c.Count) { $n1 = & $court $vNom; if ($n1 -and $parNom.ContainsKey($n1) -and $parNom[$n1]) { $c.Add([string]$parNom[$n1]) } }
+        foreach ($x in $c) { if ($x -ne $de) { $x } }
+    }
+    # 1. ce que chaque prise active voit : switch -> prise -> les switchs voisins
+    $vus = @{}; $prise = @{}
+    foreach ($ip in $tous) {
+        $vus[$ip] = @{}; $prise[$ip] = @{}
+        if ($Unifi.ContainsKey($ip)) {
+            foreach ($p in @($Unifi[$ip])) {
+                if (-not $p -or -not $p.up -or $p.borne) { continue }
+                $k = [string]$p.index; $prise[$ip][$k] = $p
+                foreach ($x in @(& $quelSwitch $ip $p.voisinIp $p.voisinMac $p.voisin)) { if (-not $vus[$ip].ContainsKey($k)) { $vus[$ip][$k] = @{} }; $vus[$ip][$k][$x] = $true }
+            }
+        }
+        else {
+            $d = $Details[$ip]
+            foreach ($p in @($d.sante)) { if ($p -and $p.up) { $prise[$ip][[string]$p.index] = $p } }
+            foreach ($v in @($d.voisins)) {
+                if (-not $v -or $v.telephone -or $v.borne) { continue }
+                $k = [string]$v.ifIndex
+                if (-not $prise[$ip].ContainsKey($k)) { continue }
+                foreach ($x in @(& $quelSwitch $ip $v.ip $v.mac $v.nom)) { if (-not $vus[$ip].ContainsKey($k)) { $vus[$ip][$k] = @{} }; $vus[$ip][$k][$x] = $true }
+            }
+        }
+    }
+    # 2. les liens vus des deux côtés ; une prise qui en garde plusieurs est écartée
+    $voit = { param($a, $b) foreach ($k in $vus[$a].Keys) { if ($vus[$a][$k].ContainsKey($b)) { return $true } }; return $false }
+    foreach ($a in $tous) {
+        foreach ($k in @($vus[$a].Keys)) {
+            foreach ($b in @($vus[$a][$k].Keys)) { if (-not (& $voit $b $a)) { $vus[$a][$k].Remove($b) } }
+            if ($vus[$a][$k].Count -ge 2) { $vus[$a].Remove($k) }
+        }
+    }
+    $prisesVers = { param($a, $b) @(foreach ($k in $vus[$a].Keys) { if ($vus[$a][$k].ContainsKey($b)) { [int]$k } }) | Sort-Object }
+    $aretes = [System.Collections.Generic.List[object]]::new()
+    $rang = @{}; for ($i = 0; $i -lt $tous.Count; $i++) { $rang[$tous[$i]] = $i }
+    foreach ($a in $tous) {
+        $voisinsDe = @(foreach ($k in $vus[$a].Keys) { $vus[$a][$k].Keys }) | Where-Object { $rang[$_] -gt $rang[$a] } | Sort-Object { $rang[$_] } -Unique
+        foreach ($b in @($voisinsDe)) {
+            if (-not $b) { continue }
+            $pa = @(& $prisesVers $a $b); $pb = @(& $prisesVers $b $a)
+            if ($pa.Count -and $pb.Count) { $aretes.Add(@{ a = $a; b = $b; pa = $pa; pb = $pb }) }
+        }
+    }
+    $bloquee = { param($e) foreach ($k in $e.pa) { if ([string]$prise[$e.a][[string]$k].stp -in 'blocking', 'discarding', 'broken') { return $true } }
+        foreach ($k in $e.pb) { if ([string]$prise[$e.b][[string]$k].stp -in 'blocking', 'discarding', 'broken') { return $true } }; return $false }
+    $distinctes = { param($ip, $l) @($l | ForEach-Object { $q = $prise[$ip][[string]$_]; if ($q.lag) { 'lag' } elseif ($q.agregat) { "a$($q.agregat.maitre)" } else { "p$_" } } | Select-Object -Unique).Count }
+    $nomPrise = { param($ip, $k) $n = [string]$prise[$ip][[string]$k].nom; if ($n) { $n } else { [string]$k } }
+    $liens = { param($es) (@($es | ForEach-Object { $e = $_; for ($n = 0; $n -lt [math]::Max($e.pa.Count, $e.pb.Count); $n++) { "$($e.a):$($e.pa[[math]::Min($n, $e.pa.Count - 1)])~$($e.b):$($e.pb[[math]::Min($n, $e.pb.Count - 1)])" } }) -join ';') }
+    $poser = { param($ip, $slug, $raison, $valeur) if (-not $res.ContainsKey($ip)) { $res[$ip] = @() }; $res[$ip] += @{ slug = $slug; gravite = 'alerte'; raison = $raison; valeur = $valeur } }
+    # 3. deux câbles entre les deux mêmes switchs
+    foreach ($e in $aretes) {
+        if ((& $distinctes $e.a $e.pa) -lt 2 -or (& $distinctes $e.b $e.pb) -lt 2 -or (& $bloquee $e)) { continue }
+        $pl = { param($ip, $l) 'ports ' + (@($l | ForEach-Object { & $nomPrise $ip $_ }) -join ' et ') }
+        & $poser $e.a "port-double-$($e.pa[-1])" "Boucle avec $($nomDe[$e.b]) : plusieurs câbles relient les deux switchs sans être agrégés ($(& $pl $e.a $e.pa) ici, $(& $pl $e.b $e.pb) là-bas) — câble en trop à retirer" (& $liens @($e))
+    }
+    # 4. un anneau : le lien qui ferme un chemin déjà tracé
+    $parent = @{}; foreach ($ip in $tous) { $parent[$ip] = $ip }
+    $racine = { param($x) while ($parent[$x] -ne $x) { $x = $parent[$x] }; $x }
+    $arbre = @{}
+    foreach ($e in $aretes) {
+        $ra = & $racine $e.a; $rb = & $racine $e.b
+        if ($ra -ne $rb) {
+            $parent[$ra] = $rb
+            foreach ($s in @(@($e.a, $e.b), @($e.b, $e.a))) { if (-not $arbre.ContainsKey($s[0])) { $arbre[$s[0]] = [System.Collections.Generic.List[object]]::new() }; $arbre[$s[0]].Add(@{ vers = $s[1]; e = $e }) }
+            continue
+        }
+        # le chemin de l'un à l'autre dans l'arbre, plus ce lien : l'anneau
+        $file = [System.Collections.Generic.Queue[string]]::new(); $file.Enqueue($e.a); $dOu = @{ $e.a = $null }
+        while ($file.Count) { $x = $file.Dequeue(); if ($x -eq $e.b) { break }; foreach ($s in @($arbre[$x])) { if ($s -and -not $dOu.ContainsKey($s.vers)) { $dOu[$s.vers] = @{ de = $x; e = $s.e }; $file.Enqueue($s.vers) } } }
+        if (-not $dOu.ContainsKey($e.b)) { continue }
+        $noeuds = [System.Collections.Generic.List[string]]::new(); $anneau = [System.Collections.Generic.List[object]]::new(); $anneau.Add($e)
+        $x = $e.b; $noeuds.Add($x); while ($dOu[$x]) { $anneau.Add($dOu[$x].e); $x = $dOu[$x].de; $noeuds.Add($x) }
+        if (@($anneau | Where-Object { & $bloquee $_ }).Count) { continue }
+        $noms = @($noeuds | Sort-Object { try { [version]$_ } catch { [version]'0.0' } } | ForEach-Object { $nomDe[$_] })
+        & $poser $e.a "port-anneau-$($e.pa[-1])" "Boucle entre $($noms[0..($noms.Count - 2)] -join ', ') et $($noms[-1]) : leurs câbles forment un anneau — un câble en trop à retirer" (& $liens @($anneau))
+    }
+    return $res
 }
 
 # Les alertes de PRISE d'un switch, triées (05/11). Une prise où n'est branché
