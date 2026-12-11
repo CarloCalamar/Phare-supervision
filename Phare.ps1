@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.73'
+$script:VERSION_PHARE = '2.74'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -6312,6 +6312,23 @@ if ($muettes.Count) {
                     consommables = $consoEtat
                     # commune de chaque site réglée par l'exploitant (carte de l'accueil)
                     communesSites = $communesSites
+                    # (lot 266, « toutes les bornes et tous les switchs que j'ai, plutôt que les UniFi ») ceux d'une AUTRE marque, que le
+                    # contrôleur ne connaît pas (HP, Aruba, Aerohive…) : l'accueil les ajoute aux siens. Muet depuis plus d'une semaine et
+                    # non surveillé, il a sans doute été retiré : compté à part (« anciens »), pas « hors ligne ».
+                    parcAutres = $(
+                        $parcA = [ordered]@{ bornes = [ordered]@{ total = 0; enLigne = 0; anciens = 0; horsLigne = [System.Collections.Generic.List[object]]::new() }; switchs = [ordered]@{ total = 0; enLigne = 0; anciens = 0; horsLigne = [System.Collections.Generic.List[object]]::new() } }
+                        $limiteA = (Get-Date).AddDays(-7)
+                        foreach ($hA in @($hotes.Values)) {
+                            $cleA = switch ([string]$hA.type) { 'Borne Wi-Fi' { 'bornes' } 'Equipement reseau' { 'switchs' } default { '' } }
+                            if (-not $cleA -or [string]$hA.etatSource -eq 'unifi' -or $hA.horsService) { continue }
+                            $gA = $parcA[$cleA]; $etA = [string]$hA.etat
+                            if ($etA -eq 'ok') { $gA.total++; $gA.enLigne++; continue }
+                            if ($etA -ne 'injoignable') { continue }
+                            $vuA = ConvertTo-DateLue $hA.dernierVu
+                            if (-not $hA.surveille -and (-not $vuA -or $vuA -lt $limiteA)) { $gA.anciens++; continue }
+                            $gA.total++; $gA.horsLigne.Add([ordered]@{ ip = [string]$hA.ip; nom = $(if ($hA.nom) { ([string]$hA.nom -split '\.')[0] } else { [string]$hA.ip }); site = [string]$hA.site })
+                        }
+                        $parcA)
                     # contrôleur UniFi : lu ou non, combien d'appareils, et l'erreur s'il y en a une
                     unifi = $etatUnifi
                     securite = $etatSecurite

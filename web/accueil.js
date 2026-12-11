@@ -319,14 +319,17 @@
      sur les sites ») : vert ce qui est en ligne, rouge ce qui est hors ligne,
      orange l'appareil adopté que le contrôleur ne gère plus (erreur d'adoption).
      Les hors ligne sont nommés AVEC leur site — un switch jamais renommé
-     s'appelle comme son modèle — et s'ils fonctionnent encore. */
+     s'appelle comme son modèle — et s'ils fonctionnent encore.
+     (lot 266, « toutes les bornes et tous les switchs que j'ai, plutôt que les UniFi ») et avec eux ceux des autres
+     marques (HP, Aruba, Aerohive…), que Phare suit lui-même : etat.parcAutres. */
   function rendreTuilesUnifi(etat) {
-    const u = etat.unifi || {}, horsLigne = u.horsLigne || [];
+    const u = etat.unifi || {}, horsLigne = u.horsLigne || [], parc = etat.parcAutres || {};
     const aRegler = [].concat(u.aRegler || []).filter(Boolean);
-    const bilan = (idCarte, idAnneau, en, tot, typeU, unite, pluriel, fem, libre) => {
+    const bilan = (idCarte, idAnneau, enU, totU, typeU, unite, pluriel, fem, libre, cleParc) => {
+      const au = parc[cleParc] || {}, en = enU + (+au.enLigne || 0), tot = totU + (+au.total || 0);
       const carte = $a(idCarte); if (!carte) return;
       const resume = carte.querySelector('.bi-resume');
-      if (!u.actif || !u.lu) {
+      if ((!u.actif || !u.lu) && !(+au.total)) {
         titreBilan(carte, 'inconnu', '—'); carte.querySelector('.bi-glyphe').textContent = '';
         resume.textContent = !u.actif ? 'Contrôleur UniFi non relié.' : 'Lecture du contrôleur…';
         return;
@@ -337,10 +340,10 @@
       if (hs) { etatB = hs / tot > 0.1 ? 'critique' : 'alerte'; titre = hs + ' hors ligne'; }
       else if (regler.length) { etatB = 'alerte'; titre = regler.length + ' en erreur d’adoption'; }
       else if (!tot) titre = 'Aucun' + (fem ? 'e' : '') + ' ' + unite;
-      if (!u.ok && etatB === 'ok') etatB = 'alerte';
+      if (u.actif && u.lu && !u.ok && etatB === 'ok') etatB = 'alerte';
       titreBilan(carte, etatB, titre);
       const nomme = (x) => (x.nom || x.mac || x.ip) + (x.site ? ' (' + x.site + ')' : '');
-      const hl = horsLigne.filter(h => h.typeUnifi === typeU);
+      const hl = horsLigne.filter(h => h.typeUnifi === typeU).concat(Array.isArray(au.horsLigne) ? au.horsLigne : []);
       // (lot 107) des hors ligne, d'abord leurs noms, groupés par site (« AP1901, AP1903 (Siege Administrateur) ») : le
       // titre dit déjà combien, l'anneau sur combien — la tuile coupait la phrase avant les noms
       const bouts = hl.length ? [] : [en + ' sur ' + tot + ' en ligne'];
@@ -355,14 +358,15 @@
       if (libre) bouts.push(libre);
       if (regler.length && hs) bouts.push(regler.length + ' en erreur d’adoption');
       if (regler.length) bouts.push((hs ? '' : 'à régler\u00a0: ') + regler.slice(0, 2).map(nomme).join(' ; '));
-      if (!u.ok) bouts.unshift('contrôleur injoignable, chiffres de la dernière lecture');
+      if (u.actif && u.lu && !u.ok) bouts.unshift('contrôleur UniFi injoignable, chiffres de la dernière lecture');
       const phrase = bouts.join(' · ') + '.';
       if (resume.textContent !== phrase) resume.textContent = phrase;
-      carte.title = phrase;
+      const anc = +au.anciens || 0;
+      carte.title = phrase + (+au.total ? '\n' + totU + ' UniFi, ' + au.total + ' d’une autre marque.' : '') + (anc ? '\n' + anc + ' ancien' + (fem ? 'ne' : '') + (anc > 1 ? 's' : '') + ', muet' + (fem ? 'te' : '') + (anc > 1 ? 's' : '') + ' depuis plus d’une semaine : sans doute retiré' + (fem ? 'e' : '') + (anc > 1 ? 's' : '') + ', pas compté' + (fem ? 'e' : '') + (anc > 1 ? 's' : '') + '.' : '');
     };
     const cl = +u.clientsWifi || 0;
-    bilan('#bilanBornes', '#biAnneauBornes', +u.bornesEnLigne || 0, +u.bornesTotal || 0, 'uap', 'borne', 'bornes', true, nb(cl) + ' appareil' + (cl > 1 ? 's' : '') + ' connecté' + (cl > 1 ? 's' : ''));
-    bilan('#bilanSwitchs', '#biAnneauSwitchs', +u.switchsEnLigne || 0, +u.switchsTotal || 0, 'usw', 'switch', 'switchs', false, '');
+    bilan('#bilanBornes', '#biAnneauBornes', +u.bornesEnLigne || 0, +u.bornesTotal || 0, 'uap', 'borne', 'bornes', true, nb(cl) + ' appareil' + (cl > 1 ? 's' : '') + ' connecté' + (cl > 1 ? 's' : ''), 'bornes');
+    bilan('#bilanSwitchs', '#biAnneauSwitchs', +u.switchsEnLigne || 0, +u.switchsTotal || 0, 'usw', 'switch', 'switchs', false, '', 'switchs');
   }
   /* Les datacenters n'ont plus de tuile en haut (12/11, sa demande) : ils se
      lisent dans la santé de l'infrastructure et sur la carte. La phrase d'état,
@@ -749,9 +753,12 @@
   };
   const voirUnifi = (typeU, famille) => () => {
     const hl = (((dernier && dernier.unifi) || {}).horsLigne || []).filter(h => h.typeUnifi === typeU);
-    const lies = hl.filter(h => h.adresse);
-    const info = hl.length ? 'Hors ligne pour le contrôleur UniFi : ' + hl.map(decrireHorsLigne).join(' · ') : '';
-    filtrerMachines(lies.length ? 'injoignable' : '', false, info, 'unifi', famille);
+    // (lot 266) ceux des autres marques aussi : la liste entière, ou les injoignables s'il y en a
+    const autresHl = [].concat((((dernier && dernier.parcAutres) || {})[typeU === 'uap' ? 'bornes' : 'switchs'] || {}).horsLigne || []);
+    const lies = hl.filter(h => h.adresse).concat(autresHl);
+    const info = [hl.length ? 'Hors ligne pour le contrôleur UniFi : ' + hl.map(decrireHorsLigne).join(' · ') : '',
+      autresHl.length ? 'Ne répond' + (autresHl.length > 1 ? 'ent' : '') + ' plus : ' + autresHl.map(h => h.nom + (h.site ? ' (' + h.site + ')' : '')).join(', ') : ''].filter(Boolean).join(' · ');
+    filtrerMachines(lies.length ? 'injoignable' : '', false, info, '', famille);
   };
   // les deux tuiles UniFi : leur liste ; rien hors ligne mais un appareil en erreur d'adoption : sa fiche
   const clicUnifi = (typeU, famille, total, enLigne) => () => {
@@ -1564,7 +1571,7 @@
      famille de machines (imprimantes, onduleurs, NAS… : sans alerte / en tout, comme les serveurs). 8 au plus, dans
      l'ordre choisi, retenus pour le compte (app.js, rondsPrefs). Au mur (mode télé), rien ne bouge : la télé emprunte
      trois de ces cartes et les remet à leur place ; l'ordre est réappliqué à l'état suivant. */
-  const RONDS_ORIGINE = [['sites', '#bilanSites', 'Sites et liaisons'], ['serveurs', '#bilanServeurs', 'Serveurs'], ['bornes', '#bilanBornes', 'Bornes UniFi'], ['switchs', '#bilanSwitchs', 'Switchs UniFi'], ['docker', '#bilanConteneurs', 'Docker']];
+  const RONDS_ORIGINE = [['sites', '#bilanSites', 'Sites et liaisons'], ['serveurs', '#bilanServeurs', 'Serveurs'], ['bornes', '#bilanBornes', 'Bornes Wi-Fi'], ['switchs', '#bilanSwitchs', 'Switchs'], ['docker', '#bilanConteneurs', 'Docker']];
   const RONDS_DEFAUT = RONDS_ORIGINE.map(r => r[0]);
   const RONDS_MAX = 8;
   // (« Serveurs » a sa tuile ; « Toutes » et « Disparus » ne disent rien en rond)
