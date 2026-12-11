@@ -463,11 +463,32 @@ function Test-IdentifiantsAnnuaire {
             if (-not $l.ok) { return @{ ok = $false; motif = (Get-MotifRefusAd $l.message) } }
             $rd = @(Find-Ldap $cx -Base '' -Portee base -Attributs @('defaultNamingContext'))
             $base = Get-AttributLdap $rd[0] 'defaultNamingContext'
-            $u = @(Find-Ldap $cx -Base $base -Filtre "(&(objectCategory=person)(sAMAccountName=$court))" -Attributs @('displayName', 'distinguishedName'))
+            # (lot 277, revue du 11/12) LE COMPTE QUI S'EST CONNECTÉ, pas un homonyme. La liaison se fait avec l'identité tapée
+            # (« alice@fmt.bzh », « FMT\alice », ou « alice » complété du domaine) ; le compte était ensuite cherché par son seul
+            # nom court (sAMAccountName = alice). Si l'adresse de connexion (UPN) d'un compte X commence comme le nom court d'un
+            # compte Y, X entrait sous le nom de Y, avec les groupes de Y. On suit l'ordre de l'annuaire : l'UPN exact d'abord ;
+            # à défaut, l'UPN implicite (nom court @ domaine de l'annuaire) ; « DOMAINE\nom » : le nom court.
+            $attrsU = @('displayName', 'distinguishedName', 'sAMAccountName', 'userPrincipalName')
+            $u = @()
+            if ($ident -match '^(.+)@([^@]+)$') {
+                $prefU = $Matches[1]; $suffU = $Matches[2].ToLowerInvariant()
+                $escI = $ident -replace '\\', '\5c' -replace '\(', '\28' -replace '\)', '\29' -replace '\*', '\2a'
+                $u = @(Find-Ldap $cx -Base $base -Filtre "(&(objectCategory=person)(userPrincipalName=$escI))" -Attributs $attrsU)
+                if (-not $u.Count) {
+                    $dnsBase = (@([regex]::Matches([string]$base, '(?i)DC=([^,]+)') | ForEach-Object { $_.Groups[1].Value }) -join '.').ToLowerInvariant()
+                    $dnsConf = ([string]$Parametres.domaine).ToLowerInvariant()
+                    if ($prefU -ieq $court -and ($suffU -eq $dnsBase -or ($dnsConf -and $suffU -eq $dnsConf))) {
+                        $u = @(Find-Ldap $cx -Base $base -Filtre "(&(objectCategory=person)(sAMAccountName=$court))" -Attributs $attrsU)
+                    }
+                }
+            }
+            else { $u = @(Find-Ldap $cx -Base $base -Filtre "(&(objectCategory=person)(sAMAccountName=$court))" -Attributs $attrsU) }
             if (-not $u.Count) { return @{ ok = $false; motif = 'Compte introuvable dans l''annuaire' } }
             $dnU = $u[0].dn
             $nom = Get-AttributLdap $u[0] 'displayName'
-            if (-not $nom) { $nom = $court }
+            $samU = Get-AttributLdap $u[0] 'sAMAccountName'
+            $idU = if ($samU) { $samU } else { $court }
+            if (-not $nom) { $nom = $idU }
             if ($Groupe) {
                 $escG = $Groupe -replace '\\', '\5c' -replace '\(', '\28' -replace '\)', '\29' -replace '\*', '\2a'
                 $g = @(Find-Ldap $cx -Base $base -Filtre "(&(objectCategory=group)(cn=$escG))" -Attributs @('cn'))
@@ -477,7 +498,7 @@ function Test-IdentifiantsAnnuaire {
                 $m = @(Find-Ldap $cx -Base $base -Filtre "(&(distinguishedName=$escU)(memberOf:1.2.840.113556.1.4.1941:=$esc))" -Attributs @('cn'))
                 if (-not $m.Count) { return @{ ok = $false; motif = "Accès réservé aux membres du groupe « $Groupe »" } }
             }
-            return @{ ok = $true; nom = $nom; identifiant = $court }
+            return @{ ok = $true; nom = $nom; identifiant = $idU }
         }
         catch { $derniere = $_.Exception.Message }
         finally { Close-Ldap $cx }

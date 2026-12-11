@@ -15,11 +15,88 @@
 # La session (cookie) est gardée d'un cycle à l'autre ; on ne se reconnecte que
 # si le contrôleur la refuse, pour ne pas remplir son journal de connexions.
 #
-# Le certificat du contrôleur est auto-signé : il n'est pas vérifié (réseau
-# interne, lecture seule). Le mot de passe ne quitte jamais le serveur.
+# Le certificat du contrôleur est auto-signé : aucune autorité ne le garantit.
+# (lot 277, revue du 11/12) Il est donc ÉPINGLÉ : retenu à la première lecture
+# (donnees/unifi-certificat.json), puis exigé — un autre est refusé AVANT que le
+# compte et son mot de passe ne partent, sauf renouvellement à l'échéance (le
+# retenu expire dans les 30 jours). Un contrôleur mis à jour qui change de
+# certificat s'accepte d'un clic (Réglages › Tâches planifiées, ligne UniFi).
+# Jusqu'ici, n'importe quel serveur qui répondait à son adresse recevait le compte.
 #Requires -Version 7.2
 
-$script:UnifiSession = $null   # @{ client; base; url; utilisateur }
+$script:UnifiSession = $null   # @{ client; base; url; utilisateur; empreinte; vu }
+
+# Le contrôle du certificat, en C# : la poignée de main TLS de HttpClient peut se faire sur un autre fil, où un bloc de
+# script PowerShell n'a pas d'espace d'exécution (même raison que PhareTls, Glpi.ps1). Sans ce type — compilation
+# impossible —, la lecture se fait comme avant, sans contrôle : elle ne doit pas s'arrêter pour autant.
+if (-not ('PhareEpingle' -as [type])) {
+    try {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Net.Http;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+public sealed class PhareCertVu
+{
+    public string Empreinte = "";
+    public DateTime Fin = DateTime.MinValue;
+    public DateTime Debut = DateTime.MinValue;
+    public string Sujet = "";
+    public bool Refuse;
+    public bool Renouvele;
+}
+public static class PhareEpingle
+{
+    // attendue : SHA-256 du certificat retenu (vide : première rencontre, acceptée et retenue par l'appelant) ;
+    // finAttendue (UTC) : son échéance — un AUTRE certificat n'est accepté que si elle tombe dans les 30 jours.
+    public static Func<HttpRequestMessage, X509Certificate2, X509Chain, SslPolicyErrors, bool> Validateur(string attendue, DateTime finAttendue, PhareCertVu vu)
+    {
+        return (m, cert, chaine, erreurs) =>
+        {
+            if (cert == null) { vu.Refuse = true; return false; }
+            string e = Convert.ToHexString(SHA256.HashData(cert.RawData));
+            lock (vu) { vu.Empreinte = e; vu.Fin = cert.NotAfter.ToUniversalTime(); vu.Debut = cert.NotBefore.ToUniversalTime(); vu.Sujet = cert.Subject; }
+            if (string.IsNullOrEmpty(attendue)) return true;
+            if (string.Equals(e, attendue, StringComparison.OrdinalIgnoreCase)) { vu.Refuse = false; return true; }
+            if (finAttendue != DateTime.MinValue && finAttendue < DateTime.UtcNow.AddDays(30)) { vu.Renouvele = true; vu.Refuse = false; return true; }
+            vu.Refuse = true; return false;
+        };
+    }
+}
+'@ -ErrorAction Stop
+    }
+    catch { }
+}
+
+# Les paramètres de lecture : le certificat retenu (empreinte, échéance) vient du collecteur (unifi-certificat.json)
+function Get-FinRetenueUnifi {
+    param($Parametres)
+    $f = [datetime]::MinValue
+    if ($Parametres -and $Parametres.empreinteFin) { try { $f = ([datetimeoffset]::Parse([string]$Parametres.empreinteFin, [Globalization.CultureInfo]::InvariantCulture)).UtcDateTime } catch { $f = [datetime]::MinValue } }
+    return $f
+}
+
+# Ce que la dernière connexion a vu du certificat du contrôleur, pour le collecteur (il retient, renouvelle ou refuse)
+$script:UnifiDernierVu = $null   # le PhareCertVu de la dernière connexion tentée (réussie ou refusée)
+function Get-CertUnifiVu {
+    $v = $script:UnifiDernierVu
+    if (-not $v -or -not $v.Empreinte) { return $null }
+    return @{ empreinte = [string]$v.Empreinte; fin = $v.Fin.ToString('o'); debut = $v.Debut.ToString('o'); sujet = [string]$v.Sujet; refuse = [bool]$v.Refuse; renouvele = [bool]$v.Renouvele }
+}
+
+# La décision du collecteur, une fois la lecture rendue. $Retenu : le certificat retenu (ou $null) ; $Vu : Get-CertUnifiVu.
+# Rend @{ retenu; quoi = '' | 'premier' | 'renouvele' | 'refuse' }.
+function Update-CertificatUnifi {
+    param($Retenu, $Vu)
+    Set-StrictMode -Off
+    if (-not $Vu -or -not $Vu.empreinte) { return @{ retenu = $Retenu; quoi = '' } }
+    if ($Vu.refuse) { return @{ retenu = $Retenu; quoi = 'refuse' } }
+    $nouveau = [ordered]@{ empreinte = [string]$Vu.empreinte; fin = [string]$Vu.fin; debut = [string]$Vu.debut; sujet = [string]$Vu.sujet; le = (Get-Date).ToString('o') }
+    if (-not $Retenu -or -not $Retenu.empreinte) { return @{ retenu = $nouveau; quoi = 'premier' } }
+    if ([string]$Retenu.empreinte -ne [string]$Vu.empreinte) { return @{ retenu = $nouveau; quoi = 'renouvele' } }
+    return @{ retenu = $Retenu; quoi = '' }
+}
 
 # Codes de modèle les plus courants -> nom commercial (le contrôleur ne donne que le code).
 $script:MODELES_UNIFI = @{
@@ -115,14 +192,22 @@ function Connect-ControleurUnifi {
     $util = [string]$Parametres.utilisateur
     $mdp = [string]$Parametres.motDePasse
     if (-not $util -or -not $mdp) { throw "compte du contrôleur incomplet (unifi.utilisateur / unifi.motDePasse)" }
+    $empAttendue = if ($Parametres.empreinte) { ([string]$Parametres.empreinte).ToUpperInvariant() } else { '' }
     $s = $script:UnifiSession
-    if ($s -and $s.url -eq $url -and $s.utilisateur -eq $util) { return $s }
+    # (lot 277) une session ouverte avec un autre certificat retenu (premier retenu, accepté d'un clic) est refaite
+    if ($s -and $s.url -eq $url -and $s.utilisateur -eq $util -and [string]$s.empreinte -eq $empAttendue) { return $s }
+    if ($s) { try { $s.client.Dispose() } catch {}; $script:UnifiSession = $null }
 
     $gestion = [System.Net.Http.HttpClientHandler]::new()
     $gestion.CookieContainer = [System.Net.CookieContainer]::new()
     $gestion.UseCookies = $true
-    # certificat auto-signé du contrôleur : non vérifié (réseau interne, lecture seule)
-    $gestion.ServerCertificateCustomValidationCallback = [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
+    # (lot 277) certificat auto-signé du contrôleur : épinglé (voir l'en-tête) ; sans le type compilé, accepté comme avant
+    $vu = $null
+    if ('PhareEpingle' -as [type]) {
+        $vu = [PhareCertVu]::new(); $script:UnifiDernierVu = $vu
+        $gestion.ServerCertificateCustomValidationCallback = [PhareEpingle]::Validateur($empAttendue, (Get-FinRetenueUnifi $Parametres), $vu)
+    }
+    else { $gestion.ServerCertificateCustomValidationCallback = [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator }
     $client = [System.Net.Http.HttpClient]::new($gestion)
     $client.Timeout = [TimeSpan]::FromSeconds(15)
     $corps = @{ username = $util; password = $mdp; rememberMe = $false } | ConvertTo-Json -Compress
@@ -130,14 +215,22 @@ function Connect-ControleurUnifi {
     # UniFi OS d'abord, contrôleur autonome ensuite
     foreach ($essai in @(@{ login = '/api/auth/login'; base = '/proxy/network' }, @{ login = '/api/login'; base = '' })) {
         $contenu = [System.Net.Http.StringContent]::new($corps, [Text.Encoding]::UTF8, 'application/json')
-        $rep = $client.PostAsync($url + $essai.login, $contenu).GetAwaiter().GetResult()
+        try { $rep = $client.PostAsync($url + $essai.login, $contenu).GetAwaiter().GetResult() }
+        catch {
+            $client.Dispose()
+            if ($vu -and $vu.Refuse) {
+                $att = $empAttendue; $pre = [string]$vu.Empreinte
+                throw "certificat du contrôleur changé : connexion refusée avant l'envoi du compte (empreinte retenue $($att.Substring(0, [math]::Min(16, $att.Length)))…, présentée $($pre.Substring(0, [math]::Min(16, $pre.Length)))…, valable jusqu'au $($vu.Fin.ToLocalTime().ToString('dd/MM/yyyy'))). Contrôleur mis à jour ? Acceptez son nouveau certificat dans Réglages › Tâches planifiées, ligne « Contrôleur UniFi »"
+            }
+            throw
+        }
         $code = [int]$rep.StatusCode
         if ($code -eq 404) { $rep.Dispose(); continue }
         if ($code -eq 401 -or $code -eq 403) { $rep.Dispose(); $client.Dispose(); throw "identifiants refusés par le contrôleur (HTTP $code)" }
         if ($code -eq 429) { $rep.Dispose(); $client.Dispose(); throw "le contrôleur limite les connexions (HTTP 429) : nouvel essai plus tard" }
         if (-not $rep.IsSuccessStatusCode) { $rep.Dispose(); $client.Dispose(); throw "connexion au contrôleur impossible (HTTP $code)" }
         $rep.Dispose()
-        $script:UnifiSession = @{ client = $client; base = $url + $essai.base; url = $url; utilisateur = $util }
+        $script:UnifiSession = @{ client = $client; base = $url + $essai.base; url = $url; utilisateur = $util; empreinte = $empAttendue; vu = $vu }
         return $script:UnifiSession
     }
     $client.Dispose()

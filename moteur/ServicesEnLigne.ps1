@@ -227,7 +227,8 @@ function Read-StatutService {
                 $incidents.Add([ordered]@{ id = [string]$i.id; titre = [string]$i.name; titreFr = (Get-TitreFrancais ([string]$i.name)); impact = $impact; statut = (Get-StatutServiceFr ([string]$i.status))
                     debut = (ConvertTo-IsoStatut $i.created_at); publie = (ConvertTo-IsoStatut $i.created_at); maj = (ConvertTo-IsoStatut $i.updated_at); suite = ''
                     actuel = $(if ($corpsMaj.Length -gt 600) { $corpsMaj.Substring(0, 600) + '…' } else { $corpsMaj }); touches = @($comps | Select-Object -First 12)
-                    lien = $(if ($i.shortlink) { [string]$i.shortlink } else { [string]$Source.page })
+                    # (lot 277) le lien vient de la page de statut de l'éditeur : https seulement (un « javascript: » deviendrait un lien de la page)
+                    lien = $(if ([string]$i.shortlink -match '^https://[^\s"<>]+$') { [string]$i.shortlink } else { [string]$Source.page })
                     aCote = [bool]$aCote; alerte = ((-not $aCote) -and [int]$script:RANG_IMPACT[$impact] -ge $seuil) })
             }
         }

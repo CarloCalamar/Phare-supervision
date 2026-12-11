@@ -21,8 +21,8 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.78'
-$script:DATE_VERSION = '2026-11-30'
+$script:VERSION_PHARE = '2.79'
+$script:DATE_VERSION = '2026-12-11'
 $Racine = $PSScriptRoot
 
 # (lot 197) LA DÉMONSTRATION (moteur/Demo.ps1) : un parc inventé, ses données à part (donnees-demo/, jamais mêlées à
@@ -275,10 +275,11 @@ $collecte = {
         # la lecture du contrôleur UniFi : les appareils, la version (une fois l'heure), les clients — rien d'autre ne part
         $script:TravailUnifi = @'
 param($P, $avecClients, $avecVersion)
-$r = @{ apps = @(); clients = @(); version = $null; erreur = ''; erreurClients = $null; avecClients = [bool]$avecClients }
-try { $r.apps = @(Get-AppareilsUnifi -Parametres $P) } catch { $r.erreur = [string]$_.Exception.Message; return $r }
+$r = @{ apps = @(); clients = @(); version = $null; erreur = ''; erreurClients = $null; avecClients = [bool]$avecClients; cert = $null }
+try { $r.apps = @(Get-AppareilsUnifi -Parametres $P) } catch { $r.erreur = [string]$_.Exception.Message; try { $r.cert = Get-CertUnifiVu } catch {}; return $r }
 if ($avecVersion) { try { $r.version = Get-VersionControleurUnifi -Parametres $P } catch {} }
 if ($avecClients) { try { $r.clients = @(Get-ClientsUnifi -Parametres $P) } catch { $r.erreurClients = "clients du contrôleur : $($_.Exception.Message)" } }
+try { $r.cert = Get-CertUnifiVu } catch {}   # (lot 277) le certificat vu, que le collecteur retient ou renouvelle
 $r
 '@
         $ouvrierUnifi = $null   # créé au premier besoin (un parc sans contrôleur n'en a pas)
@@ -447,9 +448,13 @@ if ($muettes.Count) {
             $json = (@($hotes.Values) | ConvertTo-Json -Depth 8 -AsArray)
             if ($json -ne $Partage.Machines) { $Partage.Machines = $json; $Partage.MachinesVersion++ }
         }
+        # (lot 277) l'heure de la dernière écriture de hotes.json : la salve de ping (toutes les 35 s environ) ne la réécrit plus
+        # à chaque fois — 5,5 Mo, 13 Go par jour sur le disque du serveur —, seulement quand une machine change d'état, et au
+        # moins toutes les 5 minutes. La page, elle, est servie de la mémoire à chaque salve, comme avant.
+        $ecritureHotes = @{ le = [datetime]::MinValue }
         $sauverHotes = {
             & $publierMachines
-            try { [IO.File]::WriteAllText("$cheminHotes.tmp", $Partage.Machines); [IO.File]::Move("$cheminHotes.tmp", $cheminHotes, $true) }
+            try { [IO.File]::WriteAllText("$cheminHotes.tmp", $Partage.Machines); [IO.File]::Move("$cheminHotes.tmp", $cheminHotes, $true); $ecritureHotes.le = Get-Date }
             catch { $Partage.Erreur = "Sauvegarde machines : $($_.Exception.Message)" }
         }
         & $sauverHotes
@@ -666,11 +671,24 @@ if ($muettes.Count) {
         $nscpEnVol = $null; $nscpProchain = (Get-Date).AddMinutes(8)
 
         # --- supervision avancée : métriques (volatiles) + magasin d'alertes (persisté) ---
-        $sMet = if ($Config.PSObject.Properties.Name -contains 'metriques' -and $Config.metriques) { $Config.metriques } else { [pscustomobject]@{ actif = $true; cadenceSec = 300; delaiSec = 8; concurrence = 4; protocole = 'Dcom' } }
-        $seuils = if ($Config.PSObject.Properties.Name -contains 'alertes' -and $Config.alertes) { $Config.alertes } else { [pscustomobject]@{ disqueAlertePct = 10; disqueCritiquePct = 5; ramAlertePct = 90; ramCritiquePct = 97; cpuAlertePct = 95; nonVuJours = 3; snmpCommunaute = '' } }
+        # (lot 277, revue du 11/12) une section de config.json qui ne donne qu'une PARTIE des réglages garde les valeurs par
+        # défaut des autres. Avant, elle remplaçait les défauts en bloc : un seuil absent valait $null, et « 40 -gt $null » est
+        # vrai — une section « alertes » réduite à { "disqueAlertePct": 15 } donnait, sur une machine saine, « Mémoire saturée :
+        # 40 % » en critique, « Processeur à 12 % » et « Non vu depuis quelques secondes », et taisait le disque critique (essai
+        # sur Get-AlertesMachine). Une valeur donnée, même 0 ou false, est gardée ; seule une clé absente ou nulle est complétée.
+        $completerSection = {
+            param($Valeur, $Defaut)
+            $r = [ordered]@{}
+            foreach ($p in $Defaut.PSObject.Properties) { $r[$p.Name] = $p.Value }
+            if ($Valeur -is [System.Collections.IDictionary]) { foreach ($k in @($Valeur.Keys)) { if ($null -ne $Valeur[$k]) { $r[[string]$k] = $Valeur[$k] } } }
+            elseif ($null -ne $Valeur) { foreach ($p in $Valeur.PSObject.Properties) { if ($null -ne $p.Value) { $r[$p.Name] = $p.Value } } }
+            [pscustomobject]$r
+        }
+        $sMet = & $completerSection $(if ($Config.PSObject.Properties.Name -contains 'metriques') { $Config.metriques }) ([pscustomobject]@{ actif = $true; cadenceSec = 300; delaiSec = 8; concurrence = 4; protocole = 'Dcom' })
+        $seuils = & $completerSection $(if ($Config.PSObject.Properties.Name -contains 'alertes') { $Config.alertes }) ([pscustomobject]@{ disqueAlertePct = 10; disqueCritiquePct = 5; ramAlertePct = 90; ramCritiquePct = 97; cpuAlertePct = 95; nonVuJours = 3; snmpCommunaute = '' })
         $commSnmp = if ($seuils.PSObject.Properties.Name -contains 'snmpCommunaute' -and $seuils.snmpCommunaute) { [string]$seuils.snmpCommunaute } else { 'public' }
         # agents NSClient++ déjà déployés sur le parc : source principale des métriques
-        $sAgent = if (($Config.PSObject.Properties.Name -contains 'agent') -and $Config.agent) { $Config.agent } else { [pscustomobject]@{ actif = $true; port = 12489; delaiMs = 1500; motDePasse = ''; lecteurs = @('C', 'D', 'E', 'F') } }
+        $sAgent = & $completerSection $(if ($Config.PSObject.Properties.Name -contains 'agent') { $Config.agent }) ([pscustomobject]@{ actif = $true; port = 12489; delaiMs = 1500; motDePasse = ''; lecteurs = @('C', 'D', 'E', 'F') })   # (lot 277) complétée de même
         $mdpAgent = if (($sAgent.PSObject.Properties.Name -contains 'motDePasse') -and $sAgent.motDePasse) { [string]$sAgent.motDePasse } else { '' }
         $portAgent = if (($sAgent.PSObject.Properties.Name -contains 'port') -and $sAgent.port) { [int]$sAgent.port } else { 12489 }
         # (lot 155) LES ACCÈS RÉGLÉS DEPUIS LA PAGE ($Partage.Acces, posé par le serveur web : donnees/acces.json, sinon
@@ -690,6 +708,44 @@ if ($muettes.Count) {
         }
         $lecteursAgent = if (($sAgent.PSObject.Properties.Name -contains 'lecteurs') -and @($sAgent.lecteurs).Count) { @($sAgent.lecteurs) } else { @('C', 'D', 'E', 'F') }
         $estWindows = { param($t) $t -in @('Machine Windows', 'Serveur Windows', 'Poste Windows', 'Controleur de domaine', 'Base de donnees', 'Serveur web', 'Hote') }
+        # (lot 277, revue du 11/12) LE PREMIER CONTACT AVEC UN AGENT NSClient++. Le mot de passe des agents — le même pour tous
+        # les serveurs — partait vers tout agent jamais lu, quel que soit son certificat : une machine posée sur le réseau, le
+        # port 12489 ouvert et prise pour un serveur Windows, l'aurait reçu. Un agent JAMAIS LU ne le reçoit plus que si sa
+        # machine est un ordinateur de l'annuaire ET que le DNS la place à cette adresse (le nom de l'annuaire résout vers
+        # elle) — sans annuaire configuré : si le DNS confirme dans les deux sens (l'adresse a ce nom, le nom a cette adresse) —,
+        # ou si on lui a fait confiance depuis sa fiche. Les agents déjà lus (empreinte retenue, ou déjà lus en clair) ne
+        # changent pas. Une décision est gardée une heure par adresse ; l'annuaire pas encore lu (démarrage) : on attend.
+        $confianceAgents = @{}
+        $agentDeConfiance = {
+            param($r)
+            $ipC = [string]$r.ip
+            $cC = $confianceAgents[$ipC]
+            if ($cC -and ((Get-Date) - $cC.le).TotalMinutes -lt 60) { return $cC }
+            $nomC = ([string]$r.nom).Trim().TrimEnd('.').ToLowerInvariant()
+            $courtC = ($nomC -split '\.')[0]
+            $resC = @{ ok = $false; attendre = $false; motif = ''; le = Get-Date }
+            $avecAnnuaire = [bool]($sAnn -and @($sAnn.serveurs | Where-Object { $_ }).Count)
+            $resoudre = { param($n) $l = @(); try { $tR = [System.Net.Dns]::GetHostAddressesAsync([string]$n); if ($tR.Wait(2000)) { $l = @($tR.Result | ForEach-Object { $_.ToString() }) } } catch {}; $l }
+            if ($osAD.Count) {
+                if (-not $nomC) { $resC.motif = 'machine sans nom' }
+                elseif (-not ($osAD.ContainsKey($nomC) -or $osAD.ContainsKey($courtC))) { $resC.motif = 'machine absente de l''annuaire' }
+                else {
+                    $domC = if ($sAnn -and $sAnn.domaine) { ([string]$sAnn.domaine).Trim().ToLowerInvariant() } else { '' }
+                    $fqC = if ($nomC.Contains('.')) { $nomC } elseif ($domC) { "$courtC.$domC" } else { $courtC }
+                    if (@(& $resoudre $fqC) -contains $ipC) { $resC.ok = $true } else { $resC.motif = "le DNS ne place pas $fqC à cette adresse" }
+                }
+            }
+            elseif ($avecAnnuaire) { $resC.attendre = $true; return $resC }   # l'annuaire n'est pas encore lu : rien n'est décidé
+            else {
+                $nomPtr = ''
+                try { $tP = [System.Net.Dns]::GetHostEntryAsync($ipC); if ($tP.Wait(2000)) { $nomPtr = [string]$tP.Result.HostName } } catch {}
+                if (-not $nomPtr -or $nomPtr -eq $ipC) { $resC.motif = 'son adresse n''a pas de nom dans le DNS' }
+                elseif (@(& $resoudre $nomPtr) -contains $ipC) { $resC.ok = $true }
+                else { $resC.motif = "le DNS ne confirme pas $nomPtr à cette adresse" }
+            }
+            $confianceAgents[$ipC] = $resC
+            return $resC
+        }
         # (lot 72) un serveur Linux n'a pas d'agent NSClient++ : sa mémoire, son processeur et ses disques se lisent en
         # SNMP (snmpd, Host-Resources-MIB) — le même bloc `metriques` que l'agent, donc les mêmes alertes et jauges
         $estLinuxSnmp = { param($t) $t -in @('Serveur Linux', 'Hote Linux / SSH') }
@@ -1597,6 +1653,26 @@ if ($muettes.Count) {
         if ($Demo -and $env:PHARE_UNIFI_ESSAI -eq '1' -and $sUnifi -and $sUnifi.url) { $unifiActif = $true }
         $unifiCadence = if ($sUnifi -and $sUnifi.cadenceSec) { [math]::Max(30, [int]$sUnifi.cadenceSec) } else { 120 }
         $derniereUnifi = [datetime]::MinValue
+        # (lot 277, revue du 11/12) LE CERTIFICAT RETENU DU CONTRÔLEUR (Unifi.ps1, PhareEpingle) : donnees/unifi-certificat.json,
+        # passé à chaque lecture ; un autre est refusé avant l'envoi du compte, sauf renouvellement à l'échéance. Refusé : la
+        # tâche « Contrôleur UniFi » propose de l'accepter (commande unifi-certificat).
+        $cheminCertUnifi = Join-Path $dossierDonnees 'unifi-certificat.json'
+        $certUnifi = $null; $certUnifiRefuse = $false
+        if ([IO.File]::Exists($cheminCertUnifi)) { try { $certUnifi = [IO.File]::ReadAllText($cheminCertUnifi) | ConvertFrom-Json -DateKind String } catch { $certUnifi = $null } }
+        $sauverCertUnifi = {
+            try {
+                if ($certUnifi -and $certUnifi.empreinte) { [IO.File]::WriteAllText("$cheminCertUnifi.tmp", ($certUnifi | ConvertTo-Json)); [IO.File]::Move("$cheminCertUnifi.tmp", $cheminCertUnifi, $true) }
+                elseif ([IO.File]::Exists($cheminCertUnifi)) { [IO.File]::Delete($cheminCertUnifi) }
+            } catch { $Partage.Erreur = "Certificat du contrôleur UniFi : $($_.Exception.Message)" }
+        }
+        # les paramètres d'une lecture : la section unifi de config.json, plus le certificat retenu
+        $parametresUnifi = {
+            $oP = [ordered]@{}
+            if ($sUnifi) { foreach ($pP in $sUnifi.PSObject.Properties) { $oP[$pP.Name] = $pP.Value } }
+            $oP.empreinte = if ($certUnifi -and $certUnifi.empreinte) { [string]$certUnifi.empreinte } else { '' }
+            $oP.empreinteFin = if ($certUnifi -and $certUnifi.fin) { [string]$certUnifi.fin } else { '' }
+            [pscustomobject]$oP
+        }
         $pingUnifi = @{}   # (lot 263) ip d'un appareil UniFi choisi pour la fenêtre de la télé -> son dernier ping réussi
         # les compteurs des ports de chaque appareil (Get-AlertesUnifi), et la
         # lecture des clients du contrôleur : toutes les dix minutes, elle suffit
@@ -1931,6 +2007,7 @@ if ($muettes.Count) {
         }
         $lireUnifi = {
             try {
+                $etatChangeU = $false   # (lot 277) un appareil a changé d'état : hotes.json est écrit à la fin de la lecture
                 # (lot 186) ce que l'ouvrier UniFi a lu ($resUnifi) : la lecture n'a plus lieu ici, dans le tour
                 if ($resUnifi.erreur) { throw [string]$resUnifi.erreur }
                 $apps = @($resUnifi.apps)
@@ -2107,7 +2184,9 @@ if ($muettes.Count) {
                     # l'appareil ne répond plus ; une mise à jour, un provisionnement ou
                     # une adoption en cours sont passagers et l'appareil, lui, est vivant
                     $connecte = ($ap.etat -notin @('deconnecte', 'battement-perdu', 'isole'))
+                    $avantEtatU = [string]$rec.etat
                     $rec.etat = if ($connecte) { 'ok' } else { 'injoignable' }
+                    if ($avantEtatU -ne [string]$rec.etat) { $etatChangeU = $true }   # (lot 277) écrit tout de suite (fin de la lecture)
                     $rec.etatSource = 'unifi'
                     if ($connecte) { $rec.dernierVu = $maintenantU; $rec.mesureOk = $maintenantU; if ($rec.Contains('reponduLe')) { $rec.Remove('reponduLe') } }
                     $rec.unifi = [ordered]@{
@@ -2442,7 +2521,9 @@ if ($muettes.Count) {
                 $etatUnifi.switchsTotal = $switchsU.Count
                 $etatUnifi.switchsEnLigne = @($switchsU | Where-Object { $_.etat -notin @('deconnecte', 'battement-perdu', 'isole') }).Count
                 $etatUnifi.clientsWifi = [int](@($bornesU | ForEach-Object { [int]$_.clients }) | Measure-Object -Sum).Sum
-                & $sauverHotes
+                # (lot 277) comme la salve de ping : écrit sur disque si un appareil a changé d'état, sinon au plus toutes les 5 minutes
+                # (la lecture repasse toutes les 2 minutes) ; publié pour la page dans tous les cas
+                if ($etatChangeU -or ((Get-Date) - $ecritureHotes.le).TotalMinutes -ge 5) { & $sauverHotes } else { & $publierMachines }
             }
             catch {
                 $msgU = "Contrôleur UniFi : $($_.Exception.Message)"
@@ -2540,7 +2621,10 @@ if ($muettes.Count) {
             [ordered]@{ id = 'metriques'; nom = 'Mesures des serveurs'; quoi = 'Processeur, mémoire, disques, services : agents NSClient++ et WMI'; quand = "chaque serveur toutes les $([math]::Round([int]$sMet.cadenceSec / 60)) min"
                 var = 'mesuresEnVol'; liste = $true; actif = { [bool]$sMet.actif }; pourquoi = { 'désactivé (metriques.actif)' } }
             [ordered]@{ id = 'unifi'; nom = 'Contrôleur UniFi'; quoi = 'Switchs, bornes, clients Wi-Fi et branchements'; quand = $(if ($unifiCadence % 60) { "toutes les $unifiCadence s" } else { "toutes les $($unifiCadence / 60) min" })
-                prochaineCalc = { $derniereUnifi.AddSeconds([int]$unifiCadence) }; actif = { [bool]$unifiActif }; pourquoi = { 'non réglé (unifi dans config.json)' } }
+                prochaineCalc = { $derniereUnifi.AddSeconds([int]$unifiCadence) }; actif = { [bool]$unifiActif }; pourquoi = { 'non réglé (unifi dans config.json)' }
+                # (lot 277) certificat du contrôleur refusé : de quoi l'accepter d'ici
+                actions = { if ($certUnifiRefuse) { @([ordered]@{ libelle = 'Accepter le nouveau certificat du contrôleur'; commande = [ordered]@{ type = 'unifi-certificat' }
+                                note = "Seulement si le contrôleur UniFi vient d’être mis à jour ou réinstallé : son nouveau certificat sera retenu à la lecture suivante." }) } else { @() } } }
             [ordered]@{ id = 'annuaire'; nom = 'Annuaire (LDAPS)'; quoi = 'Sites, sous-réseaux et ordinateurs de l''annuaire'; quand = 'toutes les 30 min'
                 prochaineCalc = { $dernierInv.AddMinutes(30) }; actif = { $true } }
             [ordered]@{ id = 'glpi'; nom = 'Inventaire GLPI'; quoi = 'Postes, logiciels, chiffrement, utilisateur'; quand = 'toutes les 3 h (30 min après une erreur)'
@@ -2630,6 +2714,7 @@ if ($muettes.Count) {
                     $nbCommandes++
                     try {
                         $cmd = $cmdJson | ConvertFrom-Json
+                        $cmdRefusee = $false   # (lot 277) une commande refusée n'a pas sa ligne « Action » au journal
                         if ($cmd.type -eq 'scan' -and $cmd.cidr) {
                             $scan = New-Decouverte -Cidr "$($cmd.cidr)".Trim(); $scan.auto = $false
                             $scanAuto = $false
@@ -2662,10 +2747,18 @@ if ($muettes.Count) {
                             $rc = $hotes[[string]$cmd.ip]
                             foreach ($kAg in 'agentEmpreinte', 'agentCertFin') { if ($rc.Contains($kAg)) { $rc.Remove($kAg) } }
                             $rc.mesureA = $null; $rc.snmpPrefere = $false
+                            # (lot 277) l'exploitant fait confiance à cet agent : il recevra le mot de passe même jamais lu, hors annuaire
+                            $rc.agentAutorise = $true
                             $nomAg = if ($rc.nom) { [string]$rc.nom } else { [string]$cmd.ip }
                             $parAg = if ($cmd.PSObject.Properties.Name -contains 'par' -and $cmd.par) { " par $([string]$cmd.par)" } else { '' }
-                            & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); libelle = "Agent de $nomAg : nouveau certificat accepté$parAg"; categorie = 'Phare'; de = $null; vers = 'info' })
+                            $quoiAg = if ($cmd.PSObject.Properties.Name -contains 'confiance' -and $cmd.confiance) { 'confiance accordée, le mot de passe des agents lui sera envoyé' } else { 'nouveau certificat accepté' }
+                            & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); libelle = "Agent de $nomAg : $quoiAg$parAg"; categorie = 'Phare'; de = $null; vers = 'info' })
                             & $sauverHotes
+                        }
+                        elseif ($cmd.type -eq 'classer' -and $cmd.categorie -and ([string]$cmd.categorie).Trim() -cnotmatch '^[\p{L}\p{N} ()/.\x27\p{Pf}-]{1,40}$') {
+                            # (lot 277) une catégorie est un libellé (« Serveur Windows », « NAS / stockage ») : pas de balise, pas
+                            # de guillemet, 40 caractères au plus — la page ne propose que sa liste, l'API n'acceptait que du texte libre
+                            $Partage.Erreur = 'Classement refusé : catégorie illisible'; $cmdRefusee = $true
                         }
                         elseif ($cmd.type -eq 'classer' -and $cmd.ip -and $hotes.Contains([string]$cmd.ip)) {
                             $rc = $hotes[[string]$cmd.ip]
@@ -3149,6 +3242,13 @@ if ($muettes.Count) {
                                 & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); libelle = "Fenêtre de maintenance « $nomF » supprimée$(if ($cmd.par) { " par $($cmd.par)" })"; categorie = 'Maintenance'; de = $null; vers = 'info' })
                             }
                         }
+                        elseif ($cmd.type -eq 'unifi-certificat') {
+                            # (lot 277) le certificat du contrôleur UniFi a changé hors échéance (mise à jour du contrôleur) : accepté
+                            # d'un clic depuis Réglages › Tâches planifiées — le prochain vu est retenu, la lecture repart aussitôt
+                            $certUnifi = $null; $certUnifiRefuse = $false; & $sauverCertUnifi
+                            $derniereUnifi = [datetime]::MinValue
+                            & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); libelle = "Contrôleur UniFi : nouveau certificat accepté$(if ($cmd.par) { " par $(([string]$cmd.par).Trim())" }) — il est retenu à la lecture qui suit"; categorie = 'Phare'; de = $null; vers = 'info' })
+                        }
                         elseif ($cmd.type -eq 'journal' -and $cmd.jeton -and [string]$cmd.jeton -eq [string]$Partage.JetonInterne) {
                             # ligne déposée par le serveur web (connexions) : le jeton interne
                             # garantit qu'elle ne vient pas d'un client
@@ -3158,7 +3258,7 @@ if ($muettes.Count) {
                         # serveur web signe chaque commande du nom de l'exploitant. Les
                         # actions que leur gestionnaire ne journalise pas déjà nommément
                         # reçoivent ici leur ligne.
-                        if ($cmd.par -and $cmd.type -in @('scan', 'stop-scan', 'pause-decouverte', 'surveiller', 'classer', 'renommer', 'epingler', 'renommer-site', 'localiser-site', 'oublier', 'oublier-lot')) {
+                        if ($cmd.par -and -not $cmdRefusee -and $cmd.type -in @('scan', 'stop-scan', 'pause-decouverte', 'surveiller', 'classer', 'renommer', 'epingler', 'renommer-site', 'localiser-site', 'oublier', 'oublier-lot')) {
                             $objet = if ($cmd.ip) { $c2 = [string]$cmd.ip; if ($hotes.Contains($c2) -and $hotes[$c2].nom) { "$($hotes[$c2].nom) ($c2)" } else { $c2 } } elseif ($cmd.cidr) { [string]$cmd.cidr } else { '' }
                             $quoi = switch ($cmd.type) {
                                 'scan' { 'relevé lancé' } 'stop-scan' { 'relevé arrêté' } 'pause-decouverte' { $(if ($cmd.on) { 'découverte mise en pause' } else { 'découverte reprise' }) }
@@ -3683,6 +3783,17 @@ if ($muettes.Count) {
                             $resUnifi = @{ erreur = 'le contrôleur ne répond plus (lecture abandonnée après 3 minutes)' }
                         }
                         if (-not $resUnifi) { $resUnifi = @{ erreur = 'lecture du contrôleur sans résultat' } }
+                        # (lot 277) le certificat que la lecture a vu : retenu la première fois, renouvelé à l'échéance, ou refusé
+                        try {
+                            $dcU = Update-CertificatUnifi -Retenu $certUnifi -Vu $resUnifi.cert
+                            $certUnifiRefuse = ($dcU.quoi -eq 'refuse')
+                            if ($dcU.quoi -in 'premier', 'renouvele') {
+                                $certUnifi = $dcU.retenu; & $sauverCertUnifi
+                                $finTxtU = try { ([datetimeoffset]::Parse([string]$certUnifi.fin, [Globalization.CultureInfo]::InvariantCulture)).LocalDateTime.ToString('dd/MM/yyyy') } catch { '?' }
+                                & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Phare'; de = $null; vers = 'info'
+                                        libelle = $(if ($dcU.quoi -eq 'premier') { "Contrôleur UniFi : son certificat est retenu ($([string]$certUnifi.sujet), valable jusqu'au $finTxtU) — un autre sera refusé avant l'envoi du compte" } else { "Contrôleur UniFi : certificat renouvelé à son échéance, le nouveau est retenu (valable jusqu'au $finTxtU)" }) })
+                            }
+                        } catch {}
                         & $lireUnifi
                         & $tacheFin 'unifi' $(if ($etatUnifi.ok) { '' } else { [string]$etatUnifi.erreur }) "$([int]$etatUnifi.appareils) appareils, $([int]$etatUnifi.clientsWifi) clients Wi-Fi"
                     }
@@ -3693,7 +3804,7 @@ if ($muettes.Count) {
                         $vlU = if ($etatUnifi.Contains('versionControleurLue')) { [string]$etatUnifi.versionControleurLue } else { '' }
                         $avecVersionU = (-not $vlU -or ((Get-Date) - [datetime]$vlU).TotalMinutes -ge 60)
                         if ($avecVersionU) { $etatUnifi.versionControleurLue = (Get-Date).ToString('o') }
-                        $null = $ouvrierUnifi.ps.AddScript($script:TravailUnifi, $false).AddArgument($sUnifi).AddArgument([bool]$avecClientsU).AddArgument([bool]$avecVersionU)
+                        $null = $ouvrierUnifi.ps.AddScript($script:TravailUnifi, $false).AddArgument((& $parametresUnifi)).AddArgument([bool]$avecClientsU).AddArgument([bool]$avecVersionU)   # (lot 277) + le certificat retenu
                         $ouvrierUnifi.async = $ouvrierUnifi.ps.BeginInvoke(); $ouvrierUnifi.debut = $maintenant
                     }
                 }
@@ -3705,7 +3816,8 @@ if ($muettes.Count) {
                         if ($null -eq $wifiEnVol -and $maintenant -ge $wifiProchain) {
                             $wifiProchain = $maintenant.Date.AddDays(1).AddHours(6).AddMinutes(30)
                             $psW = & $nouveauTravail $script:TravailLectureWifi
-                            $null = $psW.AddArgument(@{ url = [string]$sUnifi.url; utilisateur = [string]$sUnifi.utilisateur; motDePasse = [string]$sUnifi.motDePasse })
+                            $null = $psW.AddArgument(@{ url = [string]$sUnifi.url; utilisateur = [string]$sUnifi.utilisateur; motDePasse = [string]$sUnifi.motDePasse
+                                    empreinte = $(if ($certUnifi -and $certUnifi.empreinte) { [string]$certUnifi.empreinte } else { '' }); empreinteFin = $(if ($certUnifi -and $certUnifi.fin) { [string]$certUnifi.fin } else { '' }) })   # (lot 277)
                             $wifiEnVol = @{ ps = $psW; async = $psW.BeginInvoke(); echeance = $maintenant.AddMinutes(10) }
                         }
                         elseif ($wifiEnVol -and $wifiEnVol.async.IsCompleted) {
@@ -4205,6 +4317,7 @@ if ($muettes.Count) {
                     $pingAIntegrer = $null
                     if ($aVerifier.Count) {
                         $ilYaUneHeure = $maintenant.AddHours(-1)
+                        $etatChangeP = $false   # (lot 277) une machine a changé d'état : hotes.json est écrit tout de suite
                         foreach ($rec in $aVerifier) {
                             $msM = $pingsM[[string]$rec.ip]
                             # (10/11) un appareil UniFi déconnecté de son contrôleur garde l'état
@@ -4250,6 +4363,7 @@ if ($muettes.Count) {
                             # panne », sa liaison est mauvaise. On compte les bascules de
                             # l'heure écoulée pour pouvoir le DIRE, au lieu d'empiler des
                             # alertes qui se résolvent toutes seules.
+                            if ($avantEtat -ne [string]$rec.etat) { $etatChangeP = $true }
                             if ($avantEtat -and $avantEtat -ne [string]$rec.etat) {
                                 $hist = @()
                                 if ($rec.Contains('bascules')) { $hist = @($rec.bascules) }
@@ -4268,7 +4382,9 @@ if ($muettes.Count) {
                                 if ($gardees.Count) { $rec.bascules = $gardees } else { $rec.Remove('bascules') }
                             }
                         }
-                        & $sauverHotes
+                        # (lot 277) écrit sur disque si une machine a changé d'état, ou si la dernière écriture date de 5 minutes ;
+                        # publié pour la page dans tous les cas
+                        if ($etatChangeP -or ((Get-Date) - $ecritureHotes.le).TotalMinutes -ge 5) { & $sauverHotes } else { & $publierMachines }
                     }
                 }
 
@@ -4331,7 +4447,8 @@ if ($muettes.Count) {
                             & $appliquerRoles
                             & $publierMachines
                         }
-                        & $sauverHotes
+                        # (lot 277) un nom trouvé : écrit tout de suite ; sinon (seules les heures d'essai ont changé) au plus toutes les 5 minutes
+                        if ($nommes -or ((Get-Date) - $ecritureHotes.le).TotalMinutes -ge 5) { & $sauverHotes } else { & $publierMachines }
                     }
                 }
 
@@ -4832,6 +4949,26 @@ if ($muettes.Count) {
                             $null = $psm.AddArgument([string]$rec.ip).AddArgument((Get-CommunautePour -Enreg $rec -Communautes $commsSnmp)).AddArgument([int]([math]::Max(1, $sMet.delaiSec - 1) * 1000)).AddArgument(52)
                         }
                         elseif ($sAgent.actif -and $mdpAgent) {
+                            # (lot 277) un agent JAMAIS LU ne reçoit le mot de passe que si sa machine est de confiance
+                            # ($agentDeConfiance) ; sinon on le note comme un agent muet — la fiche dit pourquoi et propose de
+                            # lui faire confiance — et le SNMP prend le relais, l'agent étant retenté dans l'heure comme avant
+                            $dejaLuA = ($rec.Contains('agentEmpreinte') -and $rec.agentEmpreinte) -or ($rec.Contains('agentOk') -and $rec.agentOk) -or ($rec.Contains('agentAutorise') -and $rec.agentAutorise)
+                            if (-not $dejaLuA) {
+                                $cfA = & $agentDeConfiance $rec
+                                if ($cfA.attendre) { continue }
+                                if (-not $cfA.ok) {
+                                    $rec.metriques = [ordered]@{ disponible = $false; source = 'agent'; disques = @(); confianceRequise = $true
+                                        erreur = "agent jamais lu, $($cfA.motif) : Phare ne lui envoie pas le mot de passe des agents. Si c'est bien l'un de vos serveurs, faites-lui confiance depuis cette fiche" }
+                                    $rec.agentTenteA = (Get-Date).ToString('o'); $rec.snmpPrefere = $true
+                                    $rec.mesureA = (Get-Date).ToString('o'); $rec.metriquesTentees = $true
+                                    if (-not ($rec.Contains('agentRetenuNote') -and $rec.agentRetenuNote)) {
+                                        $rec.agentRetenuNote = (Get-Date).ToString('o')   # (une ligne au journal par machine, pas à chaque redémarrage)
+                                        $nomRA = if ($rec.nom) { [string]$rec.nom } else { [string]$rec.ip }
+                                        & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); libelle = "Agent de $nomRA ($($rec.ip)) jamais lu : mot de passe non envoyé ($($cfA.motif)) — à autoriser depuis sa fiche si c'est un de vos serveurs"; categorie = 'Phare'; cible = [string]$rec.ip; de = $null; vers = 'info' })
+                                    }
+                                    continue
+                                }
+                            }
                             # agent NSClient++ : rapide, aucun droit Windows requis. Les
                             # services se déduisent du rôle documenté, les compteurs ne
                             # concernent que les serveurs.
@@ -6768,7 +6905,8 @@ if ($muettes.Count) {
             try {
                 & $suivreTaches
                 if (((Get-Date) - $etatTaches.hoteLuA).TotalSeconds -ge 30) { $etatTaches.hoteLuA = Get-Date; $etatTaches.hote = Read-TachesHote -Dossier $dossierDonnees }
-                $defsEval = @(foreach ($d in $defsTaches) { [ordered]@{ id = $d.id; nom = $d.nom; quoi = $d.quoi; quand = $d.quand; actif = [bool](& $d.actif); pourquoi = $(if ($d.Contains('pourquoi')) { [string](& $d.pourquoi) } else { '' }) } })
+                $defsEval = @(foreach ($d in $defsTaches) { [ordered]@{ id = $d.id; nom = $d.nom; quoi = $d.quoi; quand = $d.quand; actif = [bool](& $d.actif); pourquoi = $(if ($d.Contains('pourquoi')) { [string](& $d.pourquoi) } else { '' })
+                            actions = @(if ($d.Contains('actions')) { & $d.actions }) } })   # (lot 277) les boutons d'une tâche (certificat UniFi à accepter)
                 $bilanT = Get-BilanTaches -Hote $etatTaches.hote -Dhcp (Get-TachesDhcp -Baux $bauxDhcp -FraicheurMinutes $fraicheurDhcp) -Phare (Get-TachesPhare -Definitions $defsEval -Registre $registreTaches -DemarreLe $etatTaches.demarreLe)
                 $Partage.Taches = ConvertTo-Json -InputObject $bilanT -Depth 8 -Compress
                 $Partage.TachesCompte = $bilanT.compte
@@ -7211,6 +7349,10 @@ function Get-InventaireCsv {
         param($v)
         $t = if ($null -eq $v) { '' } else { [string]$v }
         $t = $t -replace '[\r\n]+', ' '
+        # (lot 277) une cellule qui commence par = + - @ (ou une tabulation) est une FORMULE pour Excel — essai du 11/12 : une
+        # machine nommée « =1+1 » s'affichait « 2 ». Les noms, descriptions SNMP et titres de pages viennent des appareils
+        # eux-mêmes : une apostrophe en tête les garde en texte. Un simple nombre (« -1 ») reste un nombre.
+        if ($t -match '^[=+\-@\t]' -and $t -notmatch '^[+-]?\d+([.,]\d+)?$') { $t = "'" + $t }
         if ($t -match '[";]') { '"' + ($t -replace '"', '""') + '"' } else { $t }
     }
     $machines = @()

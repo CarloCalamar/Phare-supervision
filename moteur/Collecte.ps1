@@ -1411,7 +1411,10 @@ function Resolve-Dependances {
         if (-not $parSite.ContainsKey($s)) { $parSite[$s] = @{ routeur = $null; maitre = $null; nom = $s; vivants = 0; unifiOk = 0; unifiSw = [System.Collections.Generic.List[object]]::new() } }
         if ((Test-ChampDefini $r 'site') -and $parSite[$s].nom -eq $s) { $parSite[$s].nom = [string]$r.site }
         $role = if (Test-ChampDefini $r 'roleReseau') { [string]$r.roleReseau } else { '' }
-        if ($role -eq 'routeur' -and $null -eq $parSite[$s].routeur) { $parSite[$s].routeur = $r }
+        # (lot 277) un site a souvent plusieurs adresses de routeur (son réseau, son Wi-Fi, sa téléphonie : 36 sites sur 45) ;
+        # la racine d'une coupure est celle du RÉSEAU DU SITE, pas la première rencontrée — au siège, c'était 10.10.131.150
+        # (l'interface Wi-Fi) au lieu de 10.10.1.150
+        if ($role -eq 'routeur' -and ($null -eq $parSite[$s].routeur -or (-not (Test-IpDansCidr -Ip ([string]$parSite[$s].routeur.ip) -Cidr $s) -and (Test-IpDansCidr -Ip ([string]$r.ip) -Cidr $s)))) { $parSite[$s].routeur = $r }
         elseif ($role -eq 'maitre' -and $null -eq $parSite[$s].maitre) { $parSite[$s].maitre = $r }
         $parUnifi = (Test-ChampDefini $r 'etatSource') -and [string]$r.etatSource -eq 'unifi'
         $surv = (Test-ChampDefini $r 'surveille') -and [bool]$r.surveille

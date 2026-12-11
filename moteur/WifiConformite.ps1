@@ -135,7 +135,15 @@ $script:TravailLectureWifi = {
     $res = @{ lu = (Get-Date).ToString('o'); sites = [System.Collections.Generic.List[object]]::new(); erreur = '' }
     $url = ([string]$Parametres.url).TrimEnd('/')
     $gestion = [System.Net.Http.HttpClientHandler]::new(); $gestion.CookieContainer = [System.Net.CookieContainer]::new(); $gestion.UseCookies = $true
-    $gestion.ServerCertificateCustomValidationCallback = [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
+    # (lot 277) le certificat retenu du contrôleur (Unifi.ps1, PhareEpingle) : un autre est refusé avant l'envoi du compte ;
+    # sans certificat retenu encore (la lecture du contrôleur le retient), ou sans le type compilé, accepté comme avant
+    $vuW = $null
+    if ($Parametres.empreinte -and ('PhareEpingle' -as [type])) {
+        $finW = [datetime]::MinValue; try { if ($Parametres.empreinteFin) { $finW = ([datetimeoffset]::Parse([string]$Parametres.empreinteFin, [Globalization.CultureInfo]::InvariantCulture)).UtcDateTime } } catch {}
+        $vuW = [PhareCertVu]::new()
+        $gestion.ServerCertificateCustomValidationCallback = [PhareEpingle]::Validateur(([string]$Parametres.empreinte).ToUpperInvariant(), $finW, $vuW)
+    }
+    else { $gestion.ServerCertificateCustomValidationCallback = [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator }
     $h = [System.Net.Http.HttpClient]::new($gestion); $h.Timeout = [TimeSpan]::FromSeconds(30)
     try {
         $base = $null
@@ -169,7 +177,7 @@ $script:TravailLectureWifi = {
             Start-Sleep -Milliseconds 100
         }
     }
-    catch { $res.erreur = 'lecture du contrôleur : ' + $_.Exception.GetBaseException().Message }
+    catch { $res.erreur = 'lecture du contrôleur : ' + $(if ($vuW -and $vuW.Refuse) { 'certificat du contrôleur changé, connexion refusée avant l''envoi du compte (à accepter dans Réglages › Tâches planifiées, ligne « Contrôleur UniFi »)' } else { $_.Exception.GetBaseException().Message }) }
     finally { $h.Dispose() }
     return $res
 }

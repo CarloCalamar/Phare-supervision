@@ -461,14 +461,25 @@ def ecrire(chemin, doc):
     fd, temporaire = tempfile.mkstemp(prefix='.' + os.path.basename(chemin) + '.', dir=dossier)
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
         json.dump(doc, f, ensure_ascii=True, separators=(',', ':'))
-    os.chmod(temporaire, 0o644)
+        # (lot 277) les droits posés sur le fichier OUVERT, pas par son chemin : le dossier de données est aussi celui du
+        # conteneur, qui pourrait remplacer le temporaire par un lien vers un fichier de l'hôte entre l'écriture et le chmod
+        os.fchmod(f.fileno(), 0o644)
     os.replace(temporaire, chemin)
+
+
+def lire_json(chemin):
+    """(lot 277) Relit un fichier JSON du dossier de données sans suivre de lien et sans bloquer sur autre chose qu'un
+    fichier ordinaire : le conteneur peut écrire dans ce dossier, ce script tourne en root sur l'hôte."""
+    fd = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0))
+    with os.fdopen(fd, 'r', encoding='utf-8') as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise OSError('pas un fichier ordinaire : ' + chemin)
+        return json.load(f)
 
 
 def ancienne_lecture_bib():
     try:
-        with open(SORTIE_BIB, encoding='utf-8') as f:
-            doc = json.load(f)
+        doc = lire_json(SORTIE_BIB)   # (lot 277) sans suivre de lien
         return {c['id']: c for c in doc.get('conteneurs', []) if isinstance(c, dict) and isinstance(c.get('id'), str)}
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -606,8 +617,7 @@ def ecrire_compte_rendu(mode, debut, debut_iso, code, message):
     """Le compte rendu de CE passage, à côté de celui de l'autre mode (complet / si-change)."""
     chemin = os.path.join(os.path.dirname(SORTIE), 'tache-phare-versions-conteneurs.json')
     try:
-        with open(chemin, encoding='utf-8') as f:
-            doc = json.load(f)
+        doc = lire_json(chemin)   # (lot 277) sans suivre de lien
         if not isinstance(doc, dict):
             doc = {}
     except (OSError, ValueError):
@@ -630,8 +640,7 @@ def pas_encore_pret(statut):
 def ancienne_lecture():
     """La dernière lecture écrite : { id -> entrée }, ou None si elle manque ou est illisible."""
     try:
-        with open(SORTIE, encoding='utf-8') as f:
-            doc = json.load(f)
+        doc = lire_json(SORTIE)   # (lot 277) sans suivre de lien
         return {c['id']: c for c in doc.get('conteneurs', []) if isinstance(c, dict) and isinstance(c.get('id'), str)}
     except (OSError, ValueError, KeyError, TypeError):
         return None

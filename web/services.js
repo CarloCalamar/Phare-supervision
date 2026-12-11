@@ -81,12 +81,14 @@
     v.append(g, t);
   }
 
+  // (lot 277) les liens viennent des pages de statut des éditeurs : https seulement (un « javascript: » serait un lien de Phare)
+  const lienSur = (u) => (/^https:\/\/[^\s"<>]+$/i.test(String(u || '')) ? String(u) : '#');
   function carteIncident(i) {
     const d = el('article', 'sv-inc'); d.dataset.impact = i.impact || 'info';
     if (!i.alerte) d.dataset.calme = '1';
     const h = el('div', 'sv-inc-tete');
     h.append(el('span', 'sv-inc-imp', IMPACT[i.impact] || i.impact || ''));
-    const ti = el('a', 'sv-inc-titre', i.titreFr || i.titre || 'Incident sans titre'); ti.href = i.lien || '#'; ti.target = '_blank'; ti.rel = 'noopener'; ti.lang = i.titreFr ? 'fr' : 'en';
+    const ti = el('a', 'sv-inc-titre', i.titreFr || i.titre || 'Incident sans titre'); ti.href = lienSur(i.lien); ti.target = '_blank'; ti.rel = 'noopener'; ti.lang = i.titreFr ? 'fr' : 'en';
     ti.title = 'Ouvrir l’annonce de l’éditeur';
     h.append(ti); d.append(h);
     if (i.titreFr && i.titre) { const vo = el('p', 'sv-inc-vo'); vo.append(el('span', 'sv-lib', 'Texte de l’éditeur : ')); const o = el('span', null, i.titre); o.lang = 'en'; vo.append(o); d.append(vo); }
@@ -130,7 +132,7 @@
     if (s.erreur) c.append(el('p', 'sv-erreur', 'Page de statut injoignable à la dernière lecture : ' + s.erreur + (s.etat === 'inconnu' ? '.' : ' — état de la lecture précédente.')));
     const pied = el('footer', 'sv-c-pied');
     pied.append(el('span', 'sv-lu', s.lu ? 'Lu à ' + new Date(s.lu).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : ''));
-    const a = el('a', 'sv-lien', 'Page de statut ↗'); a.href = s.page; a.target = '_blank'; a.rel = 'noopener'; pied.append(a);
+    const a = el('a', 'sv-lien', 'Page de statut ↗'); a.href = lienSur(s.page); a.target = '_blank'; a.rel = 'noopener'; pied.append(a);
     c.append(pied);
     return c;
   }
@@ -142,7 +144,7 @@
     const ul = el('ul', 'sv-r-liste');
     for (const r of l.slice(0, 12)) {
       const li = el('li'); li.dataset.impact = r.impact || 'info';
-      const a = el('a', 'sv-r-titre', r.titreFr || r.titre); a.href = r.lien || '#'; a.target = '_blank'; a.rel = 'noopener'; a.lang = r.titreFr ? 'fr' : 'en'; if (r.titreFr) a.title = 'Texte de l’éditeur : ' + r.titre;
+      const a = el('a', 'sv-r-titre', r.titreFr || r.titre); a.href = lienSur(r.lien); a.target = '_blank'; a.rel = 'noopener'; a.lang = r.titreFr ? 'fr' : 'en'; if (r.titreFr) a.title = 'Texte de l’éditeur : ' + r.titre;
       li.append(el('strong', null, r.nom), a, el('span', 'sv-r-quand', (IMPACT[r.impact] || '') + (r.vu ? ' · vu ' + quand(r.vu) : '') + ' · terminé ' + quand(r.fin)));
       ul.append(li);
     }

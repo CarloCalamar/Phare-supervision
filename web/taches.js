@@ -100,6 +100,23 @@
     return d;
   }
 
+  // (lot 277) les boutons qu'une tâche propose (le certificat du contrôleur UniFi à accepter) : une commande, et sa note
+  function actions(t) {
+    const l = [].concat(t.actions || []).filter(a => a && a.libelle && a.commande);
+    if (!l.length) return null;
+    const box = el('div', 'tc-actions');
+    for (const a of l) {
+      if (a.note) box.append(el('p', 'tc-note', a.note));
+      const b = el('button', 'btn-secondaire', a.libelle); b.type = 'button';
+      b.onclick = () => {
+        b.disabled = true;
+        Promise.resolve(envoyerCommande(a.commande)).then(() => { b.textContent = 'Fait — relecture en cours'; }).catch(() => { b.disabled = false; });   // eslint-disable-line no-undef
+      };
+      box.append(b);
+    }
+    return box;
+  }
+
   // ------------------------------------------------------------------------------ A — groupées par machine ---
   function vueMachine() {
     const f = document.createDocumentFragment();
@@ -108,7 +125,7 @@
       sec.append(el('h4', null, g.nom));
       if (g.note) sec.append(el('p', 'tc-note', g.note));
       const ul = el('ul', 'tc-liste');
-      for (const t of (g.taches || [])) {
+      for (const t of [].concat(g.taches || [])) {   // (lot 277) une liste, même si le serveur n'en donnait qu'une
         const r = resultat(t);
         const li = el('li', 'tc-tache'); li.dataset.r = r;
         const det = el('details'); det.dataset.cle = t.id; if (ouverts.has(t.id)) det.open = true;
@@ -125,13 +142,15 @@
         if (t.prochaine && r !== 'inactif') l2.append(el('span', 'tc-pro', 'prochaine ' + quandVient(t.prochaine)));
         sm.append(l1, l2);
         det.append(sm, detail(t));
+        const act = actions(t); if (act) det.append(act);   // (lot 277)
+        if (act && !ouverts.has(t.id)) det.open = true;   // un bouton à cliquer : la tâche s'ouvre d'elle-même
         li.append(det); ul.append(li);
       }
-      if (!(g.taches || []).length) ul.append(el('li', 'tc-vide', 'Aucune tâche.'));
+      if (![].concat(g.taches || []).length) ul.append(el('li', 'tc-vide', 'Aucune tâche.'));
       sec.append(ul);
-      if ((g.scripts || []).length) {
+      if ([].concat(g.scripts || []).length) {
         const sc = el('p', 'tc-scripts');
-        sc.append(el('strong', null, 'Scripts : '), document.createTextNode(g.scripts.map(s => s.chemin + ' (' + Math.max(1, Math.round(s.taille / 1024)) + ' Ko, modifié ' + quandPasse(s.modifie) + ')').join(' · ')));
+        sc.append(el('strong', null, 'Scripts : '), document.createTextNode([].concat(g.scripts).map(s => s.chemin + ' (' + Math.max(1, Math.round(s.taille / 1024)) + ' Ko, modifié ' + quandPasse(s.modifie) + ')').join(' · ')));
         sec.append(sc);
       }
       f.append(sec);
@@ -144,7 +163,7 @@
     const f = document.createDocumentFragment();
     const barre = el('div', 'tc-filtres'); barre.setAttribute('role', 'group'); barre.setAttribute('aria-label', 'Filtre');
     const pb = (t) => ['erreur', 'retard', 'inconnu'].includes(resultat(t));
-    const toutes = [].concat(...(donnees.groupes || []).map(g => (g.taches || []).map(t => Object.assign({ ou: g.id === 'hote' ? 'Hôte Docker' : (g.id === 'dhcp' ? 'DHCP' : 'Phare') }, t))));
+    const toutes = [].concat(...(donnees.groupes || []).map(g => [].concat(g.taches || []).map(t => Object.assign({ ou: g.id === 'hote' ? 'Hôte Docker' : (g.id === 'dhcp' ? 'DHCP' : 'Phare') }, t))));
     for (const [v, lib, n] of [['toutes', 'Toutes', toutes.length], ['probleme', 'À regarder', toutes.filter(pb).length]]) {
       const b = el('button', null, lib + ' (' + n + ')'); b.type = 'button'; b.setAttribute('aria-pressed', String(filtre === v)); b.disabled = !n && v !== 'toutes';
       b.onclick = () => { filtre = v; dessiner(); };
@@ -169,10 +188,13 @@
       const basculer = () => { if (ouverts.has(t.id)) ouverts.delete(t.id); else ouverts.add(t.id); dessiner(); };
       tr.onclick = basculer; tr.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); basculer(); } };
       tbody.append(tr);
-      if (ouverts.has(t.id)) {
+      const act = actions(t);   // (lot 277) un bouton à cliquer reste visible, ligne ouverte ou non
+      if (ouverts.has(t.id) || act) {
         const trd = el('tr', 'tc-sous'); const td = el('td'); td.colSpan = 7;
         if (t.message) td.append(el('p', 'tc-msg', t.message));
-        td.append(detail(t)); trd.append(td); tbody.append(trd);
+        if (ouverts.has(t.id)) td.append(detail(t));
+        if (act) td.append(act);
+        trd.append(td); tbody.append(trd);
       }
     }
     if (!liste.length) { const tr = el('tr'); const td = el('td', 'tc-vide', 'Rien à regarder : tout va bien.'); td.colSpan = 7; tr.append(td); tbody.append(tr); }

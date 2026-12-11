@@ -273,7 +273,9 @@ function Get-TachesPhare {
         if ($e.derniereErreur -and $res -ne 'erreur') { $de = ConvertTo-DateTache $e.derniereErreurLe; $details.Add("dernière erreur$(if ($de) { ' le ' + $de.ToString('dd/MM à HH:mm') }) : $($e.derniereErreur)") }
         if ([int]$e.n) { $details.Add("$([int]$e.n) passage$(if ([int]$e.n -gt 1) { 's' }) depuis le démarrage de Phare") }
         $l.Add([ordered]@{ id = 'phare:' + $d.id; groupe = 'phare'; nom = [string]$d.nom; quoi = [string]$d.quoi; quand = [string]$d.quand; planif = ''; commande = ''; source = 'Phare'; utilisateur = ''
-                debut = [string]$e.debut; derniere = [string]$e.fin; dureeMs = $e.dureeMs; resultat = $res; message = $msg; prochaine = $(if ($d.actif) { [string]$e.prochaine } else { '' }); enCours = [bool]$e.enCours; details = $details.ToArray() })
+                debut = [string]$e.debut; derniere = [string]$e.fin; dureeMs = $e.dureeMs; resultat = $res; message = $msg; prochaine = $(if ($d.actif) { [string]$e.prochaine } else { '' }); enCours = [bool]$e.enCours; details = $details.ToArray()
+                # (lot 277) les boutons que la tâche propose (le certificat du contrôleur UniFi à accepter)
+                actions = @(if (($d -is [System.Collections.IDictionary] -and $d.Contains('actions')) -or ($d -isnot [System.Collections.IDictionary] -and $d.PSObject.Properties['actions'])) { @($d.actions) | Where-Object { $_ } }) })
     }
     return , $l.ToArray()
 }
@@ -285,7 +287,9 @@ function Get-BilanTaches {
     $groupes = [System.Collections.Generic.List[object]]::new()
     $nomHote = if ($Hote -and $Hote.hote) { [string]$Hote.hote } else { '' }
     $groupes.Add([ordered]@{ id = 'hote'; nom = 'Hôte Docker' + $(if ($nomHote) { " ($nomHote)" } else { '' }); note = $(if ($Hote -and -not $Hote.inventaire) { 'Crontab non lue : le lecteur du serveur est à réinstaller (sudo sh outils/conteneurs/installer-versions-conteneurs.sh) — en attendant, d''après les fichiers que les tâches écrivent.' } elseif ($Hote -and $Hote.lu) { "Crontab et services lus le $((ConvertTo-DateTache $Hote.lu).ToString('dd/MM à HH:mm')) par le lecteur du serveur." } else { '' })
-            taches = $(if ($Hote) { @($Hote.taches) } else { @() }); scripts = $(if ($Hote) { @($Hote.scripts) } else { @() }) })
+            # (lot 277) @( … ) et non $( … ) : « $( @(x) ) » rend l'élément SEUL quand il n'y en a qu'un — une tâche unique partait
+            # en objet dans le JSON, et la page des tâches s'arrêtait sous son en-tête (vu sur la démonstration, 11/12)
+            taches = @(if ($Hote) { $Hote.taches }); scripts = @(if ($Hote) { $Hote.scripts }) })
     $groupes.Add([ordered]@{ id = 'dhcp'; nom = 'Serveurs DHCP'; note = ''; taches = @($Dhcp); scripts = @() })
     $groupes.Add([ordered]@{ id = 'phare'; nom = 'Phare'; note = 'Les travaux de fond de Phare, dans son conteneur.'; taches = @($Phare); scripts = @() })
     $compte = [ordered]@{ total = 0; ok = 0; erreur = 0; retard = 0; attente = 0; inactif = 0; inconnu = 0 }

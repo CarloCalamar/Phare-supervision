@@ -1000,7 +1000,7 @@
   // l'export : toutes les prises et les bornes sans prise connue, de quoi planifier
   $s('#secBpduExport').addEventListener('click', () => {
     if (!prises) return;
-    const esc = (v) => { const t = String(v == null ? '' : v); return /[;"\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    const esc = celluleCsv;   // (lot 277, app.js) jamais une formule pour Excel : les noms de port viennent des switchs
     const lignes = [['Site', 'Switch', 'Adresse du switch', 'Switch UniFi', 'Port', 'Nom du port', 'Bornes', 'Verdict', 'Raison']];
     const lib = { eviter: 'à éviter', verifier: 'à vérifier', possible: 'possible' };
     for (const p of prises.prises || []) {
@@ -1125,7 +1125,7 @@
   // l'export : une ligne par prise, de quoi planifier switch par switch
   $s('#secPortsExport').addEventListener('click', () => {
     if (!ports) return;
-    const esc = (v) => { const t = String(v == null ? '' : v); return /[;"\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    const esc = celluleCsv;   // (lot 277, app.js) jamais une formule pour Excel : les noms de port viennent des switchs
     const lib = { possible: 'sans risque (appareil identifié)', libre: 'sans risque (libre)', eviter: 'à éviter', verifier: 'à vérifier' };
     const lignes = [['Site', 'Switch', 'Adresse du switch', 'Switch UniFi', 'Port', 'Nom du port', 'BPDU Guard', 'Pourquoi']];
     for (const sw of ports.switchs || []) for (const p of sw.ports) lignes.push([sw.site, sw.switch, sw.switchIp, sw.unifi ? 'oui' : 'non', portCourt(p.port), p.alias, lib[p.verdict] || p.verdict, p.raison]);

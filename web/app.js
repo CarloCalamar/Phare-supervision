@@ -1239,7 +1239,11 @@ function rendreSiteDetail(d) {
   for (const [t, liste] of ordre) {
     const sec = document.createElement('section'); sec.className = 'sd-groupe';
     const h = document.createElement('h3');
-    h.innerHTML = `<span class="sd-ic">${ICONE[t] || '•'}</span> <span>${t}</span> <span class="sd-n">${liste.length}</span>`;
+    // (lot 277) construit en texte, jamais en HTML : le type d'une machine peut venir d'un classement à la main
+    const icH = document.createElement('span'); icH.className = 'sd-ic'; icH.textContent = ICONE[t] || '•';
+    const txH = document.createElement('span'); txH.textContent = t;
+    const nH = document.createElement('span'); nH.className = 'sd-n'; nH.textContent = String(liste.length);
+    h.append(icH, ' ', txH, ' ', nH);
     sec.append(h);
     for (const ho of liste) {
       const row = document.createElement('div'); row.className = 'sd-hote';
@@ -2888,6 +2892,15 @@ function majBarreMenage() {
   bar.append(t, tout, rien, aide, ob);
   if (noteMenage) { const nt = document.createElement('span'); nt.className = 'mm-note'; nt.setAttribute('role', 'status'); nt.textContent = noteMenage; bar.append(nt); }
 }
+/* (lot 277) Une cellule de CSV : entre guillemets si besoin, et jamais une FORMULE pour Excel — une cellule qui commence
+   par = + - @ (ou une tabulation, un retour) reçoit une apostrophe en tête ; essai du 11/12 : une machine nommée « =1+1 »
+   s'affichait « 2 ». Les noms, descriptions et titres viennent des appareils eux-mêmes. Un simple nombre (« -1 ») reste un
+   nombre. Servie aussi aux exports de Sécurité (securite.js). */
+function celluleCsv(v) {
+  let s = String(v == null ? '' : v);
+  if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+([.,]\d+)?$/.test(s)) s = "'" + s;
+  return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
 /* Export de la liste affichée (un filtre, une recherche, une catégorie) : de quoi
    planifier — chiffrement, remplacement des postes hors support… Sans filtre,
    c'est l'export complet du serveur. */
@@ -2900,7 +2913,7 @@ function exporterMachinesCsv(liste) {
     ['BitLocker', m => (m.glpi && BL[m.glpi.bitlocker]) || ''], ['Modèle', m => m.glpi ? [m.glpi.fabricant, m.glpi.modele].filter(Boolean).join(' ') : ''],
     ['N° de série', m => (m.glpi && m.glpi.serie) || ''], ['Inventaire GLPI', m => (m.glpi && m.glpi.inventaire) || ''], ['Utilisateur (inventaire GLPI)', m => (m.glpi && m.glpi.utilisateur) || ''],
     ['Fabricant de la carte', m => m.fabricant || ''], ['Équipement précis', m => (m.identite && m.identite.produit) || ''], ['Services', m => (m.services || []).map(s => s.nom || s.port).join(', ')]];
-  const esc = (v) => { const s = String(v == null ? '' : v); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const esc = celluleCsv;   // (lot 277) jamais une formule pour Excel
   const texte = [col.map(c => c[0]).join(';')].concat(liste.map(m => col.map(c => esc(c[1](m))).join(';'))).join('\r\n');
   // marque d'ordre des octets : Excel lit alors les accents en UTF-8
   const blob = new Blob([String.fromCharCode(0xFEFF) + texte], { type: 'text/csv;charset=utf-8' });
@@ -7893,6 +7906,17 @@ function rendreHoteDetail(m) {
       };
       s.append(note, b);
     }
+    // (lot 277) un agent jamais lu, sur une machine que l'annuaire (ou le DNS) ne confirme pas : Phare ne lui envoie pas le
+    // mot de passe des agents. Si c'est bien l'un de nos serveurs, on lui fait confiance d'ici.
+    if (mt.confianceRequise) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-secondaire'; b.textContent = 'Faire confiance à cet agent';
+      b.title = 'Le mot de passe des agents NSClient++ lui sera envoyé : seulement si cette machine est bien l’un de vos serveurs';
+      b.onclick = () => {
+        b.disabled = true;
+        Promise.resolve(envoyerCommande({ type: 'agent-certificat', ip: m.ip, confiance: true })).then(() => { b.textContent = 'Confiance accordée — lecture en cours'; }).catch(() => { b.disabled = false; });
+      };
+      s.append(b);
+    }
     corps.append(s);
   }
   // (lot 75) les conteneurs Docker du serveur qui héberge Phare
@@ -9125,7 +9149,7 @@ function exporterGlpiAbsentsCsv() {
   const col = [['Nom', x => x.nom], ['Type', x => x.type], ['Modèle', x => x.modele], ['N° de série', x => x.serie],
     ['Dernier inventaire GLPI', x => x.inventaire ? new Date(x.inventaire).toLocaleString('fr-FR') : 'jamais'], ['Âge (jours)', x => x.jours == null ? '' : x.jours],
     ['Dernière adresse', x => x.ip], ['Où', x => x.lieu || GA_LIEUX[x.ou] || ''], ['Doublon d’une machine vue', x => x.doublon ? 'oui' : '']];
-  const esc = (v) => { const s = String(v == null ? '' : v); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const esc = celluleCsv;   // (lot 277) jamais une formule pour Excel
   const texte = [col.map(c => c[0]).join(';')].concat(gaFiltree().map(x => col.map(c => esc(c[1](x))).join(';'))).join('\r\n');
   const blob = new Blob([String.fromCharCode(0xFEFF) + texte], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);

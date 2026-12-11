@@ -203,15 +203,25 @@ function Save-Installation {
 
 # (lot 171, « si la télé change d'IP, je peux le régler depuis l'interface web ? ») les adresses des télés, en lecture
 # libre : donnees/tele.json, réglé depuis Réglages › Télé ou l'assistant, AJOUTÉ à auth.lectureLibre de config.json
+# (lot 277, revue du 11/12) une adresse de télé, ou une PETITE plage (/24 au plus large) : « 0.0.0.0/0 », accepté jusqu'ici
+# par un appel direct de l'API, ouvrait la lecture sans connexion à tout le réseau. La page n'envoie que des adresses seules ;
+# phare-connexion.sh écrit « adresse/32 ». Les plages plus larges restent possibles dans config.json (auth.lectureLibre).
+function Test-AdresseTele {
+    param([string]$A)
+    if ($A -notmatch '^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:/(\d{1,2}))?$') { return $false }
+    foreach ($k in 1..4) { if ([int]$Matches[$k] -gt 255) { return $false } }
+    if ($Matches.ContainsKey(5) -and ([int]$Matches[5] -lt 24 -or [int]$Matches[5] -gt 32)) { return $false }
+    return $true
+}
 function Read-AdressesTele {
     param([string]$Chemin)
     $j = Read-JsonInstallation $Chemin
     if (-not $j) { return @() }
-    return @(@($j.adresses) | ForEach-Object { [string]$_ } | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}(/\d{1,2})?$' } | Select-Object -Unique)
+    return @(@($j.adresses) | ForEach-Object { [string]$_ } | Where-Object { Test-AdresseTele $_ } | Select-Object -Unique)
 }
 function Save-AdressesTele {
     param([string]$Chemin, [string[]]$Adresses, [string]$Par)
-    $l = @(@($Adresses) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}(/\d{1,2})?$' } | Select-Object -Unique)
+    $l = @(@($Adresses) | ForEach-Object { ([string]$_).Trim() } | Where-Object { Test-AdresseTele $_ } | Select-Object -Unique)
     Write-JsonInstallation $Chemin ([ordered]@{ adresses = @($l); modifie = [ordered]@{ par = $Par; le = (Get-Date).ToString('o') } })
     return @($l)
 }
