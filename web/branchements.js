@@ -1700,12 +1700,16 @@
       for (const s of P.sources) {
         const b = el('button', 'bx-ko-ligne'); b.type = 'button';
         if (opts.mur) {
-          const noms = (l, n) => l.slice(0, n).join(', ') + (l.length > n ? ' et ' + (l.length - n) + ' autre' + (l.length - n > 1 ? 's' : '') : '');
-          const det = [];
-          if (s.coupes.length) det.push('Coupé' + (s.coupes.length > 1 ? 's' : '') + ' derrière : ' + noms(s.coupes.map(x => x.nom), 6));
-          for (const [q, l] of partiels(s)) det.push(q + ' pour ' + noms(l, 4));
+          // (lot 275, « faut pas que le schéma soit trop petit si beaucoup d'équipements sont impactés ») UNE ligne de détail : le
+          // nombre d'abord, les noms ensuite (coupés par « … » s'ils dépassent), le VLAN perdu au bout — le bandeau ne grandit plus
           b.append(el('b', '', nomN(s.n) + ' ne répond plus'), ' ', el('span', '', depuisTx(s.t.depuis).trim() + (s.t.pris ? ' · pris en charge' : '')));
-          if (det.length) b.append(el('span', 'bx-ko-det', det.join(' · ')));
+          const pv = partiels(s).map(([q, l]) => q + ' pour ' + l.join(', ')).join(' · ');
+          if (s.coupes.length || pv) {
+            const det = el('span', 'bx-ko-det');
+            if (s.coupes.length) det.append(el('span', 'bx-ko-n', pl(s.coupes.length, 'équipement coupé', 'équipements coupés') + ' :'), el('span', 'bx-ko-noms', s.coupes.map(x => x.nom).join(', ')));
+            if (pv) det.append(el('span', 'bx-ko-vl', (s.coupes.length ? '· ' : '') + pv));
+            b.append(det);
+          }
         } else
         b.append(el('b', '', nomN(s.n) + ' ne répond plus'), ' ', el('span', '', depuisTx(s.t.depuis).trim() + (s.coupes.length ? (s.t.depuis ? ' · ' : '') + pl(s.coupes.length, 'équipement coupé derrière', 'équipements coupés derrière') : '') + partiels(s).map(([q, l]) => ' · ' + q + ' pour ' + l.slice(0, 3).join(', ') + (l.length > 3 ? ' et ' + (l.length - 3) + ' autres' : '')).join('') + (s.t.pris ? ' · pris en charge' : '')), ' ', el('i', '', 'Voir'));
         const aussi = s.partiels.length ? '\nTouchés en partie (ils répondent encore par ailleurs) :\n' + s.partiels.map(p => '· ' + p.nom + ' — ' + ditVlan(p.vlans, true)).join('\n') : '';
@@ -1726,9 +1730,10 @@
         b.onclick = () => { const x = nds.get(k.ip); if (x) centrerSur(x.e); };
         bandeauKo.append(b);
       }
-      // (lot 273) sur la télé, quatre lignes au plus : le plan garde sa place
-      if (opts.mur && bandeauKo.children.length > 4) {
-        const reste = [...bandeauKo.children].slice(3); reste.forEach(x => x.remove());
+      // (lot 273) sur la télé, trois lignes au plus (lot 275 : trois, plus quatre) : le plan garde sa place
+      if (opts.mur) bandeauKo.dataset.n = String(Math.min(3, bandeauKo.children.length));
+      if (opts.mur && bandeauKo.children.length > 3) {
+        const reste = [...bandeauKo.children].slice(2); reste.forEach(x => x.remove());
         bandeauKo.append(el('div', 'bx-ko-ligne bx-ko-plus', 'et ' + reste.length + ' autre' + (reste.length > 1 ? 's' : '') + ' (pannes ou boucles), dans Phare'));
       }
       colorerCables();
