@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.79'
+$script:VERSION_PHARE = '2.80'
 $script:DATE_VERSION = '2026-12-11'
 $Racine = $PSScriptRoot
 
@@ -289,6 +289,7 @@ param($P, $Emp)
 $r = @{ inventaire = $null; ordinateurs = @(); erreur = '' }
 try { $r.ordinateurs = @(Get-OrdinateursAnnuaire -Parametres $P -Empreintes $Emp) } catch { $r.erreur = [string]$_.Exception.Message }
 try { $r.inventaire = Get-InventaireLdap -Parametres $P -Empreintes $Emp -Ordinateurs $r.ordinateurs } catch { if (-not $r.erreur) { $r.erreur = [string]$_.Exception.Message } }
+try { Update-AutoritesAnnuaire -Parametres $P -Empreintes $Emp } catch {}   # (lot 278) une fois par jour : l'autorité des certificats LDAPS
 $r
 '@
         $ouvrierAnnuaire = $null; $nbEmpA = 0
@@ -647,6 +648,10 @@ if ($muettes.Count) {
         # l'infrastructure, SMBv1 — onglet « Sécurité » ---
         $etatSecurite = [ordered]@{ calcule = $null; logiciels = @(); veille = [ordered]@{ lu = $null; erreur = $null; concernes = @(); avis = 0; kevLu = $null }; infra = @(); exposition = $null }
         $glpiInstallations = $null; $glpiCatalogue = @(); $glpiVersion = $null
+        # (lot 278) la PREMIÈRE veille après un démarrage attend la première lecture de GLPI (30 min au plus) : partie avant, sans la
+        # version de GLPI ni ses logiciels, elle effaçait les avis de GLPI (40 alertes « Conteneur glpi » refermées puis rouvertes
+        # depuis le 01/12) et ceux des postes, jusqu'à la veille suivante
+        $glpiLuDepuisDemarrage = $false; $demarrageCollecte = Get-Date
         $cheminVeille = Join-Path $dossierDonnees 'veille.json'
         $cheminKev = Join-Path $dossierDonnees 'kev.json'
         $veilleAvis = [ordered]@{}   # ref -> avis (90 jours)
@@ -667,7 +672,10 @@ if ($muettes.Count) {
         # (lot 165) les versions publiées de NSClient++ (GitHub), une fois par jour, gardées sur disque pour les jours sans Internet
         $cheminNscp = Join-Path $dossierDonnees 'nscp-versions.json'
         $script:NscpVersions = @(); $script:NscpRef = ''
-        if ([IO.File]::Exists($cheminNscp)) { try { $jn = [IO.File]::ReadAllText($cheminNscp) | ConvertFrom-Json -DateKind String; $script:NscpVersions = @(@($jn.versions) | Where-Object { $_ -and $_.v } | ForEach-Object { @{ v = [string]$_.v; le = [string]$_.le } }) } catch {} }
+        # (lot 278) relue ENTIÈRE : seules la version et la date étaient gardées — « version de sécurité » (secu, cves) perdue, aucun
+        # agent ne paraissait plus en retard au démarrage : 474 alertes « agent NSClient++ » refermées puis rouvertes 10 à 24 min
+        # plus tard (après la lecture GitHub) en 109 redémarrages, depuis le 20/11
+        if ([IO.File]::Exists($cheminNscp)) { try { $jn = [IO.File]::ReadAllText($cheminNscp) | ConvertFrom-Json -DateKind String; $script:NscpVersions = @(@($jn.versions) | Where-Object { $_ -and $_.v } | ForEach-Object { $eN = $_; @{ v = [string]$eN.v; le = [string]$eN.le; secu = [bool]$eN.secu; notesSecu = [bool]$eN.notesSecu; cves = @(@($eN.cves) | Where-Object { $_ } | ForEach-Object { [string]$_ }) } }) } catch {} }
         $nscpEnVol = $null; $nscpProchain = (Get-Date).AddMinutes(8)
 
         # --- supervision avancée : métriques (volatiles) + magasin d'alertes (persisté) ---
@@ -1278,6 +1286,9 @@ if ($muettes.Count) {
         }
         $dernierLocal = [datetime]::MinValue
         $osAD = @{}   # nom -> OS (annuaire), pour compléter les métriques des agents
+        # (lot 278) ce que le journal a déjà dit des certificats LDAPS : l'autorité lue, le dernier renouvellement accepté (posés par
+        # Annuaire.ps1 dans la table des empreintes, par la collecte comme par une connexion à la page)
+        $autoritesVues = [string]$Partage.Empreintes['*autorites']; $renouvVu = [string]$Partage.Empreintes['*renouvellement']
         & $sauverHotes
 
         # (lot 197) LA DÉMONSTRATION : le parc inventé (moteur/Demo.ps1), remis à neuf à chaque lancement, ses communes sur la
@@ -1504,6 +1515,7 @@ if ($muettes.Count) {
                     }
                 }
                 if ($vd.veille -and $vd.veille.lu) { $etatSecurite.veille = $vd.veille }
+                if ($vd.PSObject.Properties['glpiVersion'] -and $vd.glpiVersion -and -not $glpiVersion) { $glpiVersion = [string]$vd.glpiVersion }   # (lot 278)
             } catch {}
         }
         $finsEnVol = $null; $finsProchain = (Get-Date).AddMinutes(5)
@@ -3394,6 +3406,7 @@ if ($muettes.Count) {
                         $maintenantIso = (Get-Date).ToString('o')
                         $vus = @{}
                         $estVoixR = [bool](& $estReseauTelephonie ([string]$scan.cidr))   # (lot 264)
+                        $changeR = $false   # (lot 278) une machine nouvelle, ou qui change d'état : hotes.json est écrit tout de suite
                         foreach ($h in @($scan.hotes)) {
                             $vus[[string]$h.ip] = $true
                             # (lot 264) sur la téléphonie, une adresse de switch (.231…) est l'interface voix d'un switch déjà suivi
@@ -3402,7 +3415,7 @@ if ($muettes.Count) {
                             if ($estVoixR -and $null -ne $plageSw.debut -and $null -ne $plageSw.fin -and $finR -ge [int]$plageSw.debut -and $finR -le [int]$plageSw.fin) { continue }                            # surveillance d'office des serveurs — mais pas d'une simple page web ou d'un
                             # port de base de données hors des sous-réseaux de serveurs (une imprimante,
                             # une caméra : les surveiller produisait des alertes à chaque extinction)
-                            if (-not $hotes.Contains([string]$h.ip)) { $hotes[[string]$h.ip] = [ordered]@{ ip = $h.ip; premierVu = $maintenantIso; surveille = ((Est-Serveur $h.type) -and -not (($h.type -in @('Serveur web', 'Base de donnees')) -and (& $horsZone $h.ip))) } }
+                            if (-not $hotes.Contains([string]$h.ip)) { $hotes[[string]$h.ip] = [ordered]@{ ip = $h.ip; premierVu = $maintenantIso; surveille = ((Est-Serveur $h.type) -and -not (($h.type -in @('Serveur web', 'Base de donnees')) -and (& $horsZone $h.ip))) }; $changeR = $true }
                             $rec = $hotes[[string]$h.ip]
                             # un nom choisi à la main n'est jamais écrasé par un relevé :
                             # beaucoup d'équipements n'ont pas d'entrée DNS et c'est
@@ -3426,7 +3439,7 @@ if ($muettes.Count) {
                                 # retombait deux minutes plus tard (quatre fois dans la nuit du 10/11).
                                 $rec.ms = $h.ms; $rec.reponduLe = $maintenantIso
                             }
-                            else { $rec.etat = 'ok'; $rec.ms = $h.ms; $rec.dernierVu = $maintenantIso }
+                            else { if ([string]$rec.etat -ne 'ok') { $changeR = $true }; $rec.etat = 'ok'; $rec.ms = $h.ms; $rec.dernierVu = $maintenantIso }
                             if ($rec.Contains('pingBloque')) { $rec.Remove('pingBloque') }   # il répond de nouveau au ping
                             # l'adresse suggère un rôle réseau : on sonde en SNMP dans tous les
                             # cas, mais le type n'est forcé que si rien de plus sûr ne le dit
@@ -3518,11 +3531,16 @@ if ($muettes.Count) {
                         if ($aRappeler.Count -and -not $Demo) { try { $rappel = Test-PingMulti -Hotes $aRappeler -DelaiMs 1500 } catch { $rappel = @{} } }
                         foreach ($rc in $muets) {
                             $ipR = [string]$rc.ip
+                            $avantR = [string]$rc.etat
                             if ($presentsR.ContainsKey($ipR)) { $rc.etat = 'ok'; $rc.ms = -1; $rc.dernierVu = $maintenantIso; $rc.pingBloque = [int]$presentsR[$ipR] }
                             elseif ($rappel -and $rappel.ContainsKey($ipR) -and [int]$rappel[$ipR] -ge 0) { $rc.etat = 'ok'; $rc.ms = [int]$rappel[$ipR]; $rc.dernierVu = $maintenantIso }
                             else { $rc.etat = 'injoignable' }
+                            if ($avantR -ne [string]$rc.etat) { $changeR = $true }
                         }
-                        & $sauverHotes
+                        # (lot 278) comme la salve de ping : écrit tout de suite si une machine est nouvelle ou change d'état, sinon au
+                        # plus toutes les 5 minutes — un tour de relevé (111 réseaux, ~35 min toutes les 2 h) réécrivait les 5,5 Mo à
+                        # chaque réseau, toutes les 30 s ; publié pour la page dans tous les cas
+                        if ($changeR -or ((Get-Date) - $ecritureHotes.le).TotalMinutes -ge 5) { & $sauverHotes } else { & $publierMachines }
                         # fin du tour : une seule ligne de bilan, à la place des ~100 détaillées
                         if ($scanAuto -and $filePlan.Count -eq 0 -and $tourReseaux -gt 0) {
                             $duree = if ($tourDebut) { ' en ' + (Format-Duree $tourDebut $maintenant) } else { '' }
@@ -3579,6 +3597,7 @@ if ($muettes.Count) {
                         try { $ordinateursAD = @(Get-OrdinateursAnnuaire -Parametres $sAnn -Empreintes $Partage.Empreintes) }
                         catch { $Partage.Erreur = "Annuaire (LDAPS) : $($_.Exception.Message)"; $errAnnuaire = "LDAPS : $($_.Exception.Message)" }
                         $inventaire = Get-InventaireLdap -Parametres $sAnn -Empreintes $Partage.Empreintes -Ordinateurs $ordinateursAD
+                        try { Update-AutoritesAnnuaire -Parametres $sAnn -Empreintes $Partage.Empreintes } catch {}   # (lot 278)
                         Save-EmpreintesAnnuaire -Partage $Partage -Avant $nbEmp
                         $invPret = $true
                     }
@@ -3769,6 +3788,24 @@ if ($muettes.Count) {
                     }
                 }
                 # le contrôleur UniFi, toutes les deux minutes
+                # (lot 278) l'autorité des certificats LDAPS lue (ou changée), un certificat de contrôleur renouvelé et accepté : au journal
+                try {
+                    $autsT = [string]$Partage.Empreintes['*autorites']
+                    if ($autsT -and $autsT -ne $autoritesVues) {
+                        $autoritesVues = $autsT
+                        $nomsT = @(foreach ($bT in ($autsT -split ';')) { if ($bT) { try { $xT = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($bT)); "$($xT.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)) (jusqu'au $($xT.NotAfter.ToString('dd/MM/yyyy')))" } catch {} } }) | Select-Object -Unique
+                        & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Phare'; de = $null; vers = 'info'
+                                libelle = "Annuaire : autorité de certification lue — $($nomsT -join ', ') : un certificat de contrôleur de domaine renouvelé par elle sera accepté" })
+                    }
+                    $rnT = [string]$Partage.Empreintes['*renouvellement']
+                    if ($rnT -and $rnT -ne $renouvVu) {
+                        $renouvVu = $rnT; $pT = $rnT -split '\|'
+                        $finT = try { ([datetimeoffset]::Parse($pT[5], [Globalization.CultureInfo]::InvariantCulture)).LocalDateTime.ToString('dd/MM/yyyy') } catch { '?' }
+                        & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Phare'; de = $null; vers = 'info'
+                                libelle = "Annuaire : le certificat LDAPS de $($pT[0]) a été renouvelé ($($pT[4]), valable jusqu'au $finT) — signé par l'autorité de l'annuaire, la nouvelle empreinte est retenue" })
+                        try { Save-EmpreintesAnnuaire -Partage $Partage } catch {}
+                    }
+                } catch {}
                 & $jalon 'annuaire'; . $pointCommandes   # (lot 185)
                 if ($unifiActif) {
                     # (lot 186) la lecture du contrôleur part dans son ouvrier ; le tour traite ce qu'il a lu au tour où c'est prêt
@@ -3895,6 +3932,7 @@ if ($muettes.Count) {
                                 }
                                 elseif ($rg.logicielsErreur) { & $ajouter ([pscustomobject]@{ date = $maintenant.ToString('o'); libelle = "Logiciels GLPI : $($rg.logicielsErreur)"; categorie = 'Phare'; de = $null; vers = 'info' }) }
                                 if ($rg.versionGlpi) { $glpiVersion = [string]$rg.versionGlpi }
+                        $glpiLuDepuisDemarrage = $true   # (lot 278) la veille peut partir : version et logiciels de GLPI sont connus
                                 $fichesG = @{}; foreach ($k in @($glpiFiches.Keys)) { $fichesG[$k] = $glpiFiches[$k].fiche }
                                 $etatGlpi.rapproches = Update-InventaireGlpi -Hotes $hotes -Fiches $fichesG -Maintenant $maintenant.ToString('o')
                                 # les postes que seul GLPI connaît (muets au ping), puis le
@@ -3969,7 +4007,7 @@ if ($muettes.Count) {
                 if ($veilleActive) {
                     # 1. la veille du CERT-FR, toutes les heures : les avis parus, puis le
                     #    rapprochement de tous (90 jours en cache) avec le catalogue du parc
-                    if ($null -eq $veilleEnVol -and $maintenant -ge $veilleProchain) {
+                    if ($null -eq $veilleEnVol -and $maintenant -ge $veilleProchain -and (-not $glpiInventaire -or $glpiLuDepuisDemarrage -or ($maintenant - $demarrageCollecte).TotalMinutes -ge 30)) {
                         $veilleProchain = $maintenant.AddHours(1)
                         $relireKev = (-not $kevCache.lu) -or (((Get-Date) - [datetime]$kevCache.lu).TotalHours -ge 20)
                         $vuniV = if ($etatUnifi.Contains('versionControleur')) { [string]$etatUnifi.versionControleur } else { '' }
@@ -4031,7 +4069,8 @@ if ($muettes.Count) {
                             # (lot 151) le résultat de la veille, gardé sur disque : au redémarrage, les conteneurs retrouvent leurs
                             # avis tout de suite (avant, leurs alertes se fermaient le temps que la veille repasse — 4 à 7 min —
                             # puis se rouvraient : deux faux messages par conteneur à chaque redémarrage)
-                            try { [IO.File]::WriteAllText("$cheminVeilleDernier.tmp", ([ordered]@{ lu = $maintenant.ToString('o'); veille = $etatSecurite.veille; avisConteneurs = $avisConteneurs } | ConvertTo-Json -Depth 12 -Compress)); [IO.File]::Move("$cheminVeilleDernier.tmp", $cheminVeilleDernier, $true) } catch {}
+                            # (lot 278) + la version de GLPI que cette veille a comparée : relue au démarrage, avant la lecture de GLPI
+                            try { [IO.File]::WriteAllText("$cheminVeilleDernier.tmp", ([ordered]@{ lu = $maintenant.ToString('o'); veille = $etatSecurite.veille; avisConteneurs = $avisConteneurs; glpiVersion = $glpiVersion } | ConvertTo-Json -Depth 12 -Compress)); [IO.File]::Move("$cheminVeilleDernier.tmp", $cheminVeilleDernier, $true) } catch {}
                         }
                     }
                     elseif ($veilleEnVol -and $maintenant -gt $veilleEnVol.echeance) { try { $veilleEnVol.ps.Stop(); $veilleEnVol.ps.Dispose() } catch {}; $veilleEnVol = $null }

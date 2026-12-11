@@ -226,6 +226,43 @@ function Read-ResultatLdap {
     return @{ code = [int](ConvertFrom-BerEntier $code.val); message = $(if ($diag) { [Text.Encoding]::UTF8.GetString($diag.val) } else { '' }) }
 }
 
+# (lot 278) UN CERTIFICAT RENOUVELÉ est-il celui de ce contrôleur ? -Autorites : les certificats d'autorité de l'annuaire
+# (DER en base64, séparés par « ; »), lus pendant une session déjà sûre. Deux conditions : la chaîne mène à l'une de ces
+# autorités (sans révocation, et sans les dates — les certificats actuels ont expiré en 2023 et l'empreinte retenue ne
+# regarde pas non plus les dates) ; et un de ses noms DNS désigne le serveur joint (le nom lui-même, ou un nom qui résout
+# vers son adresse). Sinon $false : refusé comme avant.
+function Test-RenouvellementLdap {
+    param([System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificat, [string]$Serveur, [string]$Autorites)
+    Set-StrictMode -Off
+    if (-not $Certificat -or -not $Autorites -or -not $Serveur) { return $false }
+    $cas = @(foreach ($b in ($Autorites -split ';')) { if ($b) { try { [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($b)) } catch {} } })
+    if (-not $cas.Count) { return $false }
+    $ch = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
+    try {
+        $ch.ChainPolicy.TrustMode = [System.Security.Cryptography.X509Certificates.X509ChainTrustMode]::CustomRootTrust
+        $ch.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+        $ch.ChainPolicy.VerificationFlags = [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreNotTimeValid -bor [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreCtlNotTimeValid
+        foreach ($ca in $cas) { [void]$ch.ChainPolicy.CustomTrustStore.Add($ca); [void]$ch.ChainPolicy.ExtraStore.Add($ca) }
+        if (-not $ch.Build($Certificat)) { return $false }
+    }
+    catch { return $false }
+    finally { $ch.Dispose() }
+    # les noms DNS du certificat : l'extension « autre nom » (SAN), sinon le CN
+    $noms = [System.Collections.Generic.List[string]]::new()
+    foreach ($ext in $Certificat.Extensions) {
+        if ($ext.Oid.Value -ne '2.5.29.17') { continue }
+        try { foreach ($n in ([System.Security.Cryptography.X509Certificates.X509SubjectAlternativeNameExtension]::new($ext.RawData, $false)).EnumerateDnsNames()) { if ($n) { $noms.Add([string]$n) } } }
+        catch { foreach ($ligne in ($ext.Format($true) -split "`r?`n|, ")) { if ($ligne -match '(?i)^\s*(DNS Name|DNS)\s*[=:]\s*(\S+)') { $noms.Add($Matches[2]) } } }
+    }
+    if (-not $noms.Count) { $cn = $Certificat.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::DnsName, $false); if ($cn) { $noms.Add($cn) } }
+    $ipJointe = $null
+    if (-not [System.Net.IPAddress]::TryParse($Serveur, [ref]$ipJointe)) { return [bool](@($noms | Where-Object { $_ -ieq $Serveur }).Count) }
+    foreach ($n in @($noms | Select-Object -Unique)) {
+        try { $tR = [System.Net.Dns]::GetHostAddressesAsync([string]$n); if ($tR.Wait(2000) -and (@($tR.Result | ForEach-Object { $_.ToString() }) -contains $ipJointe.ToString())) { return $true } } catch {}
+    }
+    return $false
+}
+
 # Ouvre une session LDAPS. -Empreintes : table serveur -> empreinte retenue
 # (mode « empreinte »). Rend @{ client; flux; id; certificat = @{...} }.
 function Connect-Ldap {
@@ -242,7 +279,7 @@ function Connect-Ldap {
     # affichait « Exception calling "Wait"… » au lieu d'une phrase (02/11)
     $joint = $false; try { $joint = $t.Wait($DelaiMs) } catch { $joint = $false }
     if (-not $joint -or -not $client.Connected) { $client.Dispose(); throw "Annuaire injoignable ($Serveur`:$Port)" }
-    $vu = @{ sujet = ''; expire = $null; empreinte = ''; emetteur = ''; erreurs = '' }
+    $vu = @{ sujet = ''; expire = $null; empreinte = ''; emetteur = ''; erreurs = ''; renouvele = $false; autoriteConnue = $false }
     $rappel = [System.Net.Security.RemoteCertificateValidationCallback] {
         param($s, $cert, $chaine, $erreurs)
         $c2 = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($cert)
@@ -255,7 +292,15 @@ function Connect-Ldap {
             default {
                 if ($null -eq $Empreintes) { return $true }
                 if (-not $Empreintes.ContainsKey($Serveur)) { return $true }   # première rencontre : retenue par l'appelant
-                return ($Empreintes[$Serveur] -eq $vu.empreinte)
+                if ($Empreintes[$Serveur] -eq $vu.empreinte) { return $true }
+                # (lot 278) UN RENOUVELLEMENT : un autre certificat n'est accepté que s'il est signé par une autorité de l'annuaire
+                # (lue pendant une session déjà sûre, Update-AutoritesAnnuaire) ET émis au nom de ce serveur — sinon, refusé
+                # comme avant. Les certificats LDAPS d'ad1 et d'AD2 ont expiré le 01/08/2023 : leur renouvellement refusait
+                # ad1, puis la connexion entière au renouvellement suivant.
+                $autsR = [string]$Empreintes['*autorites']
+                $vu.autoriteConnue = [bool]$autsR
+                if ($autsR -and (Test-RenouvellementLdap -Certificat $c2 -Serveur $Serveur -Autorites $autsR)) { $vu.renouvele = $true; return $true }
+                return $false
             }
         }
     }
@@ -268,11 +313,18 @@ function Connect-Ldap {
         $client.Dispose()
         if ($vu.empreinte -and $Empreintes -and $Empreintes.ContainsKey($Serveur) -and $Empreintes[$Serveur] -ne $vu.empreinte) {
             $attendue = [string]$Empreintes[$Serveur]
-            throw "Le certificat de $Serveur a changé depuis la première connexion : connexion refusée (empreinte attendue $($attendue.Substring(0, [math]::Min(16, $attendue.Length)))…, présentée $($vu.empreinte.Substring(0, 16))…)"
+            $pourquoi = if ($vu.autoriteConnue) { "il n'est pas signé par l'autorité de l'annuaire, ou pas au nom de ce serveur" } else { "l'autorité de l'annuaire n'a pas encore été lue" }
+            throw "Le certificat de $Serveur a changé depuis la première connexion : connexion refusée, $pourquoi (empreinte attendue $($attendue.Substring(0, [math]::Min(16, $attendue.Length)))…, présentée $($vu.empreinte.Substring(0, 16))…)"
         }
         throw "Échec TLS avec $Serveur : $($_.Exception.Message)"
     }
     if ($Certificat -eq 'empreinte' -and $Empreintes -and -not $Empreintes.ContainsKey($Serveur)) { $Empreintes[$Serveur] = $vu.empreinte }
+    # (lot 278) renouvellement accepté : la nouvelle empreinte est retenue, et l'événement noté pour le journal (le collecteur le dit)
+    elseif ($vu.renouvele -and $Empreintes) {
+        $ancienne = [string]$Empreintes[$Serveur]
+        $Empreintes[$Serveur] = $vu.empreinte
+        $Empreintes['*renouvellement'] = "$Serveur|$ancienne|$($vu.empreinte)|$((Get-Date).ToString('o'))|$($vu.sujet)|$($vu.expire.ToString('o'))"
+    }
     return @{ client = $client; flux = $flux; id = 0; serveur = $Serveur; certificat = $vu }
 }
 
@@ -333,7 +385,9 @@ function Find-Ldap {
         [string]$Filtre = '(objectClass=*)',
         [string[]]$Attributs = @(),
         [ValidateSet('base', 'un', 'sous-arbre')][string]$Portee = 'sous-arbre',
-        [int]$Page = 500
+        [int]$Page = 500,
+        # (lot 278) attributs BINAIRES (cACertificate…) : rendus en base64 au lieu d'un texte UTF-8 qui les abîme
+        [string[]]$Binaires = @()
     )
     $codePortee = switch ($Portee) { 'base' { 0 } 'un' { 1 } default { 2 } }
     $f = ConvertTo-FiltreLdap $Filtre
@@ -367,8 +421,10 @@ function Find-Ldap {
                     $vals = Read-BerTlv $paire.val ([ref]$r)
                     $liste = [System.Collections.Generic.List[string]]::new()
                     $s = 0
-                    while ($vals -and $s -lt $vals.val.Length) { $v = Read-BerTlv $vals.val ([ref]$s); $liste.Add([Text.Encoding]::UTF8.GetString($v.val)) }
-                    $a[([Text.Encoding]::UTF8.GetString($type.val)).ToLowerInvariant()] = $liste.ToArray()
+                    $nomAt = ([Text.Encoding]::UTF8.GetString($type.val)).ToLowerInvariant()
+                    $binAt = ($Binaires -contains $nomAt)
+                    while ($vals -and $s -lt $vals.val.Length) { $v = Read-BerTlv $vals.val ([ref]$s); $liste.Add($(if ($binAt) { [Convert]::ToBase64String($v.val) } else { [Text.Encoding]::UTF8.GetString($v.val) })) }
+                    $a[$nomAt] = $liste.ToArray()
                 }
                 $res.Add(@{ dn = [Text.Encoding]::UTF8.GetString($dn.val); attrs = $a })
             }
@@ -689,16 +745,51 @@ function ConvertTo-OsParNom {
     }
     return $map
 }
-# Enregistre les empreintes retenues (mode « empreinte ») si leur nombre a
-# changé. Appelée par la collecte et par le serveur web, chacun dans son fil.
+# (lot 278) LES AUTORITÉS DE L'ANNUAIRE : les certificats d'autorité publiés dans la configuration de l'AD (Public Key Services :
+# « Certification Authorities » et « AIA »), lus au plus une fois par jour pendant une session déjà sûre (empreinte retenue,
+# compte de service). Rangés dans la table des empreintes sous la clé réservée « *autorites » (DER en base64, séparés par
+# « ; ») : ils permettent d'accepter un certificat de contrôleur RENOUVELÉ (Test-RenouvellementLdap). En cas d'échec : rien.
+function Update-AutoritesAnnuaire {
+    param([Parameter(Mandatory)]$Parametres, [hashtable]$Empreintes)
+    Set-StrictMode -Off
+    if ($null -eq $Empreintes) { return }
+    $lu = $null
+    try { if ($Empreintes['*autoritesLu']) { $lu = [datetimeoffset]::Parse([string]$Empreintes['*autoritesLu'], [Globalization.CultureInfo]::InvariantCulture).LocalDateTime } } catch {}
+    if ($lu -and ((Get-Date) - $lu).TotalHours -lt 24) { return }
+    $cx = Open-Annuaire -Parametres $Parametres -Empreintes $Empreintes
+    try {
+        if (-not $cx.configuration) { return }
+        $l = [System.Collections.Generic.List[string]]::new()
+        foreach ($b in @("CN=Certification Authorities,CN=Public Key Services,CN=Services,$($cx.configuration)", "CN=AIA,CN=Public Key Services,CN=Services,$($cx.configuration)")) {
+            try {
+                foreach ($e in @(Find-Ldap $cx -Base $b -Portee un -Filtre '(objectClass=certificationAuthority)' -Attributs @('cACertificate') -Binaires @('cacertificate'))) {
+                    foreach ($v in @($e.attrs['cacertificate'])) {
+                        if (-not $v -or $l.Contains($v)) { continue }
+                        # un vrai certificat d'autorité seulement
+                        try { $x = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($v)); if ($x.Subject) { $l.Add($v) } } catch {}
+                    }
+                }
+            } catch {}
+        }
+        if ($l.Count) { $Empreintes['*autorites'] = ($l -join ';') }
+        $Empreintes['*autoritesLu'] = (Get-Date).ToString('o')
+    }
+    finally { Close-Ldap $cx }
+}
+
+# Enregistre les empreintes retenues (mode « empreinte ») quand elles changent. Appelée par la collecte et par le serveur web,
+# chacun dans son fil. (lot 278) Comparées au fichier, et non plus seulement comptées : une empreinte RENOUVELÉE, ou les
+# autorités de l'annuaire, changent le contenu sans changer le nombre. -Avant est gardé pour les appels existants.
 function Save-EmpreintesAnnuaire {
-    param($Partage, [int]$Avant)
-    if ($Partage.Empreintes.Count -eq $Avant) { return }
+    param($Partage, [int]$Avant = -1)
     try {
         $h = [ordered]@{}
-        foreach ($k in @($Partage.Empreintes.Keys)) { $h[[string]$k] = [string]$Partage.Empreintes[$k] }
+        foreach ($k in @($Partage.Empreintes.Keys | Sort-Object)) { $h[[string]$k] = [string]$Partage.Empreintes[$k] }
+        $js = $h | ConvertTo-Json
+        $deja = ''; try { if ([IO.File]::Exists($Partage.CheminEmpreintes)) { $deja = [IO.File]::ReadAllText($Partage.CheminEmpreintes) } } catch {}
+        if ($js -eq $deja) { return }
         [IO.Directory]::CreateDirectory((Split-Path $Partage.CheminEmpreintes)) | Out-Null
-        [IO.File]::WriteAllText($Partage.CheminEmpreintes + '.tmp', ($h | ConvertTo-Json))
+        [IO.File]::WriteAllText($Partage.CheminEmpreintes + '.tmp', $js)
         [IO.File]::Move($Partage.CheminEmpreintes + '.tmp', $Partage.CheminEmpreintes, $true)
     } catch {}
 }
