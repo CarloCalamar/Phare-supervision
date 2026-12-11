@@ -1166,7 +1166,7 @@
          (contrôle de santé), en pause, disparu (supprimé, peut-être exprès) ou une liste périmée n'ouvrent rien.
      Rend [{ a, cle, genre, ips, site, svc, dk }] : cle = 'hs|<ip>' (serveur, switch), 'hs|routeur|<site>|<fin>' (routeur),
      'hs|svc|<ip>|<service>' (service) ou 'hs|docker|<conteneur>' (conteneur). */
-  const GENRES_HS = { serveur: ['serveur', 'serveurs'], equipement: ['équipement', 'équipements'], routeur: ['routeur', 'routeurs'], 'pare-feu': ['pare-feu', 'pare-feu'], switch: ['switch', 'switchs'], service: ['service', 'services'], conteneur: ['conteneur', 'conteneurs'], intrus: ['appareil inconnu', 'appareils inconnus'] };
+  const GENRES_HS = { serveur: ['serveur', 'serveurs'], equipement: ['équipement', 'équipements'], routeur: ['routeur', 'routeurs'], 'pare-feu': ['pare-feu', 'pare-feu'], switch: ['switch', 'switchs'], service: ['service', 'services'], conteneur: ['conteneur', 'conteneurs'], boucle: ['boucle', 'boucles'], intrus: ['appareil inconnu', 'appareils inconnus'] };
   const HOTE_DOCKER = 'SRV-Docker';   // (la seule machine dont Phare lit les conteneurs : Conteneurs.ps1)
   const SERVICES_HS = {
     ADSync: { nom: 'Synchronisation Microsoft 365', effet: 'comptes, groupes et mots de passe ne passent plus vers Microsoft 365' },
@@ -1193,8 +1193,8 @@
   /* (lot 267, « pouvoir choisir ce qui nous met une pop-up télé : le disque C:, le E: mais pas forcément le D:, le fait qu'il ne ping
      plus, les boucles sur les switchs… ») CE QUI OUVRE UNE FENÊTRE, machine par machine. Chaque clé réunit des types d'alerte ; ce qui
      est coché dans la fiche (etat.popupTele[ip] = { clé : vrai ou faux }) passe avant la règle d'office : la panne (popupAuto), un
-     service arrêté ou le disque C: d'un serveur, un conteneur. La panne, les services et les conteneurs ouvrent la GRANDE fenêtre ;
-     tout le reste la petite, dans le coin. */
+     service arrêté ou le disque C: d'un serveur, un conteneur. La panne, les services et les conteneurs ouvrent la GRANDE fenêtre —
+     (lot 269) et une boucle cochée sur un switch, avec le plan où son câble clignote — ; tout le reste la petite, dans le coin. */
   const POPUP_COURT = { boucle: 'Boucle', ports: 'Port', charge: 'Lien saturé', poe: 'Matériel', liaison: 'Liaison', memoire: 'Mémoire', cpu: 'Processeur', onduleur: 'Onduleur', imprimante: 'Imprimante', wifi: 'Wi-Fi', certificat: 'Certificat' };
   const POPUP_TITRE = { boucle: 'Boucle sur un switch', ports: 'Port à vérifier', charge: 'Lien saturé', poe: 'Switch en difficulté', liaison: 'Liaison dégradée', memoire: 'Mémoire saturée', cpu: 'Processeur saturé', onduleur: 'Onduleur', imprimante: 'Imprimante', wifi: 'Wi-Fi saturé', certificat: 'Certificat' };
   function popupCle(a) {
@@ -1258,6 +1258,8 @@
         }
         continue;
       }
+      // (lot 269) une boucle sur un switch dont la case est cochée : la grande fenêtre, qui alterne avec le plan
+      if (dit === true && popupCle(a) === 'boucle') { const cle = 'hs|boucle|' + a.cible + '|' + a.type; par.set(cle, { a, cle, genre: 'boucle', ips: [String(a.cible)], site: nomDeSite(a.cibleSite) }); continue; }
       if (a.gravite !== 'critique') continue;
       const t = String(a.type || ''), ip = String(a.cible);
       // (lot 104) un appareil non identifié dans le LAN des serveurs : le seul « équipement suspect » qui vaut la fenêtre
@@ -1344,7 +1346,7 @@
     const res = [];
     for (const a of vivesTele(etat)) {
       const cle = a.cible ? popupCle(a) : '';
-      if (!cle || cle === 'panne' || cle === 'service' || cle === 'conteneur') continue;
+      if (!cle || cle === 'panne' || cle === 'service' || cle === 'conteneur' || cle === 'boucle') continue;   // (lot 269) une boucle : en grand
       const dit = popupDit(etat, a.cible, cle), rs = String(a.raison || '');
       // d'office : le C: d'un serveur, sous 10 % ; le reste, si on l'a coché
       if (!(dit == null ? a.type === 'disque-C' && TYPES_SERVEUR_TELE.has(a.cibleType) && a.valeur != null && +a.valeur < DISQUE_SEUIL : dit)) continue;
@@ -1405,7 +1407,7 @@
   function tourHs(vues) {
     const sites = ((hsEtat && hsEtat.inventaire && hsEtat.inventaire.sites) || []).filter(x => !x.dc), plans = new Map();
     for (const x of vues) {
-      if (!['switch', 'routeur', 'pare-feu', 'serveur', 'equipement'].includes(x.genre)) continue;
+      if (!['switch', 'routeur', 'pare-feu', 'serveur', 'equipement', 'boucle'].includes(x.genre)) continue;
       const s = siteDe(x.a, sites); if (!s) continue;
       const bat = batimentDe(s, sites); if (!plans.has(bat[0].cidr)) plans.set(bat[0].cidr, { site: s, bat });
     }
@@ -1447,7 +1449,7 @@
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 500))));   // (mesuré, posé, câblé)
       if (j !== tour.jeton) return false;
     }
-    return !!v.querySelector('.bx-panne, .bx-impacte');
+    return !!v.querySelector('.bx-panne, .bx-impacte, .bx-boucle');
   }
   async function passer(j) {
     if (j !== tour.jeton || !cadre) return;
@@ -1470,6 +1472,13 @@
       tour.minuteur = setTimeout(() => passer(j), TOUR_FENETRE);
     }
   }
+  // (lot 269) ce qu'une alerte de boucle dit, en court : « ports 19 et 20 câblés l'un sur l'autre », « port 4 bloqué par le spanning-tree »
+  function boucleDite(a) {
+    const court = (x) => (/(\d+)\s*$/.exec(x) || ['', x])[1], rs = String(a.raison || ''), m = /^Ports (.+?) et (.+?) câblés/.exec(rs);   // (« Gi1/0/19 » : 19, comme sur le plan)
+    if (m) return 'ports ' + court(m[1]) + ' et ' + court(m[2]) + ' câblés l’un sur l’autre';
+    const num = (/^port-(?:boucle|stp)-(.+)$/.exec(String(a.type || '')) || [])[1] || '';
+    return 'port ' + num + (/^port-stp-/.test(String(a.type || '')) ? ' bloqué par le spanning-tree' : ' : un câble revient sur ce même switch');
+  }
   function montrerHs(vues) {
     const f = cadre.querySelector('.tl-hs'); if (!f) return;
     clearTimeout(hsMinuteur); hsMinuteur = 0;
@@ -1478,7 +1487,7 @@
     const fin = Math.max(...vues.map(x => x.t)) + DUREE_HS;
     hsMinuteur = setTimeout(() => majHs(hsEtat || pourLeMur(etatCourant())), Math.max(1000, fin - Date.now() + 500));
     // le même contenu : rien ne se refait (la barre continue de se vider)
-    const sig = JSON.stringify(vues.map(x => [x.cle, x.t, x.r, x.genre, x.ips, x.a.depuis, x.a.cibleNom, x.a.impacts || 0, x.a.importance || '', (x.a.cibleRoles || []).join(','), !!x.boucle, x.projet || '']));
+    const sig = JSON.stringify(vues.map(x => [x.cle, x.t, x.r, x.genre, x.ips, x.a.depuis, x.a.cibleNom, x.a.impacts || 0, x.a.importance || '', (x.a.cibleRoles || []).join(','), !!x.boucle, x.projet || '', x.genre === 'boucle' ? x.a.raison : '']));
     if (sig === hsSig && !f.hidden) return;
     const nouvelle = f.hidden;
     hsSig = sig;
@@ -1493,10 +1502,11 @@
     const titre = mono && genres[0] === 'service' ? (vues.length > 1 ? vues.length + ' services arrêtés' : 'Service arrêté')
       : mono && genres[0] === 'conteneur' ? (vues.length > 1 ? vues.length + ' conteneurs ' + (enPanne ? 'en panne' : 'arrêtés') : (enPanne ? 'Conteneur en panne' : 'Conteneur arrêté'))
       : mono && genres[0] === 'intrus' ? (vues.length > 1 ? vues.length + ' appareils inconnus' : 'Appareil inconnu') + ' dans le LAN des serveurs'   // (lot 104)
+      : mono && genres[0] === 'boucle' ? (vues.length > 1 ? vues.length + ' boucles' : 'Boucle') + ' sur le réseau'   // (lot 269)
       : mono ? (vues.length > 1 ? vues.length + ' ' + mots[1] + ' HS' : mots[0].charAt(0).toUpperCase() + mots[0].slice(1) + ' HS')
-      : vues.length + (genres.includes('intrus') ? ' alertes critiques' : (genres.includes('service') || genres.includes('conteneur') ? ' pannes critiques' : ' équipements HS'));
+      : vues.length + (genres.includes('boucle') ? ' pannes en cours' : genres.includes('intrus') ? ' alertes critiques' : (genres.includes('service') || genres.includes('conteneur') ? ' pannes critiques' : ' équipements HS'));
     const sur = n('p', 'tl-p-sur'); sur.append(n('span', 'tl-p-g', '✕'), n('span', null, titre));
-    if (vues.some(x => x.r)) sur.append(n('span', 'tl-p-rappel', mono && genres[0] === 'intrus' ? '· toujours là' : '· toujours HS'));
+    if (vues.some(x => x.r)) sur.append(n('span', 'tl-p-rappel', mono && (genres[0] === 'intrus' || genres[0] === 'boucle') ? '· toujours là' : '· toujours HS'));
     const plur = (k, s, p) => k > 1 ? p : s;
     const ligne = (x, grand) => {
       const a = x.a, roles = (a.cibleRoles || []).slice(0, 3).join(' · '), mot = (GENRES_HS[x.genre] || ['équipement'])[0];
@@ -1504,12 +1514,13 @@
       const service = x.genre === 'service' ? (SERVICES_HS[x.svc] || { nom: String(a.raison || '').replace(/^Service arrêté : /, '').replace(/\s*\([^()]*\)\s*$/, '') || x.svc, effet: '' }) : null;   // (lot 90)
       const docker = x.genre === 'conteneur';                               // (lot 91)
       const intrus = x.genre === 'intrus';                                  // (lot 104)
+      const boucle = x.genre === 'boucle';                                  // (lot 269)
       // le nom : celui de la machine ; pour un routeur, le SITE qu'il dessert (son nom à lui ne dit rien : « 10.10.26.150 ») ;
       // pour un service, ce qu'il fait (le serveur qui le porte vient juste dessous) ; pour un conteneur, son nom
       const nom = service ? service.nom : (docker ? x.dk : (routeur && x.site ? x.site : nomMachine(a)));
       const bloc = n('div', grand ? 'tl-hs-un' : 'tl-hs-l');
       bloc.append(n(grand ? 'h2' : 'p', grand ? 'tl-p-nom' : 'tl-hs-nom', nom));
-      const q = n('p', 'tl-p-quand'), debut = Date.parse(a.depuis || '') || 0, avant = intrus ? 'repéré ' : (service || (docker && !x.boucle) ? 'arrêté ' : (docker ? 'en panne ' : 'HS '));
+      const q = n('p', 'tl-p-quand'), debut = Date.parse(a.depuis || '') || 0, avant = intrus ? 'repéré ' : boucle ? 'en boucle ' : (service || (docker && !x.boucle) ? 'arrêté ' : (docker ? 'en panne ' : 'HS '));
       if (debut) { const d = n('span', 'tl-p-depuis', avant + texteDepuis(debut)); d.dataset.debut = debut; d.dataset.avant = avant; q.append(d); }
       q.append(n('span', null, x.ips.join(' · ')));
       // ce qui compte pour cette famille : ce que porte le serveur, l'étendue de la coupure d'un routeur, pourquoi un switch
@@ -1518,11 +1529,11 @@
       // (lot 260) choisi dans sa fiche : ni rôle ni importance à dire, son site
       const lieu = (x.genre === 'equipement' || (x.genre === 'switch' && !a.importance)) ? (x.site || '') : '';
       const pourquoi = x.genre === 'switch' && a.importance ? a.importance + (x.site ? ' · ' + x.site : '') : lieu;
-      const plus = intrus ? 'à vérifier, ou à classer s’il est légitime' : (x.genre === 'serveur' ? roles : (routeur ? impacts : (service ? service.effet : (docker ? x.projet : pourquoi))));
-      const etat = intrus ? 'ni nom, ni type reconnu' : (service ? 'arrêté sur ' + nomMachine(a) : (docker ? (x.boucle ? 'redémarre en boucle' : 'arrêté') + ' sur ' + HOTE_DOCKER : 'ne répond plus'));
+      const plus = intrus ? 'à vérifier, ou à classer s’il est légitime' : boucle ? (x.site || '') : (x.genre === 'serveur' ? roles : (routeur ? impacts : (service ? service.effet : (docker ? x.projet : pourquoi))));
+      const etat = intrus ? 'ni nom, ni type reconnu' : boucle ? boucleDite(a) : (service ? 'arrêté sur ' + nomMachine(a) : (docker ? (x.boucle ? 'redémarre en boucle' : 'arrêté') + ' sur ' + HOTE_DOCKER : 'ne répond plus'));
       if (grand) {
-        bloc.append(n('p', 'tl-p-etat', intrus ? 'Appareil non identifié : ni nom, ni type reconnu' : (service ? 'Service arrêté sur ' + nomMachine(a) : (docker ? (x.boucle ? 'Redémarre en boucle sur ' : 'Conteneur arrêté sur ') + HOTE_DOCKER : 'Ne répond plus au ping'))));
-        if (plus) { const e = n('p', 'tl-p-touche'); e.append(n('span', 'tl-p-lib', intrus ? 'Que faire : ' : (x.genre === 'serveur' ? 'Il porte : ' : (docker ? 'Application : ' : (routeur || service ? 'Conséquence : ' : (lieu ? 'Site : ' : 'Il compte : '))))), plus); bloc.append(e); }
+        bloc.append(n('p', 'tl-p-etat', intrus ? 'Appareil non identifié : ni nom, ni type reconnu' : boucle ? 'Boucle : ' + boucleDite(a) : (service ? 'Service arrêté sur ' + nomMachine(a) : (docker ? (x.boucle ? 'Redémarre en boucle sur ' : 'Conteneur arrêté sur ') + HOTE_DOCKER : 'Ne répond plus au ping'))));
+        if (plus) { const e = n('p', 'tl-p-touche'); e.append(n('span', 'tl-p-lib', intrus ? 'Que faire : ' : boucle ? 'Site : ' : (x.genre === 'serveur' ? 'Il porte : ' : (docker ? 'Application : ' : (routeur || service ? 'Conséquence : ' : (lieu ? 'Site : ' : 'Il compte : '))))), plus); bloc.append(e); }
         else if (routeur && x.site) { const e = n('p', 'tl-p-touche'); e.append(n('span', 'tl-p-lib', mot.charAt(0).toUpperCase() + mot.slice(1) + ' du site ' + x.site)); bloc.append(e); }
         bloc.append(q);
       } else {
@@ -1551,7 +1562,7 @@
       }
     }
     const pied = n('div', 'tl-p-pied');
-    pied.append(n('span', 'tl-p-reste', 'Cette fenêtre se ferme à ' + heureDe(fin) + ' (ou au clic) et revient à ' + heureDe(fin - DUREE_HS + RAPPEL_HS) + ' si la panne dure · touche H : la rouvrir · la prise en charge dans Phare la ferme · l’alerte reste dans « À traiter »'));
+    pied.append(n('span', 'tl-p-reste', 'Cette fenêtre se ferme à ' + heureDe(fin) + ' (ou au clic) et revient à ' + heureDe(fin - DUREE_HS + RAPPEL_HS) + (mono && genres[0] === 'boucle' ? ' si la boucle dure' : ' si la panne dure') + ' · touche H : la rouvrir · la prise en charge dans Phare la ferme · l’alerte reste dans « À traiter »'));
     const piste = n('span', 'tl-p-piste'), barre = n('i', 'tl-p-barre'); piste.setAttribute('aria-hidden', 'true'); piste.append(barre);
     boite.append(sur, corps, pied, piste);
     f.textContent = ''; f.append(boite); f.dataset.etat = 'critique';

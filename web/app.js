@@ -7426,7 +7426,7 @@ function panneauPopup(m, liste) {
     c.onchange = () => popupTeleFiche(m, x, c.checked);
     l.append(c, elt('span', null, x.lib)); g.append(l);
   }
-  p.append(g, elt('p', 'fp-popup-s', (m.surveille ? '' : 'Cocher une case met aussi la machine sous surveillance. ') + 'La panne et les services s’affichent en grand, le reste dans un coin de l’écran.'));
+  p.append(g, elt('p', 'fp-popup-s', (m.surveille ? '' : 'Cocher une case met aussi la machine sous surveillance. ') + 'La panne, les boucles et les services s’affichent en grand (la panne et les boucles avec le plan), le reste dans un coin de l’écran.'));
   return p;
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && popupOuvert && hoteCourant && hoteCourant.ip === popupOuvert) { popupOuvert = ''; redessinerFiche(hoteCourant); } });

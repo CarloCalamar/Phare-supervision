@@ -200,6 +200,38 @@
     for (const [ip, p] of res.partiel) { const s = res.sources.find(x => x.ip === p.source), n = noeudDe.get(ip); if (s && n) s.partiels.push({ ip, nom: n.titre || nomDe(n.m), vlans: [...p.vlans].sort((a, b) => a - b) }); }
     return res;
   }
+  /* (lot 269, « si je coche boucle sur les switchs, tu me mets la pop-up télé avec le plan aussi, et où est la boucle qui clignote en
+     rouge sur le lien qui la cause ») LES BOUCLES EN COURS sur les switchs du plan, d'après leurs alertes (ni prises en charge, ni en
+     silence : un lien de secours voulu, que l'on a acquitté, ne clignote pas). Deux sortes :
+       - « port-boucle » : un câble entre deux prises du MÊME switch — p et q, ses deux prises (q inconnue : on ne sait que l'une) ;
+       - « port-stp » : une prise bloquée par le spanning-tree — le câble du plan qui en part (cable), sinon, quand le plan n'en
+         montre qu'un entre ces deux switchs, celui qu'il faut y ajouter (lien), sinon la prise seule. vers : l'autre bout. */
+  function calculerBoucles(M) {
+    const res = [], vus = new Set();
+    const portDe = (n, r) => { r = String(r == null ? '' : r).trim(); return !r ? null : n.ports.find(p => String(p.nom) === r) || n.ports.find(p => String(p.index) === r) || n.ports.find(p => court(p.nom) === court(r)) || null; };
+    for (const n of M.noeuds) if (n.facade) for (const a of new Set([n.ip, ...(n.adresses || [])].flatMap(alertesDe))) {
+      const x = /^port-(boucle|stp)-(.+)$/.exec(String(a.type || ''));
+      if (!x || a.acquitte || a.silence || vus.has(n.ip + a.type)) continue;
+      vus.add(n.ip + a.type);
+      const b = { ip: n.ip, n, type: x[1], num: x[2], p: n.ports.find(p => String(p.index) === x[2]) || null, q: null, cable: null, lien: null, vers: null, depuis: a.depuis ? new Date(a.depuis).getTime() || 0 : 0 };
+      if (b.type === 'boucle') {
+        const m = /^Ports (.+?) et (.+?) câblés/.exec(String(a.raison || ''));
+        if (m) { b.p = portDe(n, m[1]) || b.p; b.q = portDe(n, m[2]); } else if (b.p) b.q = portDe(n, b.p.boucle);
+        if (b.q === b.p) b.q = null;
+      } else if (b.p) {
+        const porte = (q) => !!q && (+q.index === +b.p.index || (q.agregat && [].concat(q.agregat.ports || []).map(Number).includes(+b.p.index)));
+        b.cable = M.cables.find(c => (c.a === n.ip && porte(c.pa)) || (c.b === n.ip && porte(c.pb))) || null;
+        if (b.cable) b.vers = M.parIp.get(b.cable.a === n.ip ? b.cable.b : b.cable.a) || null;
+        else {
+          const v = ((n.d && n.d.voisins) || []).find(w => String(w.ifIndex) === String(b.p.index)), mac = String(b.p.voisinMac || (v && v.mac) || '').toLowerCase();
+          const autre = M.parIp.get(b.p.voisinIp || '') || (v && M.parIp.get(v.ip || '')) || (mac && M.noeuds.find(k => String(k.m.mac || '').toLowerCase() === mac)) || null;
+          if (autre && autre !== n) { b.vers = autre; b.lien = { a: n.ip, b: autre.ip, pa: b.p, pb: portDe(autre, b.p.voisinPort || (v && v.portDistant)), boucle: true, natif: null, etiq: [], vitesse: b.p.vitesse || null, sources: [] }; }
+        }
+      }
+      res.push(b);
+    }
+    return res;
+  }
   const numIp = (ip) => String(ip).split('.').reduce((a, b) => a * 256 + (+b || 0), 0);
   const virtuelle = (mac) => /^(00[:-]00[:-]5e[:-]00[:-]0[12]|00[:-]00[:-]0c[:-]07[:-]ac|00[:-]00[:-]0c[:-]9f[:-]f)/i.test(String(mac || ''));
   // (lot 224, « 3 équipements branchés sur un seul port ? ») une machine virtuelle se reconnaît à sa MAC : VMware, Hyper-V,
@@ -1562,23 +1594,68 @@
     const bandeauKo = el('div', 'bx-bandeau-ko'); bandeauKo.setAttribute('role', 'alert'); bandeauKo.hidden = true;
     // (lot 259, « je veux bien aussi les liaisons qui clignotent ») ses câbles, et les liens vers ses machines virtuelles, clignotent
     // avec lui ; tout bat ensemble : chaque battement est calé sur la même horloge, celle de la page
-    let rouges = new Map(), sigKo = '';   // rouges : ip -> pris en charge (fixe) ou non
+    let rouges = new Map(), sigKo = '', sigBoucles = '[]';   // rouges : ip -> pris en charge (fixe) ou non
     const accorder = () => requestAnimationFrame(() => { try { for (const a of racine.getAnimations({ subtree: true })) if (a.animationName === 'bx-clignote') a.startTime = 0; } catch (e) { /* vieux navigateur : chacun son rythme */ } });
+    let boucles = [], boucleEls = [];   // (lot 269) les boucles en cours (calculerBoucles), et ce qui les montre
     const colorerCables = () => {
       for (const g of svg.querySelectorAll('g.bx-cable, g.bx-vm-g')) {
-        const bouts = g.dataset.a ? [g.dataset.a, g.dataset.b] : (c => c ? [c.a, c.b] : [])(M.cables[+g.getAttribute('data-i')]);
-        const ko = bouts.filter(ip => rouges.has(ip));
-        g.classList.toggle('bx-cable-ko', ko.length > 0);
-        g.classList.toggle('bx-ko-pris', ko.length > 0 && ko.every(ip => rouges.get(ip)));
+        const cb = g.dataset.a ? null : M.cables[+g.getAttribute('data-i')], bouts = g.dataset.a ? [g.dataset.a, g.dataset.b] : cb ? [cb.a, cb.b] : [];
+        const ko = bouts.filter(ip => rouges.has(ip)), bcl = g.classList.contains('bx-lien-boucle') || (!!cb && boucles.some(b => b.cable === cb));
+        g.classList.toggle('bx-cable-boucle', bcl);
+        g.classList.toggle('bx-cable-ko', bcl || ko.length > 0);
+        g.classList.toggle('bx-ko-pris', !bcl && ko.length > 0 && ko.every(ip => rouges.get(ip)));
       }
-      if (rouges.size) accorder();
+      if (rouges.size || boucles.length) accorder();
+    };
+    /* (lot 269) le câble d'une boucle : celui du plan clignote déjà (colorerCables) ; entre deux prises du même switch, un grand
+       trait rouge posé par-dessus tout — par le haut ou le bas du switch, ou autour de lui quand l'une est en haut, l'autre en
+       bas —, ses prises cerclées ; et une étiquette « BOUCLE » dessus. Refait à chaque dessin des câbles (et, sur la télé, à chaque
+       cadrage : tout y a une taille lisible de loin). */
+    const dessinerBoucles = () => {
+      boucleEls.forEach(x => x.remove()); boucleEls = [];
+      racine.querySelectorAll('.bx-port-boucle').forEach(x => x.classList.remove('bx-port-boucle'));
+      if (!boucles.length) return;
+      const H = opts.mur ? Math.min(130, Math.max(34, 46 / Math.max(0.2, st.zoom))) : 40, o = plan.getBoundingClientRect(), bord = contenu();
+      const dessus = document.createElementNS(SVG, 'svg'); dessus.setAttribute('class', 'bx-cables bx-dessus'); dessus.setAttribute('width', lPlan); dessus.setAttribute('height', hPlan);
+      plan.append(dessus); boucleEls.push(dessus);
+      for (const b of boucles) {
+        const x = nds.get(b.ip); if (!x) continue;
+        const t = tailles.get(b.ip) || { w: x.e.offsetWidth, h: x.e.offsetHeight }, r = { g: x.x + MARGE, h: x.y + MARGE, d: x.x + MARGE + t.w, b: x.y + MARGE + t.h };
+        const prise = (ip, p) => { const e = p && portsEl.get(ip + '|' + p.index); if (!e) return null; e.classList.add('bx-port-boucle'); const q = enLocal(e.getBoundingClientRect(), o); return { x: Math.round(q.x), h: Math.round(q.h), b: Math.round(q.b), bas: e.dataset.rang === '2' }; };
+        const P = prise(b.ip, b.p), Q = prise(b.ip, b.q); if (b.lien) prise(b.lien.b, b.lien.pb);
+        let px = (r.g + r.d) / 2, py = r.h - 6, ou = 'haut';
+        if (P && Q) {
+          const yH = Math.round(r.h - H), yB = Math.round(r.b + H), sortie = (k) => [k.x, k.bas ? k.b : k.h];
+          let pts;
+          if (P.bas === Q.bas) { const y = P.bas ? yB : yH; pts = [sortie(P), [P.x, y], [Q.x, y], sortie(Q)]; px = (P.x + Q.x) / 2; py = y; ou = P.bas ? 'bas' : 'haut'; }
+          else {
+            const A = P.bas ? Q : P, B = P.bas ? P : Q, D = Math.min(H, 60), xc = Math.round(2 * r.d - A.x - B.x <= A.x + B.x - 2 * r.g ? r.d + D : r.g - D);
+            pts = [sortie(A), [A.x, yH], [xc, yH], [xc, yB], [B.x, yB], sortie(B)]; px = (A.x + xc) / 2; py = yH;
+          }
+          const g = document.createElementNS(SVG, 'g'); g.setAttribute('class', 'bx-cable bx-cable-ko bx-cable-boucle');
+          for (const c of ['var(--fond-doux)', 'var(--bx-ko)']) { const l = document.createElementNS(SVG, 'path'); l.setAttribute('d', chemin(pts)); l.setAttribute('fill', 'none'); l.setAttribute('stroke', c); l.setAttribute('stroke-linejoin', 'round'); l.setAttribute('stroke-linecap', 'round'); g.append(l); }
+          dessus.append(g);
+        } else {
+          const ic = b.cable ? M.cables.indexOf(b.cable) + 1 : 0, tr = (racine._traces || []).find(k => b.lien ? k.lien === b.lien : ic && k.i === ic);
+          if (tr) {   // le milieu de son plus long tronçon
+            let l = -1; for (let k = 0; k + 1 < tr.route.length; k++) { const [x1, y1] = tr.route[k], [x2, y2] = tr.route[k + 1], lg = Math.abs(x2 - x1) + Math.abs(y2 - y1); if (lg > l) { l = lg; px = (x1 + x2) / 2; py = (y1 + y2) / 2; } }
+            ou = 'sur';
+          } else if (P) { px = P.x; if (P.bas) { py = r.b + 6; ou = 'bas'; } }
+        }
+        const e = el('span', 'bx-ko-tx bx-boucle-tx bx-bt-' + ou, 'BOUCLE · ' + (P && Q ? 'ports ' + etiquettePort(b.p) + ' et ' + etiquettePort(b.q) : 'port ' + (b.p ? etiquettePort(b.p) : b.num) + (b.vers ? ' vers ' + (b.vers.titre || nomDe(b.vers.m)) : '')));
+        plan.append(e); boucleEls.push(e);
+        if (bord) { const w = e.offsetWidth / 2, g = bord.x0 + MARGE + w, d = bord.x1 + MARGE - w; px = g > d ? (g + d) / 2 : Math.min(Math.max(px, g), d); }
+        e.style.left = Math.round(px) + 'px'; e.style.top = Math.round(py) + 'px';
+      }
     };
     const depuisTx = (t) => { if (!t) return ''; const d = new Date(t), h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); return ' depuis ' + (d.toDateString() === new Date().toDateString() ? h : 'le ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + h); };
     const majPannes = (liste) => {
       let tout = []; try { tout = machinesCache; } catch (e) { /* vue ouverte hors de l'appli */ }   // eslint-disable-line no-undef
       const P = calculerPannes(M, new Map(tout.concat(liste || []).map(m => [m.ip, m])));
-      const sg = JSON.stringify([P.sources.map(s => [s.ip, s.t, s.coupes.map(x => x.ip), s.partiels]), [...P.derriere]]);
+      const B = calculerBoucles(M), sgB = JSON.stringify(B.map(b => [b.ip, b.type, b.num, b.q && b.q.index, b.vers && b.vers.ip]));
+      const sg = JSON.stringify([P.sources.map(s => [s.ip, s.t, s.coupes.map(x => x.ip), s.partiels]), [...P.derriere], sgB]);
       if (sg === sigKo) return; sigKo = sg;
+      if (sgB !== sigBoucles) { sigBoucles = sgB; boucles = B; if (racine._traces) redessiner(); }   // (lot 269)
       const src = new Map(P.sources.map(s => [s.ip, s]));
       rouges = new Map([...P.sources.map(s => [s.ip, s.t.pris]), ...[...P.derriere].map(([ip, d]) => [ip, !!(src.get(d) && src.get(d).t.pris)])]);
       const nomN = (n) => n ? (n.titre || nomDe(n.m)) : '';
@@ -1587,7 +1664,7 @@
       const partiels = (s) => { const g = new Map(); for (const p of s.partiels) { const q = ditVlan(p.vlans, true); if (!g.has(q)) g.set(q, []); g.get(q).push(p.nom); } return [...g]; };
       for (const [ip, x] of nds) {
         const s = src.get(ip), d = P.derriere.get(ip), pt = !s && d == null ? P.partiel.get(ip) : null, de = src.get(d != null ? d : (pt ? pt.source : '')), pris = s ? s.t.pris : !!(de && de.t.pris);
-        x.e.classList.toggle('bx-partiel', !!pt);
+        x.e.classList.toggle('bx-partiel', !!pt); x.e.classList.toggle('bx-boucle', boucles.some(b => b.ip === ip));
         x.e.classList.toggle('bx-panne', !!s); x.e.classList.toggle('bx-impacte', !s && d != null); x.e.classList.toggle('bx-ko-pris', pris);
         const vieux = x.e.querySelector(':scope > .bx-ko-tx'); if (vieux) vieux.remove();
         if (opts.mur && (s || d != null || pt)) x.e.append(el('span', 'bx-ko-tx' + (pt ? ' bx-ko-partiel' : ''), nomN(x.n) + (s ? ' EN PANNE' : pt ? ' · ' + ditVlan([...pt.vlans]) : '')));
@@ -1595,7 +1672,7 @@
         else if (d != null) x.e.append(el('span', 'bx-ko-tx', 'coupé par ' + nomN(M.parIp.get(d))));
         else if (pt) x.e.append(el('span', 'bx-ko-tx bx-ko-partiel', ditVlan([...pt.vlans])));
       }
-      bandeauKo.textContent = ''; bandeauKo.hidden = !P.sources.length;
+      bandeauKo.textContent = ''; bandeauKo.hidden = !P.sources.length && !boucles.length;
       for (const s of P.sources) {
         const b = el('button', 'bx-ko-ligne'); b.type = 'button';
         b.append(el('b', '', nomN(s.n) + ' ne répond plus'), ' ', el('span', '', depuisTx(s.t.depuis).trim() + (s.coupes.length ? (s.t.depuis ? ' · ' : '') + pl(s.coupes.length, 'équipement coupé derrière', 'équipements coupés derrière') : '') + partiels(s).map(([q, l]) => ' · ' + q + ' pour ' + l.slice(0, 3).join(', ') + (l.length > 3 ? ' et ' + (l.length - 3) + ' autres' : '')).join('') + (s.t.pris ? ' · pris en charge' : '')), ' ', el('i', '', 'Voir'));
@@ -1603,6 +1680,16 @@
         b.title = s.coupes.length ? 'Coupés derrière :\n' + s.coupes.slice(0, 30).map(x => '· ' + x.nom + (x.nom !== x.ip && /^\d+(\.\d+){3}$/.test(x.ip) ? ' — ' + x.ip : '')).join('\n') + (s.coupes.length > 30 ? '\n… et ' + (s.coupes.length - 30) + ' autres' : '') : (aussi ? '' : 'Rien de connu derrière lui');
         b.title = (b.title + aussi).trim();
         b.onclick = () => { const x = nds.get(s.ip); if (x) centrerSur(x.e); };
+        bandeauKo.append(b);
+      }
+      for (const k of boucles) {   // (lot 269)
+        const b = el('button', 'bx-ko-ligne'), np = k.p ? etiquettePort(k.p) : k.num; b.type = 'button';
+        const quoi = k.q ? 'ports ' + np + ' et ' + etiquettePort(k.q) + ' câblés l’un sur l’autre, câble à retirer'
+          : k.type === 'boucle' ? 'port ' + np + ' : un câble revient sur ce même switch, à retirer'
+          : 'port ' + np + (k.vers ? ' vers ' + (k.vers.titre || nomDe(k.vers.m)) : '') + ' bloqué (spanning-tree), câble en trop à retirer ou lien de secours voulu';
+        b.append(el('b', '', 'Boucle sur ' + nomN(k.n)), ' ', el('span', '', quoi + depuisTx(k.depuis).replace(/^ depuis/, ' · depuis')), ' ', el('i', '', 'Voir'));
+        if (k.type === 'stp') b.title = 'Un lien de secours voulu : prendre l’alerte en charge, il ne clignotera plus';
+        b.onclick = () => { const x = nds.get(k.ip); if (x) centrerSur(x.e); };
         bandeauKo.append(b);
       }
       colorerCables();
@@ -1778,7 +1865,7 @@
     const dessinerCables = () => {
       if (enImpression) return;   // (lot 218) le plan est dans l'image d'impression : ses câbles, déjà tirés, ne bougent pas
       tracerCadres();
-      requestAnimationFrame(() => { colorerCables(); if (opts.mur) cadrerMur(); });   // (lot 257) une fois ce dessin fini
+      requestAnimationFrame(() => { if (opts.mur) cadrerMur(); else dessinerBoucles(); colorerCables(); });   // (lot 257) une fois ce dessin fini
       svg.textContent = ''; pastilles.forEach(p => p.remove()); pastilles.length = 0;
       const o = plan.getBoundingClientRect();
       const rects = new Map();
@@ -1902,7 +1989,7 @@
       }
       // (lot 224) les bouts de chaque câble ; sur une carte, le rang de chaque câble selon la place de son autre bout
       // (lot 225) les liens virtuels hyperviseur → VM se tracent avec eux (sorties étalées, écarts), après les câbles numérotés
-      const lc = M.cables.concat((M.virtuels || []).filter(v => rects.has(v.a) && rects.has(v.b)));
+      const lc = M.cables.concat((M.virtuels || []).filter(v => rects.has(v.a) && rects.has(v.b)), boucles.map(b => b.lien).filter(l => l && rects.has(l.a) && rects.has(l.b)));   // (lot 269) et le câble d'une boucle que le plan ne montrait pas
       const bouts = lc.map(c => ({ A: sorties(c.a, c.pa), B: sorties(c.b, c.pb) }));
       // L'ordre des sorties le long d'un bord évite que les câbles se croisent en partant : vers la droite, le câble qui tourne
       // le plus loin du bord sort le plus à gauche (son coude passe sous les autres), et à égalité celui qui va le plus loin ;
@@ -2022,7 +2109,7 @@
         // ce qui reste collé, faute de place entre les équipements, se dit dans la barre : on sait quoi écarter
         const l = troncons(), vus = new Set(), restes = [];
         for (const s of l) for (const t of l) {
-          if (!colle(s, t) || lc[s.i].virtuel || lc[t.i].virtuel) continue;
+          if (!colle(s, t) || lc[s.i].virtuel || lc[t.i].virtuel || lc[s.i].boucle || lc[t.i].boucle) continue;
           const a = Math.min(s.i, t.i) + 1, b = Math.max(s.i, t.i) + 1, k = a + '-' + b;
           if (!vus.has(k)) { vus.add(k); restes.push(a + ' et ' + b); }
         }
@@ -2048,8 +2135,13 @@
       });
       ecarter();
       aPoser.forEach((i) => { const c = lc[i]; const { route, A, B, ve, trunk, ep } = R.get(i);   // (lot 229) puis on dessine
-        racine._traces.push({ i: c.virtuel ? 'vm' : i + 1, a: c.a, b: c.b, route });
+        racine._traces.push({ i: c.virtuel ? 'vm' : c.boucle ? 'boucle' : i + 1, a: c.a, b: c.b, route, lien: c.boucle ? c : null });
         const d = chemin(route);
+        if (c.boucle) {   // (lot 269) rouge, sans numéro : il n'est pas dans le tableau des liaisons
+          const g = document.createElementNS(SVG, 'g'); g.setAttribute('class', 'bx-cable bx-lien-boucle bx-cable-ko bx-cable-boucle'); g.dataset.a = c.a; g.dataset.b = c.b;
+          for (const col of ['var(--fond-doux)', 'var(--bx-ko)']) { const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', col); p.setAttribute('stroke-linejoin', 'round'); p.setAttribute('stroke-linecap', 'round'); g.append(p); }
+          svg.append(g); return;
+        }
         // (lot 225) un lien virtuel hyperviseur → machine virtuelle : des points, sans numéro — ce n'est pas un câble
         // (lot 227, « faire comprendre que le VLAN de déploiement est aussi sur le serveur FOG ») ses points prennent les couleurs
         // des VLAN de la VM — celui de la prise de son serveur, et ceux de ses autres cartes (SRV-FOG : VLAN 1 et VLAN 4) —, et une
@@ -2183,10 +2275,12 @@
        que la place le permet, centré ; ni barre, ni légende, ni tableaux (branchements.css, .bx-mur) */
     function cadrerMur() {
       const W = toile.clientWidth, H = toile.clientHeight, c = W && H ? contenu() : null; if (!c) return;
-      const bord = 28, w = Math.max(1, c.x1 - c.x0), h = Math.max(1, c.y1 - c.y0), z = Math.min(1.7, (W - 2 * bord) / w, (H - 2 * bord) / h);
+      // (lot 269) une boucle passe autour de son switch, son étiquette au-dessus : de la place sur les bords
+      const bord = boucles.length ? 76 : 28, bordY = boucles.length ? 104 : 28, w = Math.max(1, c.x1 - c.x0), h = Math.max(1, c.y1 - c.y0), z = Math.min(1.7, (W - 2 * bord) / w, (H - 2 * bordY) / h);
       st.zoom = z; plan.style.transform = 'scale(' + z + ')'; plan.style.setProperty('--bx-z', z.toFixed(3));
       plan.style.left = Math.round((W - w * z) / 2 - (c.x0 + MARGE) * z) + 'px'; plan.style.top = Math.round((H - h * z) / 2 - (c.y0 + MARGE) * z) + 'px';
       dim.style.width = '100%'; dim.style.height = '100%';
+      dessinerBoucles();
     }
     const ajuster = () => {
       const r = toile.getBoundingClientRect(); if (!r.width) return;
@@ -2581,5 +2675,5 @@
     const page = dernier; dernier = dernierMur;
     try { return vue(s, eqs, Object.assign({}, opts, { mur: true })); } finally { dernierMur = dernier; dernier = page; }
   }
-  window.PhareBranchements = { vue, mur, modele, calculerPannes };
+  window.PhareBranchements = { vue, mur, modele, calculerPannes, calculerBoucles };
 })();
