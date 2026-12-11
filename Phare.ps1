@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.75'
+$script:VERSION_PHARE = '2.76'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 

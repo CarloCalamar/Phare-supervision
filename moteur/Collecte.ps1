@@ -1531,6 +1531,8 @@ $script:CONFIRMATION_DEFAUT = [ordered]@{
     # passer presque aucune. (Le ping lui-même exige déjà deux échecs de suite et une salve de confirmation.)
     'injoignable-routeur' = 60
     'injoignable' = 180; 'metriques' = 1800; 'non-vu' = 3600
+    # (lot 269) une boucle : deux minutes, elle ouvre la pop-up de la télé
+    'port-boucle-*' = 120; 'port-stp-*' = 120
     'lien-*' = 900; 'ports-charge' = 1800; 'port-charge-*' = 1800; 'port-*' = 600; 'poe' = 600; 'materiel-*' = 300
     # UniFi (02/11) : un appareil qui redémarre renégocie son câble, et une borne
     # a des pointes d'occupation passagères
