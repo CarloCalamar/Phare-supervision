@@ -72,6 +72,8 @@
       '<div class="tl-hs" role="alert" hidden></div>' +
       // (lot 261) en alternance avec elle : le plan du bâtiment, plein écran, ce qui est tombé en rouge
       '<div class="tl-hs-plan" aria-hidden="true"><header class="tl-hp-tete"></header><div class="tl-hp-corps"></div></div>' +
+      // (lot 267) un serveur dont le disque C: est presque plein : une petite fenêtre, dans le coin
+      '<div class="tl-mini" role="status" hidden></div>' +
       // (lot 162) plus de nouvelles de Phare : la DG est peut-être coupée — par-dessus tout
       '<div class="tl-coupe" role="alert" hidden></div>' +
       // un nouvel incident : les quatre bords de l'écran clignotent
@@ -430,6 +432,7 @@
     clearTimeout(hsMinuteur); hsMinuteur = 0; hsSig = ''; clearInterval(hsPages); hsPages = 0;
     const fh = cadre.querySelector('.tl-hs'); if (fh) { fh.hidden = true; fh.textContent = ''; }
     arreterTour();   // (lot 261)
+    const fd = cadre.querySelector('.tl-mini'); if (fd) { fd.hidden = true; fd.textContent = ''; } clearTimeout(mini.minuteur); mini.sig = '';   // (lot 267)
     const fc = cadre.querySelector('.tl-coupe'); if (fc) { fc.hidden = true; fc.textContent = ''; }   // (lot 162)
     for (const p of places.reverse()) {
       if (p.suivant && p.suivant.parentNode === p.parent) p.parent.insertBefore(p.el, p.suivant);
@@ -538,7 +541,7 @@
   // visite, un nouveau passe aussitôt à l'écran)
   function majVisite(etat) {
     if (!actif || !window.PhareAccueil || !window.PhareAccueil.lieux) return;
-    surveillerNouveaux(etat); majEcranNuit(etat); majPanne(etat); majHs(etat);
+    surveillerNouveaux(etat); majEcranNuit(etat); majPanne(etat); majHs(etat); majMini(etat);
     window.PhareAccueil.lieux(etat).then(ls => {
       if (!actif || !ls) return;
       const nv = calculerScenes(etat, ls);
@@ -1187,15 +1190,62 @@
     if (m.type === 'Equipement reseau') return m.important === true || (m.important !== false && !!(m.importance || ''));
     return TYPES_SERVEUR_TELE.has(m.type) && zoneDesServeurs(etat || {})(m.ip);
   }
+  /* (lot 267, « pouvoir choisir ce qui nous met une pop-up télé : le disque C:, le E: mais pas forcément le D:, le fait qu'il ne ping
+     plus, les boucles sur les switchs… ») CE QUI OUVRE UNE FENÊTRE, machine par machine. Chaque clé réunit des types d'alerte ; ce qui
+     est coché dans la fiche (etat.popupTele[ip] = { clé : vrai ou faux }) passe avant la règle d'office : la panne (popupAuto), un
+     service arrêté ou le disque C: d'un serveur, un conteneur. La panne, les services et les conteneurs ouvrent la GRANDE fenêtre ;
+     tout le reste la petite, dans le coin. */
+  const POPUP_COURT = { boucle: 'Boucle', ports: 'Port', charge: 'Lien saturé', poe: 'Matériel', liaison: 'Liaison', memoire: 'Mémoire', cpu: 'Processeur', onduleur: 'Onduleur', imprimante: 'Imprimante', wifi: 'Wi-Fi', certificat: 'Certificat' };
+  const POPUP_TITRE = { boucle: 'Boucle sur un switch', ports: 'Port à vérifier', charge: 'Lien saturé', poe: 'Switch en difficulté', liaison: 'Liaison dégradée', memoire: 'Mémoire saturée', cpu: 'Processeur saturé', onduleur: 'Onduleur', imprimante: 'Imprimante', wifi: 'Wi-Fi saturé', certificat: 'Certificat' };
+  function popupCle(a) {
+    const t = String(a.type || '');
+    if (t === 'injoignable' || /^infra-REF-/.test(t)) return 'panne';
+    if (t === 'disque-prevision') return 'disque-' + ((/^(\S+?):? plein dans/.exec(String(a.raison || '')) || [])[1] || '');
+    if (/^disque-./.test(t)) return t;
+    if (/^service-(?!imprevu)/.test(t)) return 'service';
+    if (/^infra-DOCKER/.test(t)) return 'conteneur';
+    if (t === 'ram' || /^compteur-Fichier/.test(t)) return 'memoire';
+    if (t === 'cpu' || t === 'certificat') return t;
+    if (/^port-(boucle|stp)-/.test(t)) return 'boucle';
+    if (/^ports?-charge/.test(t)) return 'charge';
+    if (t === 'poe' || /^(port-poe-|unifi-surchauffe|materiel-)/.test(t)) return 'poe';
+    if (/^port-/.test(t) || t === 'unifi-lien-lent') return 'ports';
+    if (/^lien-/.test(t) || t === 'instable') return 'liaison';
+    if (/^onduleur-/.test(t)) return 'onduleur';
+    if (/^(impr-|conso-)/.test(t)) return 'imprimante';
+    return /^wifi-/.test(t) ? 'wifi' : '';
+  }
+  const popupChoix = (v) => typeof v === 'boolean' ? { panne: v } : (v && typeof v === 'object' ? v : {});   // (lot 260 : un seul oui ou non)
+  const popupDit = (etat, ip, cle) => { const v = cle ? popupChoix((etat.popupTele || {})[String(ip)])[cle] : null; return v == null ? null : !!v; };
+  // pour la fiche : ce que l'on peut choisir pour cette machine — [{ cle, lib, auto (la règle d'office), actif }]
+  function popupListe(m, etat) {
+    const t = String(m.type || ''), srv = TYPES_SERVEUR_TELE.has(t), sw = t === 'Equipement reseau', rtr = t === 'Routeur' || t === 'Pare-feu';
+    const ch = popupChoix(m.popupTele), mt = m.metriques && m.metriques.disponible ? m.metriques : null, l = [];
+    const aj = (cle, lib, auto) => l.push({ cle, lib, auto: !!auto, actif: ch[cle] == null ? !!auto : !!ch[cle] });
+    aj('panne', 'Ne répond plus', popupAuto(m, etat));
+    for (const d of [].concat((mt && mt.disques) || [])) { const x = String((d && d.lettre) || '').replace(/[^A-Za-z0-9]/g, ''); if (x) aj('disque-' + x, 'Disque ' + (x.length === 1 ? x + ':' : d.lettre) + ' presque plein' + (d.pctLibre != null ? ' (' + d.pctLibre + ' % libre)' : ''), x === 'C' && srv); }
+    if (srv && mt && [].concat(mt.services || []).some(x => x && x.etat !== 'absent')) aj('service', 'Un service s’arrête', true);
+    if (etat && etat.conteneurs && etat.conteneurs.ip === m.ip) aj('conteneur', 'Un conteneur Docker s’arrête', true);
+    if (mt) { aj('memoire', 'Mémoire saturée'); aj('cpu', 'Processeur saturé'); }
+    if (sw) { aj('boucle', 'Boucle sur un port'); aj('ports', 'Port qui coupe ou fait des erreurs'); aj('charge', 'Lien saturé'); aj('poe', 'PoE à bout, surchauffe ou panne matérielle'); }
+    if (rtr || sw) aj('liaison', 'Liaison lente ou instable');
+    if (t === 'Onduleur') aj('onduleur', 'Passe sur batterie, ou batterie faible');
+    if (t === 'Imprimante') aj('imprimante', 'Plus de papier, plus d’encre, ou en panne');
+    if (t === 'Borne Wi-Fi') aj('wifi', 'Wi-Fi saturé');
+    if (m.certificat) aj('certificat', 'Certificat qui expire');
+    // un choix fait sur ce qu'on ne voit plus en ce moment (l'agent muet) reste montré
+    for (const [k, v] of Object.entries(ch)) if (v && !l.some(x => x.cle === k)) l.push({ cle: k, lib: /^disque-/.test(k) ? 'Disque ' + k.slice(7) + (k.length === 8 ? ':' : '') + ' presque plein' : (POPUP_TITRE[k] || (k === 'service' ? 'Un service s’arrête' : k)), auto: false, actif: true });
+    return l;
+  }
   function equipementsHs(etat) {
     const enZone = zoneDesServeurs(etat);
-    // (lot 260) le choix de la fiche passe avant tout : faux, rien de cette machine n'ouvre la fenêtre (ni ses services, ni ses
-    // conteneurs) ; vrai, sa panne l'ouvre quel que soit son type. Un routeur a deux adresses : le refus de l'une vaut pour lui.
-    const choix = etat.popupTele || {}, refus = new Set();
+    // (lot 260) le choix de la fiche passe avant tout : décoché, cela n'ouvre rien ; coché, cela ouvre quel que soit le type de la
+    // machine. Un routeur a deux adresses : le refus de l'une vaut pour lui.
+    const refus = new Set();
     const par = new Map();
     for (const a of vivesTele(etat)) {
       if (!a.cible) continue;
-      const estRouteur = a.cibleType === 'Routeur' || a.cibleType === 'Pare-feu', non = choix[String(a.cible)] === false;
+      const estRouteur = a.cibleType === 'Routeur' || a.cibleType === 'Pare-feu', dit = popupDit(etat, a.cible, popupCle(a)), non = dit === false;
       if (non && !estRouteur) continue;
       // (lot 91) un conteneur qui ne tourne plus : arrêté (critique) ou en boucle de redémarrage
       const dk = conteneurDe(a);
@@ -1220,7 +1270,8 @@
         continue;
       }
       const svc = t.startsWith('service-') ? t.slice(8) : '';
-      if (svc && Object.prototype.hasOwnProperty.call(SERVICES_HS, svc)) {
+      // (lot 267) tout service attendu d'un serveur, plus seulement ceux de la liste (DNS, DHCP, WSUS, Veeam…)
+      if (svc && svc !== 'imprevu' && (dit === true || TYPES_SERVEUR_TELE.has(a.cibleType) || Object.prototype.hasOwnProperty.call(SERVICES_HS, svc))) {
         const cle = 'hs|svc|' + ip + '|' + svc;
         par.set(cle, { a, cle, genre: 'service', ips: [ip], site: '', svc });
         continue;
@@ -1235,7 +1286,7 @@
         continue;
       }
       if (a.important === true && a.cibleType === 'Equipement reseau') par.set('hs|' + ip, { a, cle: 'hs|' + ip, genre: 'switch', ips: [ip], site: nomDeSite(a.cibleSite) });
-      else if (choix[ip] === true) par.set('hs|' + ip, { a, cle: 'hs|' + ip, genre: a.cibleType === 'Equipement reseau' ? 'switch' : (TYPES_SERVEUR_TELE.has(a.cibleType) ? 'serveur' : 'equipement'), ips: [ip], site: nomDeSite(a.cibleSite) });
+      else if (dit === true) par.set('hs|' + ip, { a, cle: 'hs|' + ip, genre: a.cibleType === 'Equipement reseau' ? 'switch' : (TYPES_SERVEUR_TELE.has(a.cibleType) ? 'serveur' : 'equipement'), ips: [ip], site: nomDeSite(a.cibleSite) });
     }
     for (const c of refus) par.delete(c);
     return [...par.values()];
@@ -1281,6 +1332,63 @@
     const vues = !ouverte ? [] : l.map(x => Object.assign(x, { t: (hsVus[x.cle] || { t: 0 }).t, r: (hsVus[x.cle] || {}).r || '' }))
       .sort((x, y) => (Date.parse(y.a.depuis || '') || 0) - (Date.parse(x.a.depuis || '') || 0));
     montrerHs(vues);
+  }
+  /* (lot 267, « une petite pop-up télé quand un serveur a moins de 10 % d'espace sur son C: », puis « pouvoir choisir ce qui nous met
+     une pop-up ») LA PETITE FENÊTRE, dans le coin en bas à droite : un disque presque plein dure des jours, il ne doit pas cacher
+     le reste. Deux minutes à l'écran, tous les quarts d'heure ; tout de suite pour du nouveau. Prise en charge ou en silence : elle
+     ne vient plus. Un clic la ferme jusqu'au rappel. La nuit, et sous une grande fenêtre, elle se tait. */
+  const DISQUE_SEUIL = 10, MINI_VUE = 120000, MINI_RAPPEL = 900000, MINI_LIGNES = 3;
+  const mini = { t: 0, ferme: false, connus: new Set(), sig: '', minuteur: 0 };
+  const cleMini = (a) => String(a.id || a.cible + '|' + a.type);
+  function petites(etat) {
+    const res = [];
+    for (const a of vivesTele(etat)) {
+      const cle = a.cible ? popupCle(a) : '';
+      if (!cle || cle === 'panne' || cle === 'service' || cle === 'conteneur') continue;
+      const dit = popupDit(etat, a.cible, cle), rs = String(a.raison || '');
+      // d'office : le C: d'un serveur, sous 10 % ; le reste, si on l'a coché
+      if (!(dit == null ? a.type === 'disque-C' && TYPES_SERVEUR_TELE.has(a.cibleType) && a.valeur != null && +a.valeur < DISQUE_SEUIL : dit)) continue;
+      const x = { a, cle, ordre: a.gravite === 'critique' ? 0 : 1, plein: null, droite: POPUP_COURT[cle] || '', sous: '' };
+      if (/^disque-/.test(cle)) {
+        const nom = cle.slice(7) + (cle.length === 8 ? ':' : ''), sous = (/plein sous (\d+ jours?)/.exec(rs) || /plein dans (\d+ jours?)/.exec(rs) || [])[1], reste = (/\(([^()]+?) sur /.exec(rs) || [])[1];
+        if (a.type === 'disque-prevision' || a.valeur == null) x.droite = nom + ' bientôt plein';
+        else { x.plein = 100 - +a.valeur; x.droite = nom + ' ' + a.valeur + ' % libre'; }
+        x.sous = [reste ? reste + ' restants' : '', sous ? 'plein sous ' + sous : ''].filter(Boolean).join(' · ');
+      } else x.sous = typeof problemeCourt === 'function' ? problemeCourt(rs) : rs;   // eslint-disable-line no-undef
+      res.push(x);
+    }
+    return res.sort((x, y) => x.ordre - y.ordre || (y.plein || 0) - (x.plein || 0));
+  }
+  function majMini(etat) {
+    const f = cadre && cadre.querySelector('.tl-mini'); if (!f || !actif || !etat) return;
+    const now = Date.now(), jour = !cadre.dataset.nuit, l = jour ? petites(etat) : [];
+    const grande = cadre.querySelector('.tl-hs:not([hidden]), .tl-panne:not([hidden]), .tl-coupe:not([hidden])');
+    if (l.length && !grande && (l.some(x => !mini.connus.has(cleMini(x.a))) || now - mini.t >= MINI_RAPPEL)) { mini.t = now; mini.ferme = false; }
+    if (l.length && !grande) mini.connus = new Set(l.map(x => cleMini(x.a)));
+    else if (jour && !l.length) mini.connus.clear();
+    const ouverte = l.length && !grande && !mini.ferme && now - mini.t < MINI_VUE;
+    clearTimeout(mini.minuteur); mini.minuteur = 0;
+    if (!ouverte) { if (!f.hidden) { f.hidden = true; f.textContent = ''; } mini.sig = ''; return; }
+    mini.minuteur = setTimeout(() => majMini(pourLeMur(etatCourant())), MINI_VUE - (now - mini.t) + 300);
+    const sig = JSON.stringify([mini.t, l.map(x => [cleMini(x.a), x.droite, x.sous])]);
+    if (sig === mini.sig) return;
+    const nouvelle = f.hidden; mini.sig = sig;
+    const n = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+    const cles = [...new Set(l.map(x => /^disque-/.test(x.cle) ? 'disque' : x.cle))];
+    f.textContent = '';
+    f.append(n('p', 'tl-m-titre', cles.length > 1 ? l.length + ' choses à surveiller' : cles[0] === 'disque' ? (l.length > 1 ? l.length + ' disques presque pleins' : 'Disque presque plein') : (POPUP_TITRE[cles[0]] || 'À surveiller')));
+    for (const x of l.slice(0, MINI_LIGNES)) {
+      const b = n('div', 'tl-m-l'); b.dataset.etat = x.a.gravite === 'critique' ? 'critique' : 'alerte';
+      b.append(n('strong', 'tl-m-nom', nomMachine(x.a)), n('span', 'tl-m-pct', x.droite));
+      if (x.plein != null) { const j = n('span', 'tl-m-jauge'), i = n('i'); i.style.width = x.plein + '%'; j.append(i); b.append(j); }
+      if (x.sous) b.append(n('span', 'tl-m-sous', x.sous));
+      f.append(b);
+    }
+    if (l.length > MINI_LIGNES) f.append(n('p', 'tl-m-sous', 'et ' + (l.length - MINI_LIGNES) + ' autre' + (l.length > MINI_LIGNES + 1 ? 's' : '')));
+    f.dataset.etat = l.some(x => x.a.gravite === 'critique') ? 'critique' : 'alerte';
+    f.hidden = false;
+    f.onclick = () => { mini.ferme = true; majMini(pourLeMur(etatCourant())); };
+    if (nouvelle && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) f.animate([{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }
   /* (lot 261, « quand on a une alerte pop-up à la télé, qu'il montre par intermittence avec l'alerte le plan entier du bâtiment, en
      plein écran, avec les équipements clignotant en rouge, pour pouvoir identifier direct ») tant que la fenêtre est ouverte :
@@ -1393,7 +1501,7 @@
     const ligne = (x, grand) => {
       const a = x.a, roles = (a.cibleRoles || []).slice(0, 3).join(' · '), mot = (GENRES_HS[x.genre] || ['équipement'])[0];
       const routeur = x.genre === 'routeur' || x.genre === 'pare-feu';
-      const service = x.genre === 'service' ? SERVICES_HS[x.svc] : null;   // (lot 90)
+      const service = x.genre === 'service' ? (SERVICES_HS[x.svc] || { nom: String(a.raison || '').replace(/^Service arrêté : /, '').replace(/\s*\([^()]*\)\s*$/, '') || x.svc, effet: '' }) : null;   // (lot 90)
       const docker = x.genre === 'conteneur';                               // (lot 91)
       const intrus = x.genre === 'intrus';                                  // (lot 104)
       // le nom : celui de la machine ; pour un routeur, le SITE qu'il dessert (son nom à lui ne dit rien : « 10.10.26.150 ») ;
@@ -1506,7 +1614,8 @@
     panne: (oublier, poser) => { if (oublier || poser) { pannesVues = poser || {}; garderPannes(); } majPanne(pourLeMur(etatCourant())); return pannesVues; },
     // la fenêtre « serveur HS », pour les bancs d'essai : oublier ou poser la mémoire, et la recalculer ; ou la jouer sur un état donné
     hs: (oublier, poser, etat) => { if (oublier || poser) { hsVus = poser || {}; garderHs(); } majHs(etat || pourLeMur(etatCourant())); return hsVus; },
-    popupAuto,   // (lot 260) pour le bouton « Pop-up télé » de la fiche
+    popupListe,   // (lot 267) ce que la fiche propose de cocher
+    mini: (etat, oublier) => { if (oublier) { mini.t = 0; mini.connus.clear(); mini.ferme = false; } if (etat) majMini(etat); return petites(etat || etatCourant() || {}).map(x => nomMachine(x.a) + ' ' + x.cle); },   // (bancs d'essai)
     tourHs: () => ({ cle: tour.cle, rang: tour.rang, plans: tour.plans.length, montre: !!(cadre && cadre.querySelector('.tl-hs-plan.tl-hp-montre')) }), passerTour: () => { clearTimeout(tour.minuteur); return passer(tour.jeton); },   // (lot 261, bancs d'essai)
     serveursHs: (etat) => equipementsHs(etat).map(x => x.cle), equipementsHs: (etat) => equipementsHs(etat).map(x => ({ cle: x.cle, genre: x.genre, ips: x.ips, site: x.site, svc: x.svc || '', dk: x.dk || '', projet: x.projet || '', boucle: !!x.boucle })), rouvrirHs, armer: armerPleinEcran };
   if (new URLSearchParams(location.search).get('tele') === '1') entrer(false);

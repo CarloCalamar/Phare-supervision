@@ -116,7 +116,7 @@ function Add-PointColonnes {
 # plus plein sur les derniers jours. « C: sera plein dans 12 jours » n'est pas
 # une mesure de plus : c'est l'historique, enfin lu dans le bon sens.
 # Rend $null si les données ne suffisent pas (moins d'un jour, trop peu de
-# points) ou si le disque ne se remplit pas.
+# points, ou le disque vient d'être agrandi ou vidé) ou si le disque ne se remplit pas.
 function Get-PrevisionRemplissage {
     param([object[]]$Points, [double]$PenteMin = 0.05)
     $sel = [System.Collections.Generic.List[object]]::new()
@@ -127,6 +127,9 @@ function Get-PrevisionRemplissage {
         if ($p.Count -lt 5 -or [string]$p[3] -eq '') { continue }
         if (-not $lettre) { $lettre = [string]$p[4] }
         if ([string]$p[4] -ne $lettre) { continue }
+        # (lot 267, « pourquoi j'ai toujours cette alerte ? j'ai augmenté la taille de C: » — SRV-ACCES, 97 % puis 48 %) le disque
+        # s'est vidé ou a grandi d'un coup : ce qui précède ne dit plus rien de son rythme, on ne repart que d'après
+        if ($sel.Count -and [double]$p[3] -ge $sel[$sel.Count - 1].d + 5) { break }
         $sel.Add(@{ t = [double]$p[0]; d = [double]$p[3] })
     }
     if ($sel.Count -lt 12) { return $null }

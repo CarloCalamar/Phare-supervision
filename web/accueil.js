@@ -802,15 +802,20 @@
     // à rattacher au Wi-Fi d'un site, ou à ignorer.
     // (12/11) ceux dont Phare sait ce qu'ils sont — usagers, téléphonie, VPN,
     // extérieurs — ne sont plus « à ranger » : ils se lisent, repliés, sous la liste
-    const ri = etat.reseauxInconnus || [], sa = etat.sitesAjoutes || [], ign = etat.reseauxIgnores || [], rr = etat.reseauxReconnus || [];
+    let ri = etat.reseauxInconnus || [], sa = etat.sitesAjoutes || [], ign = etat.reseauxIgnores || [], rr = etat.reseauxReconnus || [];
+    // (12/11) un geste « demandé » s'efface quand l'état le montre fait, ou après une minute
+    // (lot 267, « pas mal de décalage entre le clic et la prise en compte ») … et d'ici là la liste le montre DÉJÀ fait
+    // (d.local) : la ligne change de place au clic, l'état qui arrive ensuite ne fait que le confirmer
+    const envoyesR = rendreReseau.envoyes;
+    if (envoyesR && envoyesR.size) {
+      for (const [c, d] of [...envoyesR]) {
+        if ((d.fini && garde(() => d.fini(etat), false)) || Date.now() - d.t > 60000) { envoyesR.delete(c); continue; }
+        if (d.local) ({ ri, sa, ign, rr } = Object.assign({ ri, sa, ign, rr }, garde(() => d.local({ ri, sa, ign, rr }), null) || {}));
+      }
+    }
     const aDeplier = ri.length || sa.length || ign.length || rr.length;
     if (Array.isArray(etat.reseauxInconnus)) lignes.push(['Réseaux hors des sites', (ri.length ? ri.length + ' réseau' + (ri.length > 1 ? 'x' : '') : '✓ aucun') + (aDeplier ? (rendreReseau.riOuvert ? ' ▴' : ' ▾') : ''),
       ri.length ? 'alerte' : 'ok', aDeplier ? () => { rendreReseau.riOuvert = !rendreReseau.riOuvert; rendreReseau.cle = null; rendreReseau(etat); } : null, 'ri']);
-    // (12/11) un geste « demandé » s'efface quand l'état le montre fait, ou après une minute
-    const envoyesR = rendreReseau.envoyes;
-    if (envoyesR && envoyesR.size) {
-      for (const [c, d] of [...envoyesR]) { if ((d.fini && garde(() => d.fini(etat), false)) || Date.now() - d.t > 60000) envoyesR.delete(c); }
-    }
     // … et un formulaire ouvert n'est pas redessiné sous les doigts (la liste se recalcule
     // toutes les 10 minutes) : seul un geste de l'exploitant (cle remise à zéro) le referme
     if (rendreReseau.formRi && rendreReseau.cle != null && $a('#acReseauCorps .ri-form')) return;
@@ -828,7 +833,7 @@
       const v = el('span', 'ar-val', val); if (niv) v.dataset.niveau = niv;
       b.append(el('span', 'ar-nom', nom), v);
       box.append(b);
-      if (sorte === 'ri' && rendreReseau.riOuvert) box.append(listeReseauxInconnus(ri, sa, ign, etat));
+      if (sorte === 'ri' && rendreReseau.riOuvert) box.append(listeReseauxInconnus(ri, sa, ign, rr, etat));
       if (sorte === 'pp' && rendreReseau.ppOuvert && pp.length) {
         const ul = el('ul', 'ar-sous');
         for (const p of pp) {
@@ -864,9 +869,9 @@
   function redessinerReseau() { rendreReseau.cle = null; if (rendreReseau.dernier) rendreReseau(rendreReseau.dernier); }
   /* Un geste envoyé reste marqué « demandé » jusqu'à ce que l'état le montre fait
      (ou une minute, au plus) : -fini(etat) dit quand. */
-  function commandeReseau(obj, cidr, texte, fini) {
+  function commandeReseau(obj, cidr, texte, fini, local) {
     rendreReseau.envoyes = rendreReseau.envoyes || new Map();
-    rendreReseau.envoyes.set(cidr, { texte: texte || 'Demandé : le relevé part dans la minute.', fini: fini || null, t: Date.now() });
+    rendreReseau.envoyes.set(cidr, { texte: texte || 'enregistrement…', fini: fini || null, local: local || null, t: Date.now() });
     rendreReseau.formRi = null; redessinerReseau();
     Promise.resolve(appel('envoyerCommande', obj)).then(ok => { if (ok === false) { rendreReseau.envoyes.delete(cidr); redessinerReseau(); } });
   }
@@ -931,14 +936,20 @@
       const n = nat.value;
       if (n === 'site' && !nom.value.trim()) { err.textContent = 'Donnez un nom au site.'; nom.focus(); return; }
       if (n !== 'site' && n !== 'usager' && !site.value) { err.textContent = 'Choisissez le site.'; site.focus(); return; }
-      const fait = DECLARES.includes(n) ? 'Demandé : rangé dans la minute.' : 'Demandé : le relevé part dans la minute.';
+      const fait = DECLARES.includes(n) ? 'enregistrement…' : 'enregistrement… (relevé lancé)';
+      const nomSite = n === 'site' ? nom.value.trim() : ((sites.find(s => s.cidr === site.value) || {}).nom || '');
+      const siteV = n === 'site' ? '' : site.value;
+      const ligne = { cidr: r.cidr, type: n, site: siteV, nom: nomSite };
       if (actuel) {
         if (n === actuel.type && site.value === (actuel.site || '')) { rendreReseau.formRi = null; redessinerReseau(); return; }
         commandeReseau({ type: 'nature-ajout', cidr: r.cidr, genre: n, site: site.value }, r.cidr, fait,
-          (et) => (et.sitesAjoutes || []).some(s => s.cidr === r.cidr && s.type === n && (s.site || '') === site.value));
+          (et) => (et.sitesAjoutes || []).some(s => s.cidr === r.cidr && s.type === n && (s.site || '') === siteV),
+          (l) => ({ sa: l.sa.map(s => s.cidr === r.cidr ? Object.assign({}, s, ligne) : s) }));
       } else {
         commandeReseau(n === 'site' ? { type: 'ajouter-site', cidr: r.cidr, genre: 'site', nom: nom.value.trim(), code: code.value.trim() } : { type: 'ajouter-site', cidr: r.cidr, genre: n, site: site.value },
-          r.cidr, fait, (et) => (et.sitesAjoutes || []).some(s => s.cidr === r.cidr));
+          // (fini : rangé ET sorti de la liste « à ranger », recalculée un peu après — sinon la ligne y reviendrait un instant)
+          r.cidr, fait, (et) => (et.sitesAjoutes || []).some(s => s.cidr === r.cidr) && !(et.reseauxInconnus || []).some(x => x.cidr === r.cidr) && !(et.reseauxReconnus || []).some(x => x.cidr === r.cidr && !x.declare),
+          (l) => ({ ri: l.ri.filter(x => x.cidr !== r.cidr), rr: l.rr.filter(x => x.cidr !== r.cidr || x.declare), sa: l.sa.some(s => s.cidr === r.cidr) ? l.sa : l.sa.concat([ligne]) }));
       }
     };
     f.onclick = (e) => e.stopPropagation();
@@ -946,10 +957,9 @@
     setTimeout(() => { if (nat.isConnected) nat.focus(); }, 0);
     return f;
   }
-  function listeReseauxInconnus(ri, sa, ign, etat) {
+  function listeReseauxInconnus(ri, sa, ign, rr, etat) {
     const ul = el('ul', 'ar-sous ar-ri');
     const envoyes = rendreReseau.envoyes || new Map();
-    const rr = etat.reseauxReconnus || [];
     const ouvrir = (cle) => () => { rendreReseau.formRi = cle; redessinerReseau(); };
     for (const r of ri) {
       const li = el('li', 'ri-l');
@@ -970,7 +980,8 @@
         // (12/11) plus de rattachement d'un clic sur une supposition (192.168.180.0/24, « Wi-Fi de
         // Penanros », était un réseau usagers) : la nature se choisit, celle que Phare suppose proposée
         act.append(boutonRi('Ranger ce réseau…', ouvrir(r.cidr), 'btn-primaire'));
-        act.append(boutonRi('Ignorer', () => commandeReseau({ type: 'ignorer-reseau', cidr: r.cidr }, r.cidr, 'Demandé : ignoré dans la minute.', (et) => (et.reseauxIgnores || []).includes(r.cidr)), 'lien-txt'));
+        act.append(boutonRi('Ignorer', () => commandeReseau({ type: 'ignorer-reseau', cidr: r.cidr }, r.cidr, 'enregistrement…', (et) => (et.reseauxIgnores || []).includes(r.cidr) && !(et.reseauxInconnus || []).some(x => x.cidr === r.cidr),
+          (l) => ({ ri: l.ri.filter(x => x.cidr !== r.cidr), ign: l.ign.includes(r.cidr) ? l.ign : l.ign.concat([r.cidr]) })), 'lien-txt'));
         act.append(el('span', 'ri-suppose', 'sans doute ' + (natureDe(natureProbable(r)) || [])[1]));
       }
       li.append(act); ul.append(li);
@@ -988,7 +999,8 @@
         else if (rendreReseau.formRi === 'mod:' + s.cidr) l3.append(formRangement({ cidr: s.cidr }, etat, s));
         else {
           if (s.type !== 'site') l3.append(boutonRi('Modifier…', ouvrir('mod:' + s.cidr), 'lien-txt'));
-          l3.append(boutonRi('Retirer', () => commandeReseau({ type: 'retirer-ajout', cidr: s.cidr }, s.cidr, 'Demandé : retiré dans la minute.', (et) => !(et.sitesAjoutes || []).some(x => x.cidr === s.cidr)), 'lien-txt'));
+          l3.append(boutonRi('Retirer', () => commandeReseau({ type: 'retirer-ajout', cidr: s.cidr }, s.cidr, 'enregistrement…', (et) => !(et.sitesAjoutes || []).some(x => x.cidr === s.cidr) && !(et.reseauxReconnus || []).some(x => x.cidr === s.cidr && x.declare),
+            (l) => ({ sa: l.sa.filter(x => x.cidr !== s.cidr), rr: l.rr.filter(x => x.cidr !== s.cidr || !x.declare) })), 'lien-txt'));
         }
         ul3.append(l3);
       }
@@ -996,7 +1008,7 @@
     }
     if (ign.length) {
       const li = el('li', 'ri-autres'); li.append(el('strong', null, 'Ignorés : '), document.createTextNode(ign.join(', ') + ' '));
-      li.append(boutonRi('Les reprendre', () => { for (const c of ign) Promise.resolve(appel('envoyerCommande', { type: 'reprendre-reseau', cidr: c })); }, 'lien-txt'));
+      li.append(boutonRi('Les reprendre', () => { for (const c of ign) commandeReseau({ type: 'reprendre-reseau', cidr: c }, c, 'enregistrement…', (et) => !(et.reseauxIgnores || []).includes(c), (l) => ({ ign: l.ign.filter(x => x !== c) })); }, 'lien-txt'));
       ul.append(li);
     }
     // (12/11) les réseaux reconnus, un groupe replié par nature

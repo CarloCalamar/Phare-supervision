@@ -1372,7 +1372,12 @@ function Get-ImportanceSwitch {
 function Test-FenetreChoisie {
     param($Enreg)
     if ($null -eq $Enreg) { return $false }
-    if (Test-ChampDefini $Enreg 'popupTele') { return [bool]$Enreg.popupTele }
+    if (Test-ChampDefini $Enreg 'popupTele') {
+        # (lot 267) ce qui est coché dans la fiche : ici, sa panne (avant le lot 267, un seul oui ou non)
+        $chF = $Enreg.popupTele
+        $vF = if ($chF -is [bool]) { $chF } elseif ($chF -is [System.Collections.IDictionary]) { $chF['panne'] } elseif ($chF.PSObject.Properties['panne']) { $chF.panne } else { $null }
+        if ($null -ne $vF) { return [bool]$vF }
+    }
     return ((Test-ChampDefini $Enreg 'important') -and [bool]$Enreg.important)
 }
 

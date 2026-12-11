@@ -1272,7 +1272,7 @@ const silencesIci = new Map();   // ip -> { v: silence|null, le }
 const sitesRenommes = new Map(); // cidr -> { nom, le }
 const CHAMPS_PRESENCE = new Set(['silenceJusqua']);   // l'heure exacte est celle du serveur
 function memeValeur(k, a, b) {
-  if (k === 'popupTele') return a === b;   // (lot 260) absent n'est pas « non »
+  if (k === 'popupTele') return JSON.stringify(a == null ? {} : a) === JSON.stringify(b == null ? {} : b);   // (lots 260 et 267) ce qui est coché
   if (CHAMPS_PRESENCE.has(k) || typeof b === 'boolean' || b === undefined) return !!a === !!b;
   if (k === 'horaires') return !!a && !!b && a.debut === b.debut && a.fin === b.fin && [].concat(a.jours).join() === [].concat(b.jours).join();
   return a === b;
@@ -7055,6 +7055,9 @@ function courbeFiche(o) {
       }
     }
   }
+  // (lot 267, « pourquoi je n'ai pas de couleur en dessous des courbes du haut ? ») chaque courbe a sa couleur dessous, plus légère
+  // quand il y en a plusieurs ; les aires d'abord, de la plus haute à la plus basse, les traits par-dessus
+  const aires = [], traits = [], plusieurs = o.series.filter(se => se.points.length).length > 1;
   o.series.forEach((se, i) => {
     if (!se.points.length || o.frise) return;
     if (o.pas) {
@@ -7071,21 +7074,20 @@ function courbeFiche(o) {
     const seuil = Math.max(1200, 3 * (pas.length ? pas[Math.floor(pas.length / 2)] : 0));
     const morceaux = [[]];
     se.points.forEach((p, k) => { if (k && p[0] - se.points[k - 1][0] > seuil) morceaux.push([]); morceaux[morceaux.length - 1].push(p); });
-    let id = null;
-    if (i === 0) {
-      id = 'fcg' + (courbeFiche.n = (courbeFiche.n || 0) + 1);
-      const gr = s('linearGradient', { id, x1: 0, x2: 0, y1: 0, y2: 1 });
-      const a = s('stop', { offset: '0', 'stop-opacity': '.28' }), b = s('stop', { offset: '1', 'stop-opacity': '0' });
-      a.style.stopColor = se.couleur; b.style.stopColor = se.couleur; gr.append(a, b); defs.append(gr);
-    }
+    const id = 'fcg' + (courbeFiche.n = (courbeFiche.n || 0) + 1), moyenne = se.points.reduce((x, p) => x + p[1], 0) / se.points.length;
+    const gr = s('linearGradient', { id, x1: 0, x2: 0, y1: 0, y2: 1 });
+    const a = s('stop', { offset: '0', 'stop-opacity': plusieurs ? '.24' : '.28' }), b = s('stop', { offset: '1', 'stop-opacity': '0' });
+    a.style.stopColor = se.couleur; b.style.stopColor = se.couleur; gr.append(a, b); defs.append(gr);
     for (const mc of morceaux) {
       const pts = mc.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1));
-      if (id) svg.append(s('path', { d: 'M' + X(mc[0][0]).toFixed(1) + ',' + Y(0) + ' L' + pts.join(' L') + ' L' + X(mc[mc.length - 1][0]).toFixed(1) + ',' + Y(0) + ' Z', fill: 'url(#' + id + ')' }));
+      aires.push([moyenne, s('path', { class: 'fc-aire', d: 'M' + X(mc[0][0]).toFixed(1) + ',' + Y(0) + ' L' + pts.join(' L') + ' L' + X(mc[mc.length - 1][0]).toFixed(1) + ',' + Y(0) + ' Z', fill: 'url(#' + id + ')' })]);
       // un point isolé se voit quand même : un trait de 1 px de long, aux bouts arrondis
       const pl = s('polyline', { class: 'fc-trace' + (i ? ' fc-trace-2' : ''), points: pts.length > 1 ? pts.join(' ') : pts[0] + ' ' + (X(mc[0][0]) + 1).toFixed(1) + ',' + Y(mc[0][1]).toFixed(1) });
-      pl.style.stroke = se.couleur; svg.append(pl);
+      pl.style.stroke = se.couleur; traits.push(pl);
     }
   });
+  for (const [, e] of aires.sort((x, y) => y[0] - x[0])) svg.append(e);
+  for (const e of traits) svg.append(e);
   const repere = s('line', { class: 'fc-repere', y1: haut, y2: H - bas, visibility: 'hidden' }); svg.append(repere);
   plan.append(svg);
   const fmtT = (t) => new Date(t * 1000).toLocaleString('fr-FR', o.jours > 2 ? { day: '2-digit', month: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
@@ -7380,23 +7382,39 @@ function epinglerFiche(m, on) {
   apresActionLocale(); redessinerFiche(m);
 }
 
-/* (lot 260, « une option sur la fiche des machines, c'est d'activer ou non le pop-up télé ») La règle de la télé (serveurs,
-   routeurs, switchs importants) vaut d'office ; le bouton la change pour CETTE machine, et revenir au même avis que la règle
-   efface le choix. Sans surveillance, pas d'alerte, donc pas de fenêtre : l'activer met la machine sous surveillance. */
-const popupTeleAuto = (m) => !!(window.PhareTele && window.PhareTele.popupAuto && window.PhareTele.popupAuto(m, dernierEtat || {}));
-const popupTeleDe = (m) => !!m.surveille && (m.popupTele === true || (m.popupTele !== false && popupTeleAuto(m)));
-function popupTeleFiche(m, on) {
-  // (lot 265, « pourquoi je n'ai pas les mêmes options sur tous ? ») le bouton « Important » des switchs a disparu : « Pop-up télé »
-  // fait aussi ce qu'il faisait (l'alerte reste rouge même s'il va et vient, la télé clignote à chaque chute)
-  if (on && m.type === 'Equipement reseau' && m.important !== true) { envoyerCommande({ type: 'important', ip: m.ip, on: true }); retoucher(m, { important: true }); }
-  const auto = popupTeleAuto(m) === on;
-  envoyerCommande({ type: 'popup-tele', ip: m.ip, on, auto });
-  retoucher(m, Object.assign({ popupTele: auto ? undefined : on }, on && !m.surveille ? { surveille: true, surveilleManuel: true } : {}));
+/* (lots 260 et 267, « pouvoir choisir ce qui nous met une pop-up télé ») le bouton « Pop-up télé » ouvre une liste de cases, propre
+   à la machine (tele.js, popupListe) : ne répond plus, tel disque, une boucle… La règle de la télé vaut d'office ; une case la
+   change pour CETTE machine, et revenir au même avis que la règle efface le choix. Sans surveillance, pas d'alerte, donc pas de
+   fenêtre : cocher met la machine sous surveillance. */
+let popupOuvert = '';   // l'adresse de la machine dont la liste est ouverte
+const popupListeDe = (m) => (window.PhareTele && window.PhareTele.popupListe ? window.PhareTele.popupListe(m, dernierEtat || {}) : []);
+function popupTeleFiche(m, x, on) {
+  // (lot 265) sur un switch, sa panne : ce que faisait le bouton « Important » (l'alerte reste rouge même s'il va et vient)
+  if (x.cle === 'panne' && on && m.type === 'Equipement reseau' && m.important !== true) { envoyerCommande({ type: 'important', ip: m.ip, on: true }); retoucher(m, { important: true }); }
+  const auto = !!(popupListeDe(m).find(y => y.cle === x.cle) || x).auto === on;
+  envoyerCommande({ type: 'popup-tele', ip: m.ip, cle: x.cle, on, auto });
+  const ch = Object.assign({}, typeof m.popupTele === 'boolean' ? { panne: m.popupTele } : m.popupTele);
+  if (auto) delete ch[x.cle]; else ch[x.cle] = on;
+  retoucher(m, Object.assign({ popupTele: Object.keys(ch).length ? ch : undefined }, on && !m.surveille ? { surveille: true, surveilleManuel: true } : {}));
   apresActionLocale(); redessinerFiche(m);
 }
+function panneauPopup(m, liste) {
+  const p = elt('div', 'fp-popup'); p.id = 'fpPopup'; p.setAttribute('role', 'group'); p.setAttribute('aria-label', 'Ce qui ouvre une fenêtre sur la télé');
+  p.append(elt('p', 'fp-popup-t', 'Ouvrir une fenêtre sur la télé quand…'));
+  const g = elt('div', 'fp-popup-g');
+  for (const x of liste) {
+    const l = elt('label', 'fp-popup-l'), c = elt('input'); c.type = 'checkbox'; c.checked = !!m.surveille && x.actif; c.dataset.cle = x.cle;
+    c.onchange = () => popupTeleFiche(m, x, c.checked);
+    l.append(c, elt('span', null, x.lib)); g.append(l);
+  }
+  p.append(g, elt('p', 'fp-popup-s', (m.surveille ? '' : 'Cocher une case met aussi la machine sous surveillance. ') + 'La panne et les services s’affichent en grand, le reste dans un coin de l’écran.'));
+  return p;
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && popupOuvert && hoteCourant && hoteCourant.ip === popupOuvert) { popupOuvert = ''; redessinerFiche(hoteCourant); } });
 // la barre d'actions, comme dans la nouvelle interface ; chaque bouton dit ce qu'il fait au survol
 function actionsFiche(m) {
   const bar = $('#fpActions'); if (!bar) return;
+  const caseVue = bar.contains(document.activeElement) && document.activeElement.dataset.cle;   // (lot 267) la case qu'on vient de cocher garde le clavier
   bar.textContent = '';
   const btn = (pic, lib, f, o = {}) => {
     const b = elt('button', 'fp-btn'); b.type = 'button';
@@ -7412,14 +7430,16 @@ function actionsFiche(m) {
   else btn('silence', 'Silence', () => allerAuChamp('sdSilence'), { titre: 'Une durée et un motif : plus d’alerte pendant une intervention' });
   btn('oeil', 'Surveiller', () => surveillerFiche(m, !m.surveille), { presse: !!m.surveille, titre: 'Ping toutes les 30 s, alerte si elle ne répond plus' });
   btn('etoile', 'Épingler', () => epinglerFiche(m, !m.epingle), { presse: !!m.epingle, titre: 'Suivi rapproché sur la page d’accueil ; épinglée, elle est aussi surveillée' });
-  const pop = popupTeleDe(m);
-  btn('ecran', 'Pop-up télé', () => popupTeleFiche(m, !pop), { presse: pop, titre: pop ? 'Si elle ne répond plus, une grande fenêtre s’ouvre sur la télé ; cliquer pour ne plus l’ouvrir'
-    : 'Ouvrir une grande fenêtre sur la télé si elle ne répond plus' + (m.surveille ? '' : ' (la met aussi sous surveillance)') });
+  const listePop = popupListeDe(m), nPop = m.surveille ? listePop.filter(x => x.actif).length : 0, popOuvert = popupOuvert === m.ip;
+  const bPop = btn('ecran', 'Pop-up télé' + (nPop ? ' · ' + nPop : ''), () => { popupOuvert = popOuvert ? '' : m.ip; redessinerFiche(m); }, { presse: nPop > 0, titre: 'Choisir ce qui ouvre une fenêtre sur la télé pour cette machine' });
+  bPop.setAttribute('aria-expanded', String(popOuvert)); bPop.setAttribute('aria-controls', 'fpPopup');
   btn('crayon', 'Renommer', () => allerAuChamp('sdNomManuel'), { titre: 'Donner un nom à cette machine' });
   btn('etiquette', 'Classer', () => allerAuChamp('sdCategorie'), { titre: 'Choisir sa catégorie à la main' });
   if (siteDeMachine(m)) btn('immeuble', 'Voir le bâtiment', () => voirBatiment(m, retourDeFiche()), { titre: 'Ouvrir le plan du site ; cette machine y est mise en évidence' });
   const ob = boutonOublier(m.ip, m.nom || m.ip, () => { fermerFiche(); rendreMachines(); empreintes['epingles'] = null; }, true);
   ob.classList.add('fp-oublier'); bar.append(ob);
+  if (popOuvert) bar.append(panneauPopup(m, listePop));   // (lot 267)
+  if (caseVue) { const c = [...bar.querySelectorAll('.fp-popup input')].find(x => x.dataset.cle === caseVue); if (c) c.focus(); }
 }
 // (lot 119) la page sur deux colonnes : à droite l'état et ses alertes, les incidents, les réglages ; à gauche le reste
 function organiserFiche(corps) {

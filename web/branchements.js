@@ -586,14 +586,25 @@
           candidats.push({ n, p, score: (surRouteur.has(n.ip) ? 100 : 0) + (p.macs > 0 ? 10 : 0) });
         }
       }
+      // (lot 267, « pour le RHJ tu ne me trouves pas la box usagers ? ») … ou la prise, seule dans ce VLAN, d'un switch hors Phare
+      // qui s'annonce en LLDP et porte du monde : le switch des usagers, la box est derrière lui (RHJ : SW1003 port 19, un HPE et
+      // 41 adresses — l'annonce LLDP faisait écarter la prise, et la box ne paraissait plus)
+      for (const t of noeuds) {
+        if (!t.tiers || t.nonGere) continue;
+        const c = [...cables.values()].find(x => (x.a === t.ip && x.pb) || (x.b === t.ip && x.pa));
+        const n = c && parIp.get(c.a === t.ip ? c.b : c.a), p = c && (c.a === t.ip ? c.pb : c.pa);
+        if (!n || !n.facade || !p.up || p.uplink || !(p.macs > 1) || !vlUsagers.has(natifDe(p)) || etiqDe(p).length) continue;
+        candidats.push({ n, p, t, score: (surRouteur.has(n.ip) ? 100 : 0) + 11 });
+      }
       candidats.sort((a, b) => b.score - a.score || numIp(a.n.ip) - numIp(b.n.ip) || (+a.p.index - +b.p.index));
       if (candidats.length) {
-        const { n, p } = candidats[0];
+        const { n, p, t: par } = candidats[0];
         const ip = 'box:' + n.ip + ':' + p.index;
-        const t = { ip, m: { ip, nom: 'Box usagers', type: 'Box usagers' }, d: null, ports: [], facade: false, box: true, natif: natifDe(p), derriere: p.macs || 0,
+        const t = { ip, m: { ip, nom: 'Box usagers', type: 'Box usagers' }, d: null, ports: [], facade: false, box: true, natif: natifDe(p), derriere: par ? 0 : p.macs || 0, par: par ? { nom: nomDe(n.m), port: p.index } : null,
           autres: candidats.slice(1).map(x => nomDe(x.n.m) + ' port ' + court(x.p.nom)) };
         noeuds.push(t); parIp.set(ip, t);
-        ajouter(n.ip, p.index, ip, null, 'déduit : prise seule dans le VLAN des usagers');
+        if (par) ajouter(par.ip, null, ip, null, 'déduit : derrière le switch des usagers (port ' + p.index + ' de ' + nomDe(n.m) + ')');
+        else ajouter(n.ip, p.index, ip, null, 'déduit : prise seule dans le VLAN des usagers');
       }
     }
     // (lot 211, « comment la borne 10.10.6.42 peut-elle être branchée à 2 switchs en même temps ? ») un équipement — ni routeur ni
@@ -1446,9 +1457,10 @@
         // (lot 226, « les box usagers en surbrillance avec la couleur du VLAN ») comme le routeur, à la couleur de son VLAN
         if (n.natif != null && !st.masques.has(n.natif)) c.style.setProperty('--vc', coul(n.natif));
         const tx = el('div', 'bx-tx');
-        tx.append(el('b', '', 'Box usagers'), el('span', 'bx-sous', 'sortie Internet des usagers · VLAN ' + n.natif), el('span', 'bx-sous', 'déduite : prise seule dans ce VLAN' + (n.derriere > 1 ? ' · ' + n.derriere + ' adresses vues' : '')));
+        tx.append(el('b', '', 'Box usagers'), el('span', 'bx-sous', 'sortie Internet des usagers · VLAN ' + n.natif), el('span', 'bx-sous', n.par ? 'déduite : derrière ce switch, adresse inconnue' : 'déduite : prise seule dans ce VLAN' + (n.derriere > 1 ? ' · ' + n.derriere + ' adresses vues' : '')));
         c.append(tx, el('i', 'bx-pastille'));
-        c.title = 'Box usagers (déduite) : la prise est seule dans le VLAN ' + n.natif + ' des usagers, sans autre VLAN, et Phare n’y connaît personne.'
+        c.title = (n.par ? 'Box usagers (déduite) : le port ' + n.par.port + ' de ' + n.par.nom + ', seul dans le VLAN ' + n.natif + ' des usagers, mène à un switch qui n’est pas à Phare ; la box est derrière lui. Son adresse ne passe pas par ce port : Phare ne la connaît pas.'
+          : 'Box usagers (déduite) : la prise est seule dans le VLAN ' + n.natif + ' des usagers, sans autre VLAN, et Phare n’y connaît personne.')
           + (n.autres && n.autres.length ? '\nAutre(s) prise(s) seule(s) dans ce VLAN, écartée(s) : ' + n.autres.join(', ') + ' (la box est prise sur le switch du routeur, là où un appareil est vu).' : '');
         return c;
       }

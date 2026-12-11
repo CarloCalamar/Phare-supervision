@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.74'
+$script:VERSION_PHARE = '2.75'
 $script:DATE_VERSION = '2026-11-30'
 $Racine = $PSScriptRoot
 
@@ -3066,12 +3066,19 @@ if ($muettes.Count) {
                             # ne répond plus, la grande fenêtre s'ouvre ; faux = jamais pour elle ; absent = la règle de la télé (serveurs,
                             # routeurs, switchs importants). L'activer met la machine sous surveillance : sans alerte, pas de fenêtre.
                             $rt = $hotes[[string]$cmd.ip]
-                            if ($cmd.auto) { if ($rt.Contains('popupTele')) { $rt.Remove('popupTele') } } else { $rt.popupTele = [bool]$cmd.on }
+                            # (lot 267) ce qui est coché, clé par clé : « panne », « disque-C », « boucle »… (tele.js, popupListe)
+                            $cleT = if ([string]$cmd.cle -match '^[A-Za-z0-9-]{1,40}$') { [string]$cmd.cle } else { 'panne' }
+                            $chT = [ordered]@{}; $avT = if ($rt.Contains('popupTele')) { $rt.popupTele } else { $null }
+                            if ($avT -is [bool]) { $chT.panne = $avT }
+                            elseif ($avT -is [System.Collections.IDictionary]) { foreach ($kT in @($avT.Keys)) { $chT[[string]$kT] = [bool]$avT[$kT] } }
+                            elseif ($null -ne $avT) { foreach ($pT in @($avT.PSObject.Properties)) { $chT[[string]$pT.Name] = [bool]$pT.Value } }
+                            if ($cmd.auto) { $chT.Remove($cleT) } elseif ($chT.Contains($cleT) -or $chT.Count -lt 40) { $chT[$cleT] = [bool]$cmd.on }
+                            if ($chT.Count) { $rt.popupTele = $chT } elseif ($rt.Contains('popupTele')) { $rt.Remove('popupTele') }
                             if ($cmd.on -and -not $rt.surveille) { $rt.surveille = $true; $rt.surveilleManuel = $true }
                             $nomC = if ($rt.nom) { [string]$rt.nom } else { [string]$cmd.ip }
                             $qui = if ($cmd.par) { " (par $(([string]$cmd.par).Trim()))" } else { '' }
                             & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Action'; cible = [string]$cmd.ip; de = $null; vers = 'info'
-                                    libelle = "$nomC : pop-up télé $(if ($cmd.on) { 'activé' } else { 'désactivé' })$qui" })
+                                    libelle = "$nomC : pop-up télé $(if ($cmd.on) { 'activé' } else { 'désactivé' }) ($($cleT -replace '^disque-', 'disque '))$qui" })
                             & $sauverHotes
                         }
                         elseif ($cmd.type -eq 'horaires' -and $cmd.ip -and $hotes.Contains([string]$cmd.ip)) {
@@ -4706,6 +4713,16 @@ if ($muettes.Count) {
                 if (($maintenant - $dernierePrevision).TotalMinutes -ge 60 -and $filePrevision.Count -eq 0) {
                     $dernierePrevision = $maintenant
                     foreach ($rh in @($hotes.Values | Where-Object { $_.surveille -and $_.metriques -and $_.metriques.disponible -and @($_.metriques.disques).Count })) { $filePrevision.Enqueue([string]$rh.ip) }
+                }
+                # (lot 267) un disque annoncé « plein dans N jours » qui vient d'être agrandi ou vidé (5 points de moins que ce que
+                # la prévision croyait) : elle tombe tout de suite, sans attendre l'heure, et se recalcule
+                foreach ($rhV in @($hotes.Values)) {
+                    if (-not $rhV.prevision -or $null -eq $rhV.prevision.jours -or -not $rhV.metriques -or -not $rhV.metriques.disponible) { continue }
+                    $dqV = @($rhV.metriques.disques | Where-Object { $_ -and $_.totalOctets -gt 0 -and ([string]$_.lettre -replace '[^A-Za-z0-9]', '') -eq ([string]$rhV.prevision.lettre -replace '[^A-Za-z0-9]', '') })[0]
+                    if ($dqV -and (100 - $dqV.libreOctets / $dqV.totalOctets * 100) -le [double]$rhV.prevision.actuel - 5) {
+                        $rhV.Remove('prevision')
+                        if (-not $filePrevision.Contains([string]$rhV.ip)) { $filePrevision.Enqueue([string]$rhV.ip) }
+                    }
                 }
                 $depuis7 = [long]([datetimeoffset]$maintenant.AddDays(-7)).ToUnixTimeSeconds()
                 for ($k = 0; $k -lt 8 -and $filePrevision.Count; $k++) {
@@ -6343,7 +6360,7 @@ if ($muettes.Count) {
                     # (hors zone, seul un serveur documenté compte : on ne passe que ceux-là en revue)
                     serveursHorsZones = @($hotes.Values | Where-Object { $_.nomDocumente -and (& $horsZone $_.ip) -and (& $estServeurProd $_) } | ForEach-Object { [string]$_.ip })
                     # (lot 260) le choix « pop-up télé » fait dans la fiche de ces machines-là (ip -> vrai / faux)
-                    popupTele = $($ptE = [ordered]@{}; foreach ($hE in @($hotes.Values)) { if ($hE.Contains('popupTele')) { $ptE[[string]$hE.ip] = [bool]$hE.popupTele } }; $ptE)
+                    popupTele = $($ptE = [ordered]@{}; foreach ($hE in @($hotes.Values)) { if ($hE.Contains('popupTele')) { $ptE[[string]$hE.ip] = $hE.popupTele } }; $ptE)
                     # inventaire matériel : versions logicielles des switchs par modèle
                     # (pour repérer ceux à mettre à jour), et équipements que les
                     # switchs voient en LLDP sans que le relevé les connaisse

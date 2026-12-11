@@ -561,6 +561,14 @@ body.cmd-en-cours .pouls { opacity: 1; animation: pouls-attente 1s ease-in-out i
 .fp-btn svg, .fp-actions .a-acq-btn svg, .fp-actions .bouton-oublier svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* (lot 122) enfoncé (Surveiller, Épingler, Important) : le violet de la nouvelle interface, comme les étiquettes qu'il pose */
 .fp-btn[aria-pressed="true"] { border-color: var(--etiq-info-bord); background: var(--etiq-info-fond); color: var(--etiq-info); }
+/* (lot 267) la liste « Pop-up télé », sous la barre d'actions */
+.fp-popup { flex: 1 0 100%; display: grid; gap: 10px; margin-top: 2px; padding: 14px 16px; border: 1px solid var(--etiq-info-bord); border-radius: 12px; background: var(--fond-carte); }
+.fp-popup p { margin: 0; }
+.fp-popup-t { font-size: 13.5px; font-weight: 650; }
+.fp-popup-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 4px 18px; }
+.fp-popup-l { display: flex; align-items: center; gap: 9px; min-height: 32px; font-size: 13.5px; cursor: pointer; }
+.fp-popup-l input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
+.fp-popup-s { font-size: 12px; color: var(--texte-doux); }
 .fp-btn:focus-visible, .fp-actions .a-acq-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fp-actions .a-acq-btn { border: 1px solid var(--accent); background: var(--accent); color: var(--accent-encre); }
 .fp-actions .a-acq-btn:hover { background: var(--accent-fort); border-color: var(--accent-fort); }

@@ -509,8 +509,12 @@
   display: inline-flex; flex-direction: row; width: auto; padding: 4px 10px; font-size: 12px; border-radius: 7px;
 }
 .ar-ri .btn-secondaire { border: 1px solid var(--bord-fort); background: var(--fond); }
-.ar-ri .btn-primaire { border: 0; background: var(--accent); color: #fff; }
+/* (lot 267, « le bouton bug quand on passe la souris dessus ») le survol des lignes (.ar-sous button:hover, un fond gris)
+   passait devant la couleur du bouton : blanc sur gris. Et l'encre suit l'accent (le cyan du thème sombre). */
+.ar-ri .btn-primaire, .ar-ri button.btn-primaire:hover { border: 0; background: var(--accent); color: var(--accent-encre); }
+.ar-ri button.btn-primaire:hover { background: var(--accent-fort); }
 .ar-ri .lien-txt { padding: 4px 2px; color: var(--accent); text-decoration: underline; }
+.ar-ri button.lien-txt:hover { background: none; color: var(--accent-fort); }
 .ri-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ri-form select, .ri-form input { font: inherit; font-size: 12.5px; padding: 4px 8px; border-radius: 7px; border: 1px solid var(--bord-fort); background: var(--fond); color: var(--texte); min-width: 0; }
 .ri-form input:not(.ri-code) { flex: 1 1 160px; }

@@ -408,3 +408,15 @@
 .tl-hp-corps { min-height: 0; min-width: 0; overflow: hidden; }
 .tl-hp-corps > * { width: 100%; }
 @media (prefers-reduced-motion: reduce) { .tl-hs-plan.tl-hp-montre { transition: none; } }
+/* (lot 267) la petite fenêtre « disque presque plein », dans le coin ; sous les grandes fenêtres */
+.tl-mini { position: absolute; right: 1.6vw; bottom: 2.6vh; z-index: 14; width: min(30vw, 56vh); display: grid; gap: 1.2vh; padding: 1.8vh 1.3vw 2vh; background: var(--fond-carte); border: .35vh solid var(--tl-m-c); border-radius: 1.8vh; box-shadow: 0 1vh 4vh rgba(0, 0, 0, .35); cursor: pointer; --tl-m-c: var(--etat-alerte); }
+.tl-mini[hidden] { display: none; }
+.tl-mini[data-etat="critique"], .tl-m-l[data-etat="critique"] { --tl-m-c: var(--etat-critique); }
+.tl-m-l[data-etat="alerte"] { --tl-m-c: var(--etat-alerte); }
+.tl-m-titre { margin: 0; font-size: 2.1vh; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--tl-m-c); }
+.tl-m-l { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .7vh 1vw; }
+.tl-m-nom { font-size: 3.6vh; font-weight: 800; line-height: 1.1; color: var(--texte); overflow-wrap: anywhere; }
+.tl-m-pct { font-size: 2.5vh; font-weight: 700; color: var(--tl-m-c); white-space: nowrap; }
+.tl-m-jauge { grid-column: 1 / -1; height: 1vh; border-radius: 1vh; overflow: hidden; background: color-mix(in srgb, var(--tl-m-c) 20%, var(--fond-carte)); }
+.tl-m-jauge i { display: block; height: 100%; border-radius: 1vh; background: var(--tl-m-c); }
+.tl-m-sous { grid-column: 1 / -1; margin: 0; font-size: 2vh; color: var(--texte-doux); }
