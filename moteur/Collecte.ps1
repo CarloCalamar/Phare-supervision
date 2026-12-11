@@ -1535,8 +1535,10 @@ $script:CONFIRMATION_DEFAUT = [ordered]@{
     # passer presque aucune. (Le ping lui-même exige déjà deux échecs de suite et une salve de confirmation.)
     'injoignable-routeur' = 60
     'injoignable' = 180; 'metriques' = 1800; 'non-vu' = 3600
-    # (lot 269) une boucle : deux minutes, elle ouvre la pop-up de la télé
-    'port-boucle-*' = 120; 'port-stp-*' = 120; 'port-double-*' = 120; 'port-anneau-*' = 120   # (lot 270) entre switchs
+    # (lot 269) une boucle : deux minutes, elle ouvre la pop-up de la télé ; (lot 272, test sur SW0110 : « Phare ne voit rien » —
+    # l'alerte est venue 2 min après la lecture d'UniFi qui l'avait vue, 4 min après le câble ; « oui, toutes les boucles ») aucune
+    # attente : une boucle se voit à la lecture du switch, sans faux pas possible (ses propres annonces, ou le spanning-tree qui bloque)
+    'port-boucle-*' = 0; 'port-stp-*' = 0; 'port-double-*' = 0; 'port-anneau-*' = 0   # (lot 270) entre switchs
     'lien-*' = 900; 'ports-charge' = 1800; 'port-charge-*' = 1800; 'port-*' = 600; 'poe' = 600; 'materiel-*' = 300
     # UniFi (02/11) : un appareil qui redémarre renégocie son câble, et une borne
     # a des pointes d'occupation passagères
