@@ -1663,7 +1663,7 @@
             ou = 'sur';
           } else if (P) { px = P.x; if (P.bas) { py = r.b + 6; ou = 'bas'; } }
         }
-        if (opts.mur) continue;   // (lot 273) sur la télé, le bandeau du haut le dit
+
         const e = el('span', 'bx-ko-tx bx-boucle-tx bx-bt-' + ou, 'BOUCLE · ' + (b.type === 'anneau' ? 'anneau de ' + b.ips.length + ' switchs' : b.type === 'double' ? (b.nb > 1 ? b.nb + ' câbles' : 'câble en double') + (b.vers ? ' vers ' + (b.vers.titre || nomDe(b.vers.m)) : '') : P && Q ? 'ports ' + etiquettePort(b.p) + ' et ' + etiquettePort(b.q) : 'port ' + (b.p ? etiquettePort(b.p) : b.num) + (b.vers ? ' vers ' + (b.vers.titre || nomDe(b.vers.m)) : '')));
         plan.append(e); boucleEls.push(e);
         if (bord) { const w = e.offsetWidth / 2, g = bord.x0 + MARGE + w, d = bord.x1 + MARGE - w; px = g > d ? (g + d) / 2 : Math.min(Math.max(px, g), d); }
@@ -1689,28 +1689,20 @@
         x.e.classList.toggle('bx-partiel', !!pt); x.e.classList.toggle('bx-boucle', boucles.some(b => b.ips.includes(ip)));
         x.e.classList.toggle('bx-panne', !!s); x.e.classList.toggle('bx-impacte', !s && d != null); x.e.classList.toggle('bx-ko-pris', pris);
         const vieux = x.e.querySelector(':scope > .bx-ko-tx'); if (vieux) vieux.remove();
-        // (lot 273, « le message pour dire que c'est HS ou boucle cache un peu les schémas ») sur la télé, rien n'est écrit sur le plan :
-        // l'équipement clignote, et le bandeau du haut dit tout — qui, depuis quand, ce qu'il coupe
-        if (opts.mur) { /* rien */ }
-        else if (s) { const t = el('span', 'bx-ko-tx', 'EN PANNE' + (s.coupes.length ? ' · ' + pl(s.coupes.length, 'équipement coupé', 'équipements coupés') : '')); x.e.append(t); }
+        // (lot 273 : rien sur le plan de la télé ; lot 276, « c'est bien sur la version non télé, mets-le sur la télé, légèrement plus
+        // gros ») les mêmes petites étiquettes que sur la page — « EN PANNE · 7 équipements coupés », « coupé par SW0110 », « VLAN 4
+        // coupé » —, à la taille de la télé (branchements.css, .bx-mur .bx-ko-tx) ; le bandeau du haut ne dit que l'essentiel
+        if (s) { const t = el('span', 'bx-ko-tx', 'EN PANNE' + (s.coupes.length ? ' · ' + pl(s.coupes.length, 'équipement coupé', 'équipements coupés') : '')); x.e.append(t); }
         else if (d != null) x.e.append(el('span', 'bx-ko-tx', 'coupé par ' + nomN(M.parIp.get(d))));
         else if (pt) x.e.append(el('span', 'bx-ko-tx bx-ko-partiel', ditVlan([...pt.vlans])));
       }
       bandeauKo.textContent = ''; bandeauKo.hidden = !P.sources.length && !boucles.length;
       for (const s of P.sources) {
         const b = el('button', 'bx-ko-ligne'); b.type = 'button';
-        if (opts.mur) {
-          // (lot 275, « faut pas que le schéma soit trop petit si beaucoup d'équipements sont impactés ») UNE ligne de détail : le
-          // nombre d'abord, les noms ensuite (coupés par « … » s'ils dépassent), le VLAN perdu au bout — le bandeau ne grandit plus
-          b.append(el('b', '', nomN(s.n) + ' ne répond plus'), ' ', el('span', '', depuisTx(s.t.depuis).trim() + (s.t.pris ? ' · pris en charge' : '')));
-          const pv = partiels(s).map(([q, l]) => q + ' pour ' + l.join(', ')).join(' · ');
-          if (s.coupes.length || pv) {
-            const det = el('span', 'bx-ko-det');
-            if (s.coupes.length) det.append(el('span', 'bx-ko-n', pl(s.coupes.length, 'équipement coupé', 'équipements coupés') + ' :'), el('span', 'bx-ko-noms', s.coupes.map(x => x.nom).join(', ')));
-            if (pv) det.append(el('span', 'bx-ko-vl', (s.coupes.length ? '· ' : '') + pv));
-            b.append(det);
-          }
-        } else
+        // (lot 276, « en haut de la télé, juste l'info principale en assez gros, pour gagner de la place sur le plan ») une ligne : qui,
+        // depuis quand ; ce qu'il coupe, ses étiquettes le disent sur le plan
+        if (opts.mur) b.append(el('b', '', nomN(s.n) + ' ne répond plus'), ' ', el('span', '', depuisTx(s.t.depuis).trim() + (s.coupes.length ? ' · ' + pl(s.coupes.length, 'équipement coupé', 'équipements coupés') : '') + (s.t.pris ? ' · pris en charge' : '')));
+        else
         b.append(el('b', '', nomN(s.n) + ' ne répond plus'), ' ', el('span', '', depuisTx(s.t.depuis).trim() + (s.coupes.length ? (s.t.depuis ? ' · ' : '') + pl(s.coupes.length, 'équipement coupé derrière', 'équipements coupés derrière') : '') + partiels(s).map(([q, l]) => ' · ' + q + ' pour ' + l.slice(0, 3).join(', ') + (l.length > 3 ? ' et ' + (l.length - 3) + ' autres' : '')).join('') + (s.t.pris ? ' · pris en charge' : '')), ' ', el('i', '', 'Voir'));
         const aussi = s.partiels.length ? '\nTouchés en partie (ils répondent encore par ailleurs) :\n' + s.partiels.map(p => '· ' + p.nom + ' — ' + ditVlan(p.vlans, true)).join('\n') : '';
         b.title = s.coupes.length ? 'Coupés derrière :\n' + s.coupes.slice(0, 30).map(x => '· ' + x.nom + (x.nom !== x.ip && /^\d+(\.\d+){3}$/.test(x.ip) ? ' — ' + x.ip : '')).join('\n') + (s.coupes.length > 30 ? '\n… et ' + (s.coupes.length - 30) + ' autres' : '') : (aussi ? '' : 'Rien de connu derrière lui');
@@ -2320,8 +2312,9 @@
     function cadrerMur() {
       const W = toile.clientWidth, H = toile.clientHeight, c = W && H ? contenu() : null; if (!c) return;
       // (lot 269) une boucle passe autour de son switch, son étiquette au-dessus : de la place sur les bords
-      // (lot 273) plus d'étiquette au-dessus : la place du seul trait rouge, quand il fait le tour d'un switch
-      const bcl = boucles.some(b => b.q), bord = bcl ? 70 : 28, bordY = bcl ? 60 : 28, w = Math.max(1, c.x1 - c.x0), h = Math.max(1, c.y1 - c.y0), z = Math.min(1.7, (W - 2 * bord) / w, (H - 2 * bordY) / h);
+      // (lot 276) le trait rouge qui fait le tour d'un switch et son étiquette « BOUCLE » au-dessus ; l'étiquette d'un équipement en
+      // panne, posée sur son bord haut
+      const bcl = boucles.some(b => b.q), bord = bcl ? 70 : 28, bordY = bcl ? 84 : 40, w = Math.max(1, c.x1 - c.x0), h = Math.max(1, c.y1 - c.y0), z = Math.min(1.7, (W - 2 * bord) / w, (H - 2 * bordY) / h);
       st.zoom = z; plan.style.transform = 'scale(' + z + ')'; plan.style.setProperty('--bx-z', z.toFixed(3));
       plan.style.left = Math.round((W - w * z) / 2 - (c.x0 + MARGE) * z) + 'px'; plan.style.top = Math.round((H - h * z) / 2 - (c.y0 + MARGE) * z) + 'px';
       dim.style.width = '100%'; dim.style.height = '100%';

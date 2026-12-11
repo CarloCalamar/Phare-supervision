@@ -341,8 +341,11 @@
 .bx-mur .bx-ko-vl { flex: 0 1 auto; max-width: 60%; }
 .bx-mur > .bx-bandeau-ko:is([data-n="2"], [data-n="3"]) .bx-ko-ligne:not(.bx-ko-plus) { font-size: 3.1vh; padding: .9vh 1.4vw; }
 .bx-mur > .bx-bandeau-ko[data-n="3"] .bx-ko-ligne.bx-ko-plus { padding: .6vh 1.4vw; }
-.bx-mur .bx-ko-tx { font-size: calc(19px / var(--bx-z, 1)); line-height: 1.3; top: auto; bottom: calc(100% + 2px / var(--bx-z, 1)); left: 0; max-width: none; padding: 0 .5em; z-index: 6; }
-.bx-mur .bx-panne > .bx-ko-tx, .bx-mur .bx-ko-tx.bx-boucle-tx { font-size: calc(30px / var(--bx-z, 1)); }
+/* (lot 276) les étiquettes de la page (11 px), un peu plus grosses sur la télé : 14 à 16 px à l'écran quel que soit le zoom, à cheval
+   sur le bord haut de l'équipement comme sur la page */
+.bx-mur .bx-ko-tx { font-size: calc(15px / var(--bx-z, 1)); line-height: 1.45; top: -1.45em; bottom: auto; left: .9em; max-width: none; padding: .05em .7em; z-index: 6; }
+.bx-mur .bx-impacte > .bx-ko-tx, .bx-mur .bx-ko-tx.bx-ko-partiel { font-size: calc(14px / var(--bx-z, 1)); }
+.bx-mur .bx-panne > .bx-ko-tx, .bx-mur .bx-ko-tx.bx-boucle-tx { font-size: calc(16px / var(--bx-z, 1)); }
 .bx-mur .bx-ko-tx.bx-boucle-tx { bottom: auto; z-index: 9; }
 .bx-mur .bx-port.bx-port-boucle::before { border-width: calc(5px / var(--bx-z, 1)); inset: calc(-7px / var(--bx-z, 1)); }
 .bx-mur .bx-n.bx-panne { z-index: 8; }
