@@ -322,12 +322,14 @@
 .tele .tl-hs-plan .bx-mur .bx-lent { color: #b45309; }
 .bx-mur > .bx-bandeau-ko { grid-row: 1; margin: 0; gap: .8vh; }
 .bx-mur > .bx-toile { grid-row: 2; height: auto; min-height: 0; overflow: hidden; resize: none; border-radius: 1.4vh; }
-.bx-mur .bx-ko-ligne { padding: 1vh 1.4vw; font-size: 2.6vh; border-left-width: .8vh; }
+/* (lot 274, « tu peux mettre les messages plus gros en haut ? ») lisibles de loin : 3,7 % de la hauteur de l'écran (40 px en 1080p) */
+.bx-mur .bx-ko-ligne { padding: 1.3vh 1.6vw; font-size: 3.7vh; line-height: 1.25; border-left-width: 1.1vh; border-radius: 1.2vh; }
+.bx-mur .bx-ko-ligne b { font-weight: 800; }
 .bx-mur .bx-ko-ligne i { display: none; }
 /* (lot 273) sur la télé, ce que la panne coupe, nommé sous sa ligne */
 .bx-mur .bx-ko-ligne { flex-wrap: wrap; row-gap: .4vh; cursor: default; }
 .bx-ko-det { flex-basis: 100%; font-size: .78em; color: var(--texte-doux); }
-.bx-ko-ligne.bx-ko-plus { font-size: 2vh; font-style: italic; color: var(--texte-doux); }
+.bx-ko-ligne.bx-ko-plus { font-size: 2.8vh; font-style: italic; color: var(--texte-doux); }
 .bx-mur .bx-ko-tx { font-size: calc(19px / var(--bx-z, 1)); line-height: 1.3; top: auto; bottom: calc(100% + 2px / var(--bx-z, 1)); left: 0; max-width: none; padding: 0 .5em; z-index: 6; }
 .bx-mur .bx-panne > .bx-ko-tx, .bx-mur .bx-ko-tx.bx-boucle-tx { font-size: calc(30px / var(--bx-z, 1)); }
 .bx-mur .bx-ko-tx.bx-boucle-tx { bottom: auto; z-index: 9; }
