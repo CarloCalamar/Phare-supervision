@@ -7379,15 +7379,16 @@ function epinglerFiche(m, on) {
   if (dernierEtat) { empreintes['epingles'] = null; rendreEpingles(dernierEtat.epingles, dernierEtat.alertes); }
   apresActionLocale(); redessinerFiche(m);
 }
-function importantFiche(m, on) {
-  envoyerCommande({ type: 'important', ip: m.ip, on }); retoucher(m, { important: on }); apresActionLocale(); redessinerFiche(m);
-}
+
 /* (lot 260, « une option sur la fiche des machines, c'est d'activer ou non le pop-up télé ») La règle de la télé (serveurs,
    routeurs, switchs importants) vaut d'office ; le bouton la change pour CETTE machine, et revenir au même avis que la règle
    efface le choix. Sans surveillance, pas d'alerte, donc pas de fenêtre : l'activer met la machine sous surveillance. */
 const popupTeleAuto = (m) => !!(window.PhareTele && window.PhareTele.popupAuto && window.PhareTele.popupAuto(m, dernierEtat || {}));
 const popupTeleDe = (m) => !!m.surveille && (m.popupTele === true || (m.popupTele !== false && popupTeleAuto(m)));
 function popupTeleFiche(m, on) {
+  // (lot 265, « pourquoi je n'ai pas les mêmes options sur tous ? ») le bouton « Important » des switchs a disparu : « Pop-up télé »
+  // fait aussi ce qu'il faisait (l'alerte reste rouge même s'il va et vient, la télé clignote à chaque chute)
+  if (on && m.type === 'Equipement reseau' && m.important !== true) { envoyerCommande({ type: 'important', ip: m.ip, on: true }); retoucher(m, { important: true }); }
   const auto = popupTeleAuto(m) === on;
   envoyerCommande({ type: 'popup-tele', ip: m.ip, on, auto });
   retoucher(m, Object.assign({ popupTele: auto ? undefined : on }, on && !m.surveille ? { surveille: true, surveilleManuel: true } : {}));
@@ -7411,10 +7412,6 @@ function actionsFiche(m) {
   else btn('silence', 'Silence', () => allerAuChamp('sdSilence'), { titre: 'Une durée et un motif : plus d’alerte pendant une intervention' });
   btn('oeil', 'Surveiller', () => surveillerFiche(m, !m.surveille), { presse: !!m.surveille, titre: 'Ping toutes les 30 s, alerte si elle ne répond plus' });
   btn('etoile', 'Épingler', () => epinglerFiche(m, !m.epingle), { presse: !!m.epingle, titre: 'Suivi rapproché sur la page d’accueil ; épinglée, elle est aussi surveillée' });
-  if (m.type === 'Equipement reseau') {
-    const imp = estImportant(m);
-    btn('alertes', 'Important', () => importantFiche(m, !imp), { presse: imp, titre: 'S’il ne répond plus : alerte rouge, et la télé clignote' + (m.importance ? ' · d’après Phare : ' + m.importance : '') });
-  }
   const pop = popupTeleDe(m);
   btn('ecran', 'Pop-up télé', () => popupTeleFiche(m, !pop), { presse: pop, titre: pop ? 'Si elle ne répond plus, une grande fenêtre s’ouvre sur la télé ; cliquer pour ne plus l’ouvrir'
     : 'Ouvrir une grande fenêtre sur la télé si elle ne répond plus' + (m.surveille ? '' : ' (la met aussi sous surveillance)') });

@@ -1175,8 +1175,18 @@ function Get-AlertesMachine {
                 $txt = "Espace disque faible : $lettre $pct% libre ($(Format-Go $dq.libreOctets) sur $(Format-Go $dq.totalOctets))"
                 # (ici c'est l'espace LIBRE qui baisse : la marge relève les seuils)
                 $mg = _marges $slug $hyst
-                if ($pct -lt $Seuils.disqueCritiquePct + $mg[1]) { $out.Add((_a $slug 'critique' $txt $pct)) }
-                elseif ($pct -lt $Seuils.disqueAlertePct + $mg[0]) { $out.Add((_a $slug 'alerte' $txt $pct)) }
+                $gravD = if ($pct -lt $Seuils.disqueCritiquePct + $mg[1]) { 'critique' } elseif ($pct -lt $Seuils.disqueAlertePct + $mg[0]) { 'alerte' } else { '' }
+                if ($gravD) {
+                    # (lot 265, « j'ai quasiment deux fois la même alerte ») le même disque, déjà annoncé « plein dans N jours » :
+                    # une seule alerte, qui dit les deux, à la plus grave des deux gravités
+                    $pvD = if ((Test-ChampDefini $Enreg 'prevision') -and (([string]$Enreg.prevision.lettre -replace '[^A-Za-z0-9]', '') -eq ($lettre -replace '[^A-Za-z0-9]', ''))) { @($out | Where-Object { [string]$_.type -eq 'disque-prevision' })[0] } else { $null }
+                    if ($pvD) {
+                        $null = $out.Remove($pvD)
+                        $txt += ", plein sous $($Enreg.prevision.jours) jour$(if ([int]$Enreg.prevision.jours -gt 1) { 's' }) à ce rythme"
+                        if ([string]$pvD.gravite -eq 'critique') { $gravD = 'critique' }
+                    }
+                    $out.Add((_a $slug $gravD $txt $pct))
+                }
             }
         }
         if (Test-ChampDefini $Metriques 'ramPct') {
