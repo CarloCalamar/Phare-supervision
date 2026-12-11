@@ -517,8 +517,9 @@ function Test-IdentifiantsAnnuaire {
             $cx = Connect-Ldap -Serveur $s -Port $port -Certificat $mode -Empreintes $Empreintes -DelaiMs 3000
             $l = Invoke-LiaisonLdap $cx $ident $MotDePasse
             if (-not $l.ok) { return @{ ok = $false; motif = (Get-MotifRefusAd $l.message) } }
-            $rd = @(Find-Ldap $cx -Base '' -Portee base -Attributs @('defaultNamingContext'))
+            $rd = @(Find-Ldap $cx -Base '' -Portee base -Attributs @('defaultNamingContext', 'configurationNamingContext'))
             $base = Get-AttributLdap $rd[0] 'defaultNamingContext'
+            $confU = Get-AttributLdap $rd[0] 'configurationNamingContext'   # (lot 279) pour l'autorité des certificats
             # (lot 277, revue du 11/12) LE COMPTE QUI S'EST CONNECTÉ, pas un homonyme. La liaison se fait avec l'identité tapée
             # (« alice@fmt.bzh », « FMT\alice », ou « alice » complété du domaine) ; le compte était ensuite cherché par son seul
             # nom court (sAMAccountName = alice). Si l'adresse de connexion (UPN) d'un compte X commence comme le nom court d'un
@@ -554,6 +555,10 @@ function Test-IdentifiantsAnnuaire {
                 $m = @(Find-Ldap $cx -Base $base -Filtre "(&(distinguishedName=$escU)(memberOf:1.2.840.113556.1.4.1941:=$esc))" -Attributs @('cn'))
                 if (-not $m.Count) { return @{ ok = $false; motif = "Accès réservé aux membres du groupe « $Groupe »" } }
             }
+            # (lot 279) l'autorité des certificats LDAPS, lue au plus une fois par jour sur CETTE session (déjà vérifiée : empreinte
+            # retenue, personne authentifiée et du bon groupe) — la collecte n'a pas de compte de service en production. Sans effet
+            # sur la connexion elle-même, qui est acquise.
+            if ($Empreintes -and $confU -and -not (Test-AutoritesAJour $Empreintes)) { try { Set-AutoritesLues -Empreintes $Empreintes -Liste (Read-AutoritesLdap -Cx $cx -Configuration $confU) } catch {} }
             return @{ ok = $true; nom = $nom; identifiant = $idU }
         }
         catch { $derniere = $_.Exception.Message }
@@ -752,29 +757,47 @@ function ConvertTo-OsParNom {
 function Update-AutoritesAnnuaire {
     param([Parameter(Mandatory)]$Parametres, [hashtable]$Empreintes)
     Set-StrictMode -Off
-    if ($null -eq $Empreintes) { return }
+    if ($null -eq $Empreintes -or (Test-AutoritesAJour $Empreintes)) { return }
+    $cx = Open-Annuaire -Parametres $Parametres -Empreintes $Empreintes
+    try { Set-AutoritesLues -Empreintes $Empreintes -Liste (Read-AutoritesLdap -Cx $cx -Configuration $cx.configuration) }
+    finally { Close-Ldap $cx }
+}
+
+# (lot 279) les autorités ont-elles été lues depuis moins d'un jour ?
+function Test-AutoritesAJour {
+    param([hashtable]$Empreintes)
     $lu = $null
     try { if ($Empreintes['*autoritesLu']) { $lu = [datetimeoffset]::Parse([string]$Empreintes['*autoritesLu'], [Globalization.CultureInfo]::InvariantCulture).LocalDateTime } } catch {}
-    if ($lu -and ((Get-Date) - $lu).TotalHours -lt 24) { return }
-    $cx = Open-Annuaire -Parametres $Parametres -Empreintes $Empreintes
-    try {
-        if (-not $cx.configuration) { return }
-        $l = [System.Collections.Generic.List[string]]::new()
-        foreach ($b in @("CN=Certification Authorities,CN=Public Key Services,CN=Services,$($cx.configuration)", "CN=AIA,CN=Public Key Services,CN=Services,$($cx.configuration)")) {
-            try {
-                foreach ($e in @(Find-Ldap $cx -Base $b -Portee un -Filtre '(objectClass=certificationAuthority)' -Attributs @('cACertificate') -Binaires @('cacertificate'))) {
-                    foreach ($v in @($e.attrs['cacertificate'])) {
-                        if (-not $v -or $l.Contains($v)) { continue }
-                        # un vrai certificat d'autorité seulement
-                        try { $x = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($v)); if ($x.Subject) { $l.Add($v) } } catch {}
-                    }
+    return [bool]($lu -and ((Get-Date) - $lu).TotalHours -lt 24)
+}
+
+# (lot 279) les certificats d'autorité, lus sur une session DÉJÀ ouverte et liée (compte de service, ou la personne qui se
+# connecte : en production la collecte n'a pas de compte de service, l'annuaire ne sert qu'aux connexions). DER en base64.
+function Read-AutoritesLdap {
+    param($Cx, [string]$Configuration)
+    Set-StrictMode -Off
+    $l = [System.Collections.Generic.List[string]]::new()
+    if (-not $Cx -or -not $Configuration) { return , $l }
+    foreach ($b in @("CN=Certification Authorities,CN=Public Key Services,CN=Services,$Configuration", "CN=AIA,CN=Public Key Services,CN=Services,$Configuration")) {
+        try {
+            foreach ($e in @(Find-Ldap $Cx -Base $b -Portee un -Filtre '(objectClass=certificationAuthority)' -Attributs @('cACertificate') -Binaires @('cacertificate'))) {
+                foreach ($v in @($e.attrs['cacertificate'])) {
+                    if (-not $v -or $l.Contains($v)) { continue }
+                    # un vrai certificat d'autorité seulement
+                    try { $x = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($v)); if ($x.Subject) { $l.Add($v) } } catch {}
                 }
-            } catch {}
-        }
-        if ($l.Count) { $Empreintes['*autorites'] = ($l -join ';') }
-        $Empreintes['*autoritesLu'] = (Get-Date).ToString('o')
+            }
+        } catch {}
     }
-    finally { Close-Ldap $cx }
+    return , $l
+}
+
+# (lot 279) range les autorités lues ; l'heure de lecture est notée même sans résultat (nouvel essai le lendemain)
+function Set-AutoritesLues {
+    param([hashtable]$Empreintes, $Liste)
+    if ($null -eq $Empreintes) { return }
+    if (@($Liste).Count) { $Empreintes['*autorites'] = (@($Liste) -join ';') }
+    $Empreintes['*autoritesLu'] = (Get-Date).ToString('o')
 }
 
 # Enregistre les empreintes retenues (mode « empreinte ») quand elles changent. Appelée par la collecte et par le serveur web,

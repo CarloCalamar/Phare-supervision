@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.80'
+$script:VERSION_PHARE = '2.81'
 $script:DATE_VERSION = '2026-12-11'
 $Racine = $PSScriptRoot
 
@@ -720,9 +720,10 @@ if ($muettes.Count) {
         # les serveurs — partait vers tout agent jamais lu, quel que soit son certificat : une machine posée sur le réseau, le
         # port 12489 ouvert et prise pour un serveur Windows, l'aurait reçu. Un agent JAMAIS LU ne le reçoit plus que si sa
         # machine est un ordinateur de l'annuaire ET que le DNS la place à cette adresse (le nom de l'annuaire résout vers
-        # elle) — sans annuaire configuré : si le DNS confirme dans les deux sens (l'adresse a ce nom, le nom a cette adresse) —,
-        # ou si on lui a fait confiance depuis sa fiche. Les agents déjà lus (empreinte retenue, ou déjà lus en clair) ne
-        # changent pas. Une décision est gardée une heure par adresse ; l'annuaire pas encore lu (démarrage) : on attend.
+        # elle) — si la collecte ne lit pas l'annuaire (pas de compte de service, le cas en production) : si le DNS confirme dans
+        # les deux sens (l'adresse a ce nom, le nom a cette adresse) —, ou si on lui a fait confiance depuis sa fiche. Les agents
+        # déjà lus (empreinte retenue, ou déjà lus en clair) ne changent pas. Une décision est gardée une heure par adresse ;
+        # l'annuaire lu par la collecte mais pas encore arrivé (démarrage) : on attend, 30 min au plus (lot 279).
         $confianceAgents = @{}
         $agentDeConfiance = {
             param($r)
@@ -732,7 +733,9 @@ if ($muettes.Count) {
             $nomC = ([string]$r.nom).Trim().TrimEnd('.').ToLowerInvariant()
             $courtC = ($nomC -split '\.')[0]
             $resC = @{ ok = $false; attendre = $false; motif = ''; le = Get-Date }
-            $avecAnnuaire = [bool]($sAnn -and @($sAnn.serveurs | Where-Object { $_ }).Count)
+            # (lot 279) l'annuaire ne compte que si la COLLECTE le lit (compte de service : $ldapActif) — en production, il ne sert
+            # qu'à la connexion des personnes et $osAD reste vide : on attendait alors sans fin. Et l'attente s'arrête à 30 min.
+            $avecAnnuaire = [bool]($ldapActif -and ((Get-Date) - $demarrageCollecte).TotalMinutes -lt 30)
             $resoudre = { param($n) $l = @(); try { $tR = [System.Net.Dns]::GetHostAddressesAsync([string]$n); if ($tR.Wait(2000)) { $l = @($tR.Result | ForEach-Object { $_.ToString() }) } } catch {}; $l }
             if ($osAD.Count) {
                 if (-not $nomC) { $resC.motif = 'machine sans nom' }
@@ -1501,6 +1504,7 @@ if ($muettes.Count) {
         $livreFinsC = Join-Path (Join-Path $Racine 'moteur') 'fins-support.json'
         $versionsLues = $null; $versionsLuA = [datetime]::MinValue; $finsSupport = $null
         $versionsBilan = $null; $avisConteneurs = @{}; $versionsSigV = ''   # (lot 150) l'empreinte des versions lues
+        $bilanGlpiVersion = $null   # (lot 279) la version de GLPI que le dernier bilan connaissait
         # (lot 151) le dernier résultat de la veille (donnees/veille-dernier.json) : les avis des conteneurs et la liste de
         # l'onglet Sécurité, dès le démarrage — sans lui, les alertes de version se fermaient puis se rouvraient
         $cheminVeilleDernier = Join-Path $dossierDonnees 'veille-dernier.json'
@@ -4009,6 +4013,16 @@ if ($muettes.Count) {
                     #    rapprochement de tous (90 jours en cache) avec le catalogue du parc
                     if ($null -eq $veilleEnVol -and $maintenant -ge $veilleProchain -and (-not $glpiInventaire -or $glpiLuDepuisDemarrage -or ($maintenant - $demarrageCollecte).TotalMinutes -ge 30)) {
                         $veilleProchain = $maintenant.AddHours(1)
+                        # (lot 279) le bilan des versions refait d'abord s'il ne connaît pas encore la version de GLPI qui vient d'être
+                        # lue : le 11/12 à 16:49, la lecture de GLPI a libéré la veille avant que le bilan (refait chaque minute) ne
+                        # la prenne — catalogue sans GLPI, avis de GLPI effacés, alerte « Conteneur glpi » refermée puis rouverte
+                        if ($conteneursEtat -and [string]$bilanGlpiVersion -ne [string]$glpiVersion) {
+                            try {
+                                $versionsBilan = Get-BilanVersionsConteneurs -Etat $conteneursEtat -Lus $versionsLues -Fins $finsSupport -AvisParCle $avisConteneurs -Maintenant $maintenant -VersionsConnues @{ glpi = [string]$glpiVersion }
+                                $bilanGlpiVersion = [string]$glpiVersion
+                                $versionsSigV = (@(foreach ($cV in @($versionsBilan.conteneurs)) { if ([string]$cV.etat -eq 'running') { foreach ($pV in @($cV.composants)) { if ($pV.v) { "$($cV.nom):$($pV.k)=$($pV.v)" } } } }) | Sort-Object) -join '|'
+                            } catch {}
+                        }
                         $relireKev = (-not $kevCache.lu) -or (((Get-Date) - [datetime]$kevCache.lu).TotalHours -ge 20)
                         $vuniV = if ($etatUnifi.Contains('versionControleur')) { [string]$etatUnifi.versionControleur } else { '' }
                         $catV = @(Get-CataloguePourVeille -Hotes $hotes -LogicielsGlpi $glpiCatalogue -Installations $glpiInstallations -VersionsGlpi $glpiVersion -VersionUnifi $vuniV -Conteneurs @(Get-LogicielsConteneursVeille -Bilan $versionsBilan) -Autocoms @($autocoms.Values))   # (lot 238) + les autocoms
@@ -5731,6 +5745,7 @@ if ($muettes.Count) {
                         $versionsLues = Read-VersionsConteneurs -Chemin $cheminVersionsC
                         $finsSupport = Read-FinsSupport -Chemin $cheminFinsC -Livre $livreFinsC -Maintenant $maintenant
                         $versionsBilan = Get-BilanVersionsConteneurs -Etat $conteneursEtat -Lus $versionsLues -Fins $finsSupport -AvisParCle $avisConteneurs -Maintenant $maintenant -VersionsConnues @{ glpi = [string]$glpiVersion }
+                        $bilanGlpiVersion = [string]$glpiVersion   # (lot 279) la version de GLPI que ce bilan connaît (voir la veille)
                         $Partage.VersionsConteneurs = [ordered]@{ lu = [string]$versionsBilan.lu; exactes = [bool]$versionsBilan.exactes; perime = [bool]$versionsBilan.perime; finsLu = [string]$versionsBilan.finsLu
                             conteneurs = @($versionsBilan.conteneurs).Count; aRisque = [int]$versionsBilan.nRisque; enRetard = [int]$versionsBilan.nRetard; inconnus = [int]$versionsBilan.nInconnu }
                         # (lot 150) une version a changé (mise à jour d'un conteneur, relue en deux minutes par le lecteur du
