@@ -888,6 +888,22 @@ body.cmd-en-cours .pouls { opacity: 1; animation: pouls-attente 1s ease-in-out i
 .m-ip-x[data-etat="injoignable"] .m-ip-vlan { color: var(--etat-critique); }
 .m-ip-x[data-etat="muette"] { opacity: .62; }
 .m-ip-lien { cursor: pointer; width: max-content; }
+/* (lot 271) la fiche d'un routeur : toutes ses adresses */
+.fp-adr { display: flex; flex-direction: column; gap: 1px; margin: -2px 0 2px; }
+.fp-adr-l { display: flex; align-items: center; gap: 9px; padding: 2px 6px; margin-left: -6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; width: max-content; max-width: 100%; }
+button.fp-adr-l { cursor: pointer; }
+button.fp-adr-l:hover { background: var(--fond-doux); }
+button.fp-adr-l:hover .fp-adr-ip { text-decoration: underline; text-underline-offset: 2px; }
+.fp-adr-pt { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--etat-ok); }
+.fp-adr-pt[data-etat="injoignable"] { background: var(--etat-critique); }
+.fp-adr-pt[data-etat="muette"] { background: var(--texte-faible); }
+.fp-adr-ip { font-family: var(--police-mono, ui-monospace, monospace); font-size: 12.5px; min-width: 15ch; }
+.fp-adr-v { font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--texte-faible); }
+.fp-adr-l[data-etat="injoignable"] .fp-adr-v { color: var(--etat-critique); }
+.fp-adr-l[data-etat="muette"] { opacity: .7; }
+.fp-adr-ici .fp-adr-ip { font-weight: 700; }
+.fp-adr-note { font-size: 11px; color: var(--texte-doux); font-style: italic; }
+.fp-adr-nom { font-size: 12.5px; font-weight: 600; }
 .m-ip-lien:hover > span:first-child { text-decoration: underline; text-underline-offset: 2px; }
 .tableau-machines tr.m-espace td { padding: 0; border: 0; }
 .tableau-machines .m-nom { display: flex; align-items: center; gap: 5px; min-width: 0; }

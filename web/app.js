@@ -1567,6 +1567,39 @@ function pairesRouteurs() {
   for (const l of extras.values()) if (l.some(x => x.rang)) l.sort((a, b) => (a.rang || 0) - (b.rang || 0) || fin(a.ip) - fin(b.ip));
   return { extras, cachees };
 }
+/* (lot 271, « ici, sous VRRP, je devrais pouvoir voir toutes les adresses », « idem pour les autres routeurs ») LE ROUTEUR D'UNE
+   ADRESSE, quelle qu'elle soit : la ligne de l'onglet des routeurs qui la porte (tete) et ses autres adresses (lst) ; derriere : les
+   routeurs qui ont leur propre ligne derrière une adresse partagée (Siège : Rtr Nominal .152 et Rtr Secours .153 derrière la .150) ;
+   partagee : l'inverse, l'adresse partagée devant un tel routeur. P : pairesRouteurs() (calculé une fois par l'appelant). */
+function groupeRouteur(m, P) {
+  if (!m || familleDe(m.type) !== 'routeurs') return null;
+  let tete = P.extras.has(m.ip) ? m : null;
+  if (!tete) for (const [ip, l] of P.extras) if (l.some(x => x.ip === m.ip)) { tete = machinesCache.find(x => x.ip === ip) || null; break; }
+  if (!tete) tete = m;
+  const pr = profilReseau().routeurs || {}, phys = [].concat(pr.physiques || []).map(Number), dern = pr.dernierOctet == null ? null : +pr.dernierOctet;
+  const o = String(tete.ip).split('.'), base = o.slice(0, 3).join('.') + '.';
+  const estTete = (x) => x && familleDe(x.type) === 'routeurs' && !P.cachees.has(x.ip);
+  let derriere = [], partagee = null;
+  if (dern != null && +o[3] === dern) derriere = machinesCache.filter(x => estTete(x) && x.ip !== tete.ip && x.ip.startsWith(base) && phys.includes(+x.ip.split('.')[3]) && P.extras.has(x.ip));
+  else if (dern != null && phys.includes(+o[3])) { const p = machinesCache.find(x => x.ip === base + dern); if (estTete(p) && P.extras.has(p.ip)) partagee = p; }
+  return { tete, lst: P.extras.get(tete.ip) || [], derriere, partagee };
+}
+// le libellé de la première adresse d'une ligne de routeur : voix, Wi-Fi, adresse partagée (VRRP), ou le VLAN 1
+function libelleTeteRouteur(m, lst, derriere) {
+  const vTel = telProfil().vlan, vw = (profilReseau().vlans || {}).wifi;
+  if (estIpTelephonie(m.ip)) return ['Voix' + (vTel != null ? ' · VLAN ' + vTel : ''), 'Adresse sur le réseau de la téléphonie — aucun routeur du site ne porte le même numéro'];
+  if (m.reseau === 'Wi-Fi') return [(vw != null ? 'VLAN ' + vw + ' · ' : '') + 'Wi-Fi', 'Adresse du routeur sur le Wi-Fi — son adresse du VLAN 1 n’est pas relevée'];
+  if ((lst || []).some(x => x.physique && x.rang === 0) || (derriere || []).length) return ['VLAN 1 · partagée', 'Adresse partagée (VRRP) : deux routeurs se relaient derrière elle — si l’un tombe, l’autre la reprend. Leurs adresses propres sont en dessous.'];
+  return ['VLAN 1', 'Adresse du routeur sur le réseau principal (VLAN 1)'];
+}
+// l'état d'une autre adresse du même routeur : [etat pour data-etat, suite courte, phrase]
+function etatAdresseRouteur(r) {
+  if (!r) return ['muette', ' · pas vue', 'adresse du même routeur, pas relevée par Phare'];
+  if (r.etat === 'ok') return ['', '', 'répond' + (r.ms >= 0 ? ' en ' + r.ms + ' ms' : '')];
+  const jour = r.dernierVu && (Date.now() - Date.parse(r.dernierVu)) < 86400000;
+  if (jour) return ['injoignable', ' · HS', 'ne répond pas (elle répondait il y a moins d’un jour)'];
+  return ['muette', ' · pas vue', 'ne répond pas à Phare' + (r.dernierVu ? ' depuis le ' + new Date(r.dernierVu).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : ' (jamais vue)') + ' — réseau peut-être fermé au serveur'];
+}
 // hauteur d'une ligne de l'onglet des routeurs : une ligne de 17 px par adresse, jamais moins que deux (le pas de base)
 const hauteurRouteur = (nbAdresses) => Math.max(56, 22 + 17 * nbAdresses);
 function majTypesMachines() {
@@ -2523,21 +2556,10 @@ function ligneMachine(m, cles, rang) {
     };
     const lst = P.extras.get(m.ip) || [];
     c1.textContent = ''; c1.classList.add('m-ip-deux'); tr.classList.add('m-deux');
-    const vTel = telProfil().vlan;
-    c1.append(estIpTelephonie(m.ip)
-      ? unVlan(m.ip, 'Voix' + (vTel != null ? ' · VLAN ' + vTel : ''), 'Adresse sur le réseau de la téléphonie — aucun routeur du site ne porte le même numéro')
-      : m.reseau === 'Wi-Fi'
-      ? unVlan(m.ip, 'VLAN 22 · Wi-Fi', 'Adresse du routeur sur le Wi-Fi (VLAN 22) — son adresse du VLAN 1 n’est pas relevée')
-      : lst.some(x => x.physique && x.rang === 0)
-      ? unVlan(m.ip, 'VLAN 1 · partagée', 'Adresse partagée (VRRP) : deux routeurs se relaient derrière elle — si l’un tombe, l’autre la reprend. Leurs adresses propres sont en dessous.')
-      : unVlan(m.ip, 'VLAN 1', 'Adresse du routeur sur le réseau principal (VLAN 1)'));
+    const [libT, titreT] = libelleTeteRouteur(m, lst, null);
+    c1.append(unVlan(m.ip, libT, titreT));
     for (const x of lst) {
-      const r = x.rec, jour = r && r.dernierVu && (Date.now() - Date.parse(r.dernierVu)) < 86400000;
-      let etatX = '', suite = '', titre = x.vlan + ' — ';
-      if (!r) { etatX = 'muette'; suite = ' · pas vue'; titre += 'adresse du même routeur, pas relevée par Phare'; }
-      else if (r.etat === 'ok') titre += 'répond' + (r.ms >= 0 ? ' en ' + r.ms + ' ms' : '');
-      else if (jour) { etatX = 'injoignable'; suite = ' · HS'; titre += 'ne répond pas (elle répondait il y a moins d’un jour)'; }
-      else { etatX = 'muette'; suite = ' · pas vue'; titre += 'ne répond pas à Phare' + (r.dernierVu ? ' depuis le ' + new Date(r.dernierVu).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : ' (jamais vue)') + ' — réseau peut-être fermé au serveur'; }
+      const r = x.rec, [etatX, suite, phrase] = etatAdresseRouteur(r), titre = x.vlan + ' — ' + phrase;
       const l = unVlan(x.ip, x.vlan, titre, etatX, suite); l.classList.add('m-ip-x'); c1.append(l);
       // (lot 270) l'adresse réunie n'a plus de ligne à elle dans cet onglet : un clic dessus ouvre SA fiche
       if (r && !modeMenage()) { l.classList.add('m-ip-lien'); l.title = titre + ' — clic : sa fiche'; l.onclick = (e) => { e.stopPropagation(); ouvrirHote(r); }; }
@@ -7768,6 +7790,31 @@ function rendreHoteDetail(m) {
   const dI = champs();
   if (m.nom && nomCourt(m) !== m.nom) champ(dI, 'Nom complet', m.nom, { mono: true });
   champ(dI, 'Catégorie', beau(m.type || 'Hôte') + (m.typeManuel ? (m.typeSource === 'DTA 0008' ? ' (d’après le document d’adressage)' : ' (classée à la main)') : (m.typeSource ? ' (d’après ' + m.typeSource + ')' : '')));
+  // (lot 271) un routeur : TOUTES ses adresses — la ligne de l'onglet des routeurs (adresse partagée, adresses propres des routeurs,
+  // Wi-Fi, voix), chacune avec son réseau et ce qu'elle répond ; un clic ouvre la sienne. Et les routeurs derrière une adresse partagée.
+  const gR = familleDe(m.type) === 'routeurs' ? groupeRouteur(m, pairesRouteurs()) : null;
+  if (gR && (gR.lst.length || gR.derriere.length || gR.partagee)) {
+    const liste = elt('div', 'fp-adr');
+    const ligneAdr = (r, ip, vlan, etat, nomR) => {
+      const ici = ip === m.ip, b = elt(ici || !r ? 'div' : 'button', 'fp-adr-l' + (ici ? ' fp-adr-ici' : ''));
+      if (!ici && r) { b.type = 'button'; b.onclick = () => ouvrirHote(r); }
+      if (etat[0]) b.dataset.etat = etat[0];
+      b.title = vlan + ' — ' + etat[2] + (ici ? ' (cette fiche)' : r ? ' — clic : sa fiche' : '');
+      const pt = elt('span', 'fp-adr-pt'); pt.dataset.etat = etat[0] || 'ok';
+      b.append(pt, elt('span', 'fp-adr-ip', ip));
+      if (nomR) b.append(elt('span', 'fp-adr-nom', nomR));
+      b.append(elt('span', 'fp-adr-v', vlan + etat[1]));
+      if (ici) b.append(elt('span', 'fp-adr-note', 'cette fiche'));
+      return b;
+    };
+    const tete = gR.tete, libT = gR.partagee && !estIpTelephonie(tete.ip) && tete.reseau !== 'Wi-Fi' ? 'VLAN 1 · physique' : libelleTeteRouteur(tete, gR.lst, gR.derriere)[0];
+    liste.append(ligneAdr(tete, tete.ip, libT, etatAdresseRouteur(tete)));
+    for (const x of gR.lst) liste.append(ligneAdr(x.rec, x.ip, x.vlan, etatAdresseRouteur(x.rec)));
+    champ(dI, 'Adresses' + (gR.lst.length ? ' (' + (gR.lst.length + 1) + ')' : ''), liste);
+    const autres = (rs, lib, lb) => { if (!rs.length) return; const l2 = elt('div', 'fp-adr'); for (const r of rs) { l2.append(ligneAdr(r, r.ip, lb, etatAdresseRouteur(r), nomCourt(r) && nomCourt(r) !== r.ip ? nomCourt(r) : '')); } champ(dI, lib, l2); };
+    autres(gR.derriere, 'Routeurs derrière', 'VLAN 1 · physique');
+    if (gR.partagee) autres([gR.partagee], 'Adresse partagée', 'VLAN 1 · partagée');
+  }
   // rôles documentés : ce que Phare ne peut pas deviner du réseau, le schéma le sait
   if ((m.roles || []).length) {
     const rd = elt('span', 'sd-svc');
