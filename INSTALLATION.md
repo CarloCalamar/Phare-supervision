@@ -174,10 +174,6 @@ que Phare, ouvre le port 12489 à lui seul, reprend le mot de passe d'un agent e
    `-NoProfile -ExecutionPolicy Bypass -File \\votre.domaine\NETLOGON\nscp\Installer-NSClient.ps1`.
    Le script n'est pas signé : sans `-ExecutionPolicy Bypass`, Windows le refuse.
 5. À la main, en administrateur : la même ligne. Journal : `C:\Windows\Temp\nscp-phare.log`.
-6. **Sans attendre le redémarrage** des serveurs en retard (Phare les signale : « agents NSClient++ anciens ») :
-   `outils/nsclient/Mettre-a-jour-NSClient.ps1 -Kit \\votre.domaine\NETLOGON\nscp -Serveurs SRV-A,SRV-B -Essai`
-   dit ce qui serait fait ; sans `-Essai`, il lance le même kit sur chacun, un serveur à la fois (WinRM, à défaut
-   une tâche planifiée en SYSTEM), sans jamais les redémarrer, et donne le bilan.
 
 Un message de la fiche dit où une lecture échoue : port fermé, pas de réponse, connexion coupée (adresse non
 autorisée), mot de passe refusé (les agents récents répondent alors « Bad request »).
