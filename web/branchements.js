@@ -1447,9 +1447,15 @@
           + (n.deduit
             ? '\nReconnu à sa prise : un appareil Mitel seul dans le VLAN de la téléphonie (' + n.vlan + '), que le switch n’alimente pas (un téléphone Mitel, lui, est alimenté par le switch). Le nommer dans le contrôleur UniFi lui donne ce nom ici.'
             : '\nNommé « ' + n.m.nom + ' » dans le contrôleur UniFi, qui le voit sur cette prise.')
-          + (sv ? '\nPhare le suit par sa page d’administration (il ne répond pas au ping) : ' + (sv.etat === 'ok' ? 'il répond.' : (sv.etat === 'alerte' ? 'il ne répond plus depuis le datacenter.' : 'pas encore joint.'))
+          + (sv ? '\nPhare le suit par sa page d’administration : ' + (sv.etat === 'ok' ? 'il répond.' : (sv.etat === 'alerte' ? 'il ne répond plus depuis le datacenter.' : 'pas encore joint.'))
             : (n.deduit ? '\nAucun autocom suivi par Phare pour ce site : son adresse n’est pas connue.' : '\nPhare ne le joint pas (pas de ping, réseau de la téléphonie) : pas de fiche, pas d’état.'))
           + (n.aussi && n.aussi.length ? '\nAussi sur la même prise : ' + n.aussi.join(', ') : '');
+        // (lot 268, « je ne peux pas cliquer sur les autocoms ») Phare relève désormais la téléphonie (lot 264) : l'autocom a sa
+        // fiche, même rangé ailleurs que sous ce bâtiment (celui de la DG est dans « Téléphonie (VLAN 100) »)
+        if (n.m.ip && typeof opts.ouvrir === 'function' && (opts.tous || []).some(m => m.ip === n.m.ip)) {
+          c.classList.add('bx-clic'); c.title += '\nClic : ouvrir sa fiche';
+          c.addEventListener('click', () => { if (!st.edition) opts.ouvrir(n.m.ip); });
+        }
         return c;
       }
       if (n.box) {

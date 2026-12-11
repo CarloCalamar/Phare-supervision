@@ -5302,7 +5302,10 @@ function schemaReseau(c) {
     const ul = elt('ul', 'sr-a-liste');
     const ligneAutocom = (x, texte, vers) => {
       const li = elt('li'); li.dataset.etat = etatAutocom(x);
-      li.append(elt('span', 'sr-a-g', x.etat === 'ok' ? '✓' : (x.etat === 'alerte' ? '!' : '?')), elt('strong', null, texte),
+      // (lot 268, « je ne peux pas cliquer sur les autocoms ») son nom ouvre sa fiche, quand Phare l'a relevé
+      const fiche = opts.interactif && machinesCache.some(m => m.ip === x.ip), nomX = fiche ? elt('button', 'lien-txt sr-a-nom', texte) : elt('strong', null, texte);
+      if (fiche) { nomX.type = 'button'; nomX.title = 'Ouvrir la fiche de ' + x.ip; nomX.onclick = () => ouvrirMachineIp(x.ip); }
+      li.append(elt('span', 'sr-a-g', x.etat === 'ok' ? '✓' : (x.etat === 'alerte' ? '!' : '?')), nomX,
         elt('span', 'sr-a-sous', x.ip + ' · ' + ditAutocom(x) + (x.mitel ? ' · Mitel MiVoice 5000' : '')));
       if (vers && opts.interactif) { const b = elt('button', 'lien-txt', 'Voir ' + vers.nom + ' →'); b.type = 'button'; b.onclick = () => ouvrirPlanSite(vers); li.append(b); }
       ul.append(li);
@@ -5316,7 +5319,7 @@ function schemaReseau(c) {
       // déclaré depuis Phare : c'est dit, et cela se retire d'ici
       const d = tel.declare.includes(x) ? [].concat(x.declares || []).find(y => y && y.cidr && (s.reseaux || [s]).some(z => z.cidr === y.cidr)) : null;
       if (d) {
-        li.insertBefore(elt('span', 'sr-a-sous sr-a-decl', 'déclaré depuis Phare' + (d.par ? ' par ' + d.par : '')), li.querySelector('.lien-txt'));
+        li.insertBefore(elt('span', 'sr-a-sous sr-a-decl', 'déclaré depuis Phare' + (d.par ? ' par ' + d.par : '')), li.querySelector('.lien-txt:not(.sr-a-nom)'));
         if (opts.interactif) {
           const b = elt('button', 'lien-txt sr-a-retirer', 'Retirer'); b.type = 'button'; b.title = 'Ce site ne dépend plus de cet autocom';
           b.onclick = () => { b.disabled = true; declarerDependance(x, d, true).then(ok => { if (!ok) b.disabled = false; }); };
@@ -6664,7 +6667,8 @@ async function rendreHistoriqueHote(conteneur, m, periode) {
     else if (p[3] !== '' && p[3] != null && p[4]) ajouter(String(p[4]).toUpperCase(), +p[3]);
   }
   const lettres = [...volumes.keys()].sort();
-  const TEINTES_VOL = ['var(--cat-0)', 'var(--cat-2)', 'var(--cat-3)', 'var(--cat-5)', 'var(--cat-4)', 'var(--cat-1)'];
+  // (lot 268) les teintes de « Mémoire et processeur », claires en thème sombre ; puis celles du parc
+  const TEINTES_VOL = ['var(--courbe-1)', 'var(--courbe-2)', 'var(--courbe-3)', 'var(--cat-5)', 'var(--cat-4)', 'var(--cat-6)'];
   /* (lot 142, « faudrait avoir le graph de chaque consommable, pas juste le plus bas ») chaque consommable d'une imprimante,
      colonne 23 : « Noir=95|Cyan=83|Tambour noir=70 » (relevés depuis le lot 142 ; avant, le plus bas seul). Un toner a la
      couleur de son encre ; les autres (tambour, bac de récupération…) des teintes qui ne s'y confondent pas. */
@@ -7055,9 +7059,25 @@ function courbeFiche(o) {
       }
     }
   }
-  // (lot 267, « pourquoi je n'ai pas de couleur en dessous des courbes du haut ? ») chaque courbe a sa couleur dessous, plus légère
-  // quand il y en a plusieurs ; les aires d'abord, de la plus haute à la plus basse, les traits par-dessus
-  const aires = [], traits = [], plusieurs = o.series.filter(se => se.points.length).length > 1;
+  // (lot 267, « pourquoi je n'ai pas de couleur en dessous des courbes du haut ? ») chaque courbe a sa couleur dessous ; les
+  // aires d'abord, les traits par-dessus
+  // (lot 268, « un peu horribles, les couleurs ») … et elle s'arrête à la courbe d'en dessous : superposées, les couleurs se
+  // mélangeaient (le vert sur le jaune sur le bleu : kaki). Chaque bande garde la sienne, et s'estompe vers le bas.
+  const aires = [], traits = [];
+  const seuilDe = (pts) => { const pas = pts.slice(1).map((p, k) => p[0] - pts[k][0]).sort((x, y) => x - y); return Math.max(1200, 3 * (pas.length ? pas[Math.floor(pas.length / 2)] : 0)); };
+  const coupes = o.series.map(se => seuilDe(se.points));
+  // la valeur d'une courbe à l'instant t (null : pas de mesure alors) — les points sont dans l'ordre du temps
+  const valeurA = (j, t) => {
+    const p = o.series[j].points; let a = 0, b = p.length - 1;
+    if (b < 0 || t < p[0][0] || t > p[b][0]) return null;
+    while (b - a > 1) { const m = (a + b) >> 1; if (p[m][0] <= t) a = m; else b = m; }
+    if (p[a][0] === t || a === b) return p[a][1];
+    if (p[b][0] === t) return p[b][1];
+    return p[b][0] - p[a][0] > coupes[j] ? null : p[a][1] + (p[b][1] - p[a][1]) * (t - p[a][0]) / (p[b][0] - p[a][0]);
+  };
+  // (deux courbes qui se CROISENT — mémoire et processeur — gardent leur aire entière : coupées, elles feraient des copeaux)
+  const croise = o.series.some((x, i) => o.series.some((y, j) => { if (j <= i) return false; let dessus = false, sous = false; for (const [t, v] of x.points) { const w = valeurA(j, t); if (w == null) continue; if (v > w) dessus = true; else if (v < w) sous = true; if (dessus && sous) return true; } return false; }));
+  const dessousDe = (i, t, v) => { let bas2 = 0; if (croise) return 0; o.series.forEach((x, j) => { if (j === i) return; const w = valeurA(j, t); if (w != null && (w < v || (w === v && j < i)) && w > bas2) bas2 = w; }); return bas2; };
   o.series.forEach((se, i) => {
     if (!se.points.length || o.frise) return;
     if (o.pas) {
@@ -7070,23 +7090,22 @@ function courbeFiche(o) {
     }
     /* (lot 138) une courbe s'INTERROMPT là où les mesures manquent (au-delà de trois fois son pas habituel, 20 min au moins) :
        le processeur, mesuré par intervalles, tirait des traits droits de plusieurs heures */
-    const pas = se.points.slice(1).map((p, k) => p[0] - se.points[k][0]).sort((a, b) => a - b);
-    const seuil = Math.max(1200, 3 * (pas.length ? pas[Math.floor(pas.length / 2)] : 0));
-    const morceaux = [[]];
+    const seuil = coupes[i], morceaux = [[]];
     se.points.forEach((p, k) => { if (k && p[0] - se.points[k - 1][0] > seuil) morceaux.push([]); morceaux[morceaux.length - 1].push(p); });
-    const id = 'fcg' + (courbeFiche.n = (courbeFiche.n || 0) + 1), moyenne = se.points.reduce((x, p) => x + p[1], 0) / se.points.length;
+    const id = 'fcg' + (courbeFiche.n = (courbeFiche.n || 0) + 1);
     const gr = s('linearGradient', { id, x1: 0, x2: 0, y1: 0, y2: 1 });
-    const a = s('stop', { offset: '0', 'stop-opacity': plusieurs ? '.24' : '.28' }), b = s('stop', { offset: '1', 'stop-opacity': '0' });
+    const a = s('stop', { offset: '0', 'stop-opacity': croise ? '.24' : '.28' }), b = s('stop', { offset: '1', 'stop-opacity': '0' });
     a.style.stopColor = se.couleur; b.style.stopColor = se.couleur; gr.append(a, b); defs.append(gr);
     for (const mc of morceaux) {
       const pts = mc.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1));
-      aires.push([moyenne, s('path', { class: 'fc-aire', d: 'M' + X(mc[0][0]).toFixed(1) + ',' + Y(0) + ' L' + pts.join(' L') + ' L' + X(mc[mc.length - 1][0]).toFixed(1) + ',' + Y(0) + ' Z', fill: 'url(#' + id + ')' })]);
+      const dessous = mc.slice().reverse().map(p => X(p[0]).toFixed(1) + ',' + Y(dessousDe(i, p[0], p[1])).toFixed(1));
+      aires.push(s('path', { class: 'fc-aire', d: 'M' + pts.join(' L') + ' L' + dessous.join(' L') + ' Z', fill: 'url(#' + id + ')' }));
       // un point isolé se voit quand même : un trait de 1 px de long, aux bouts arrondis
       const pl = s('polyline', { class: 'fc-trace' + (i ? ' fc-trace-2' : ''), points: pts.length > 1 ? pts.join(' ') : pts[0] + ' ' + (X(mc[0][0]) + 1).toFixed(1) + ',' + Y(mc[0][1]).toFixed(1) });
       pl.style.stroke = se.couleur; traits.push(pl);
     }
   });
-  for (const [, e] of aires.sort((x, y) => y[0] - x[0])) svg.append(e);
+  for (const e of aires) svg.append(e);
   for (const e of traits) svg.append(e);
   const repere = s('line', { class: 'fc-repere', y1: haut, y2: H - bas, visibility: 'hidden' }); svg.append(repere);
   plan.append(svg);
