@@ -1166,7 +1166,14 @@
          (contrôle de santé), en pause, disparu (supprimé, peut-être exprès) ou une liste périmée n'ouvrent rien.
      Rend [{ a, cle, genre, ips, site, svc, dk }] : cle = 'hs|<ip>' (serveur, switch), 'hs|routeur|<site>|<fin>' (routeur),
      'hs|svc|<ip>|<service>' (service) ou 'hs|docker|<conteneur>' (conteneur). */
-  const GENRES_HS = { serveur: ['serveur', 'serveurs'], equipement: ['équipement', 'équipements'], routeur: ['routeur', 'routeurs'], 'pare-feu': ['pare-feu', 'pare-feu'], switch: ['switch', 'switchs'], service: ['service', 'services'], conteneur: ['conteneur', 'conteneurs'], boucle: ['boucle', 'boucles'], intrus: ['appareil inconnu', 'appareils inconnus'] };
+  const GENRES_HS = { serveur: ['serveur', 'serveurs'], equipement: ['équipement', 'équipements'], routeur: ['routeur', 'routeurs'], 'pare-feu': ['pare-feu', 'pare-feu'], switch: ['switch', 'switchs'], service: ['service', 'services'], conteneur: ['conteneur', 'conteneurs'], boucle: ['boucle', 'boucles'], intrus: ['appareil inconnu', 'appareils inconnus'], web: ['page web', 'pages web'] };
+  // (lot 280) une alerte « page-web » : son adresse dite courte (« ged.fmt.local »), et la cause (« connexion coupée… »)
+  const pageDe = (a) => {
+    const u = String(a.valeur || ''); let h = u;
+    try { const x = new URL(u); h = x.host + (x.pathname && x.pathname !== '/' ? x.pathname : ''); } catch (e) { /* l'adresse telle quelle */ }
+    const m = /\s—\s(.+)$/.exec(String(a.raison || ''));
+    return { nom: h || nomMachine(a), cause: m ? m[1] : '' };
+  };
   const HOTE_DOCKER = 'SRV-Docker';   // (la seule machine dont Phare lit les conteneurs : Conteneurs.ps1)
   const SERVICES_HS = {
     ADSync: { nom: 'Synchronisation Microsoft 365', effet: 'comptes, groupes et mots de passe ne passent plus vers Microsoft 365' },
@@ -1196,10 +1203,11 @@
      service arrêté ou le disque C: d'un serveur, un conteneur. La panne, les services et les conteneurs ouvrent la GRANDE fenêtre —
      (lot 269) et une boucle cochée sur un switch, avec le plan où son câble clignote — ; tout le reste la petite, dans le coin. */
   const POPUP_COURT = { boucle: 'Boucle', ports: 'Port', charge: 'Lien saturé', poe: 'Matériel', liaison: 'Liaison', memoire: 'Mémoire', cpu: 'Processeur', onduleur: 'Onduleur', imprimante: 'Imprimante', wifi: 'Wi-Fi', certificat: 'Certificat' };
-  const POPUP_TITRE = { boucle: 'Boucle sur un switch', ports: 'Port à vérifier', charge: 'Lien saturé', poe: 'Switch en difficulté', liaison: 'Liaison dégradée', memoire: 'Mémoire saturée', cpu: 'Processeur saturé', onduleur: 'Onduleur', imprimante: 'Imprimante', wifi: 'Wi-Fi saturé', certificat: 'Certificat' };
+  const POPUP_TITRE = { boucle: 'Boucle sur un switch', ports: 'Port à vérifier', charge: 'Lien saturé', poe: 'Switch en difficulté', liaison: 'Liaison dégradée', memoire: 'Mémoire saturée', cpu: 'Processeur saturé', onduleur: 'Onduleur', imprimante: 'Imprimante', wifi: 'Wi-Fi saturé', certificat: 'Certificat', web: 'Sa page web ne répond plus' };
   function popupCle(a) {
     const t = String(a.type || '');
     if (t === 'injoignable' || /^infra-REF-/.test(t)) return 'panne';
+    if (t === 'page-web') return 'web';   // (lot 280)
     if (t === 'disque-prevision') return 'disque-' + ((/^(\S+?):? plein dans/.exec(String(a.raison || '')) || [])[1] || '');
     if (/^disque-./.test(t)) return t;
     if (/^service-(?!imprevu)/.test(t)) return 'service';
@@ -1226,6 +1234,7 @@
     for (const d of [].concat((mt && mt.disques) || [])) { const x = String((d && d.lettre) || '').replace(/[^A-Za-z0-9]/g, ''); if (x) aj('disque-' + x, 'Disque ' + (x.length === 1 ? x + ':' : d.lettre) + ' presque plein' + (d.pctLibre != null ? ' (' + d.pctLibre + ' % libre)' : ''), x === 'C' && srv); }
     if (srv && mt && [].concat(mt.services || []).some(x => x && x.etat !== 'absent')) aj('service', 'Un service s’arrête', true);
     if (etat && etat.conteneurs && etat.conteneurs.ip === m.ip) aj('conteneur', 'Un conteneur Docker s’arrête', true);
+    if (m.pageWeb) aj('web', 'Sa page web ne répond plus', true);   // (lot 280) en grand, d'office
     if (mt) { aj('memoire', 'Mémoire saturée'); aj('cpu', 'Processeur saturé'); }
     if (sw) { aj('boucle', 'Boucle sur un port'); aj('ports', 'Port qui coupe ou fait des erreurs'); aj('charge', 'Lien saturé'); aj('poe', 'PoE à bout, surchauffe ou panne matérielle'); }
     if (rtr || sw) aj('liaison', 'Liaison lente ou instable');
@@ -1267,6 +1276,9 @@
       const t = String(a.type || ''), ip = String(a.cible);
       // (lot 104) un appareil non identifié dans le LAN des serveurs : le seul « équipement suspect » qui vaut la fenêtre
       if (t === 'suspect-serveurs') { par.set('hs|intrus|' + ip, { a, cle: 'hs|intrus|' + ip, genre: 'intrus', ips: [ip], site: nomDeSite(a.cibleSite) }); continue; }
+      // (lot 280, 17/12 : « la page web du serveur GED ne répond plus […] en faire une alerte pop-up télé ») la page web qu'une
+      // fiche fait surveiller : trois échecs de suite (Phare.ps1), une alerte critique — la grande fenêtre, sauf case décochée
+      if (t === 'page-web') { par.set('hs|web|' + ip, { a, cle: 'hs|web|' + ip, genre: 'web', ips: [ip], site: '' }); continue; }
       const fiche = t === 'injoignable' && TYPES_SERVEUR_TELE.has(a.cibleType) && enZone(ip);
       const ligne = /^infra-REF-/.test(t) && /^Injoignable/.test(String(a.raison || ''));
       if (fiche || ligne) {   // un serveur : la fiche de la machine dit mieux (site, rôles) que la ligne de santé
@@ -1349,7 +1361,7 @@
     const res = [];
     for (const a of vivesTele(etat)) {
       const cle = a.cible ? popupCle(a) : '';
-      if (!cle || cle === 'panne' || cle === 'service' || cle === 'conteneur' || cle === 'boucle') continue;   // (lot 269) une boucle : en grand
+      if (!cle || cle === 'panne' || cle === 'service' || cle === 'conteneur' || cle === 'boucle' || cle === 'web') continue;   // (lot 269) une boucle : en grand ; (lot 280) une page web aussi
       const dit = popupDit(etat, a.cible, cle), rs = String(a.raison || '');
       // d'office : le C: d'un serveur, sous 10 % ; le reste, si on l'a coché
       if (!(dit == null ? a.type === 'disque-C' && TYPES_SERVEUR_TELE.has(a.cibleType) && a.valeur != null && +a.valeur < DISQUE_SEUIL : dit)) continue;
@@ -1509,8 +1521,9 @@
       : mono && genres[0] === 'conteneur' ? (vues.length > 1 ? vues.length + ' conteneurs ' + (enPanne ? 'en panne' : 'arrêtés') : (enPanne ? 'Conteneur en panne' : 'Conteneur arrêté'))
       : mono && genres[0] === 'intrus' ? (vues.length > 1 ? vues.length + ' appareils inconnus' : 'Appareil inconnu') + ' dans le LAN des serveurs'   // (lot 104)
       : mono && genres[0] === 'boucle' ? (vues.length > 1 ? vues.length + ' boucles' : 'Boucle') + ' sur le réseau'   // (lot 269)
+      : mono && genres[0] === 'web' ? (vues.length > 1 ? vues.length + ' pages web injoignables' : 'Page web injoignable')   // (lot 280)
       : mono ? (vues.length > 1 ? vues.length + ' ' + mots[1] + ' HS' : mots[0].charAt(0).toUpperCase() + mots[0].slice(1) + ' HS')
-      : vues.length + (genres.includes('boucle') ? ' pannes en cours' : genres.includes('intrus') ? ' alertes critiques' : (genres.includes('service') || genres.includes('conteneur') ? ' pannes critiques' : ' équipements HS'));
+      : vues.length + (genres.includes('boucle') ? ' pannes en cours' : genres.includes('intrus') ? ' alertes critiques' : (genres.includes('service') || genres.includes('conteneur') || genres.includes('web') ? ' pannes critiques' : ' équipements HS'));
     const sur = n('p', 'tl-p-sur'); sur.append(n('span', 'tl-p-g', '✕'), n('span', null, titre));
     if (vues.some(x => x.r)) sur.append(n('span', 'tl-p-rappel', mono && (genres[0] === 'intrus' || genres[0] === 'boucle') ? '· toujours là' : '· toujours HS'));
     const plur = (k, s, p) => k > 1 ? p : s;
@@ -1521,12 +1534,14 @@
       const docker = x.genre === 'conteneur';                               // (lot 91)
       const intrus = x.genre === 'intrus';                                  // (lot 104)
       const boucle = x.genre === 'boucle';                                  // (lot 269)
+      const web = x.genre === 'web' ? pageDe(a) : null;                     // (lot 280)
       // le nom : celui de la machine ; pour un routeur, le SITE qu'il dessert (son nom à lui ne dit rien : « 10.10.26.150 ») ;
-      // pour un service, ce qu'il fait (le serveur qui le porte vient juste dessous) ; pour un conteneur, son nom
-      const nom = service ? service.nom : (docker ? x.dk : (routeur && x.site ? x.site : nomMachine(a)));
+      // pour un service, ce qu'il fait (le serveur qui le porte vient juste dessous) ; pour un conteneur, son nom ; pour une
+      // page web, son adresse
+      const nom = web ? web.nom : (service ? service.nom : (docker ? x.dk : (routeur && x.site ? x.site : nomMachine(a))));
       const bloc = n('div', grand ? 'tl-hs-un' : 'tl-hs-l');
       bloc.append(n(grand ? 'h2' : 'p', grand ? 'tl-p-nom' : 'tl-hs-nom', nom));
-      const q = n('p', 'tl-p-quand'), debut = Date.parse(a.depuis || '') || 0, avant = intrus ? 'repéré ' : boucle ? 'en boucle ' : (service || (docker && !x.boucle) ? 'arrêté ' : (docker ? 'en panne ' : 'HS '));
+      const q = n('p', 'tl-p-quand'), debut = Date.parse(a.depuis || '') || 0, avant = web ? 'injoignable ' : intrus ? 'repéré ' : boucle ? 'en boucle ' : (service || (docker && !x.boucle) ? 'arrêté ' : (docker ? 'en panne ' : 'HS '));
       if (debut) { const d = n('span', 'tl-p-depuis', avant + texteDepuis(debut)); d.dataset.debut = debut; d.dataset.avant = avant; q.append(d); }
       q.append(n('span', null, x.ips.join(' · ')));
       // ce qui compte pour cette famille : ce que porte le serveur, l'étendue de la coupure d'un routeur, pourquoi un switch
@@ -1535,11 +1550,11 @@
       // (lot 260) choisi dans sa fiche : ni rôle ni importance à dire, son site
       const lieu = (x.genre === 'equipement' || (x.genre === 'switch' && !a.importance)) ? (x.site || '') : '';
       const pourquoi = x.genre === 'switch' && a.importance ? a.importance + (x.site ? ' · ' + x.site : '') : lieu;
-      const plus = intrus ? 'à vérifier, ou à classer s’il est légitime' : boucle ? (x.site || '') : (x.genre === 'serveur' ? roles : (routeur ? impacts : (service ? service.effet : (docker ? x.projet : pourquoi))));
-      const etat = intrus ? 'ni nom, ni type reconnu' : boucle ? boucleDite(a) : (service ? 'arrêté sur ' + nomMachine(a) : (docker ? (x.boucle ? 'redémarre en boucle' : 'arrêté') + ' sur ' + HOTE_DOCKER : 'ne répond plus'));
+      const plus = web ? nomMachine(a) + (roles ? ' · ' + roles : '') : intrus ? 'à vérifier, ou à classer s’il est légitime' : boucle ? (x.site || '') : (x.genre === 'serveur' ? roles : (routeur ? impacts : (service ? service.effet : (docker ? x.projet : pourquoi))));
+      const etat = web ? 'injoignable' + (web.cause ? ' : ' + web.cause : '') : intrus ? 'ni nom, ni type reconnu' : boucle ? boucleDite(a) : (service ? 'arrêté sur ' + nomMachine(a) : (docker ? (x.boucle ? 'redémarre en boucle' : 'arrêté') + ' sur ' + HOTE_DOCKER : 'ne répond plus'));
       if (grand) {
-        bloc.append(n('p', 'tl-p-etat', intrus ? 'Appareil non identifié : ni nom, ni type reconnu' : boucle ? 'Boucle : ' + boucleDite(a) : (service ? 'Service arrêté sur ' + nomMachine(a) : (docker ? (x.boucle ? 'Redémarre en boucle sur ' : 'Conteneur arrêté sur ') + HOTE_DOCKER : 'Ne répond plus au ping'))));
-        if (plus) { const e = n('p', 'tl-p-touche'); e.append(n('span', 'tl-p-lib', intrus ? 'Que faire : ' : boucle ? 'Site : ' : (x.genre === 'serveur' ? 'Il porte : ' : (docker ? 'Application : ' : (routeur || service ? 'Conséquence : ' : (lieu ? 'Site : ' : 'Il compte : '))))), plus); bloc.append(e); }
+        bloc.append(n('p', 'tl-p-etat', web ? 'La page ne s’affiche plus' + (web.cause ? ' : ' + web.cause : '') : intrus ? 'Appareil non identifié : ni nom, ni type reconnu' : boucle ? 'Boucle : ' + boucleDite(a) : (service ? 'Service arrêté sur ' + nomMachine(a) : (docker ? (x.boucle ? 'Redémarre en boucle sur ' : 'Conteneur arrêté sur ') + HOTE_DOCKER : 'Ne répond plus au ping'))));
+        if (plus) { const e = n('p', 'tl-p-touche'); e.append(n('span', 'tl-p-lib', web ? 'Serveur : ' : intrus ? 'Que faire : ' : boucle ? 'Site : ' : (x.genre === 'serveur' ? 'Il porte : ' : (docker ? 'Application : ' : (routeur || service ? 'Conséquence : ' : (lieu ? 'Site : ' : 'Il compte : '))))), plus); bloc.append(e); }
         else if (routeur && x.site) { const e = n('p', 'tl-p-touche'); e.append(n('span', 'tl-p-lib', mot.charAt(0).toUpperCase() + mot.slice(1) + ' du site ' + x.site)); bloc.append(e); }
         bloc.append(q);
       } else {

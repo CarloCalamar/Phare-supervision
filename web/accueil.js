@@ -236,6 +236,7 @@
     [/^ram$/, 'mémoire saturée', 'mémoires saturées'],
     [/^cpu$/, 'processeur chargé', 'processeurs chargés'],
     [/^service-/, 'service arrêté', 'services arrêtés'],
+    [/^page-web$/, 'page web injoignable', 'pages web injoignables'],   // (lot 280)
     [/^compteur-/, 'compteur au seuil', 'compteurs au seuil'],
     [/certificat|CERT/i, 'certificat à renouveler', 'certificats à renouveler'],
     [/^hors-support$/, 'système hors support', 'systèmes hors support'],

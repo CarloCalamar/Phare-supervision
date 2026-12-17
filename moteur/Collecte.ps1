@@ -1156,6 +1156,16 @@ function Get-AlertesMachine {
         $ce = $Enreg.certificat
         if ($ce.etat -in @('alerte', 'critique')) { $out.Add((_a 'certificat' ([string]$ce.etat) "$([string]$ce.raison) — port $($ce.port)" $ce.jours)) }
     }
+    # (lot 280, 17/12 : « la page web du serveur GED ne répond plus […] en faire une alerte pop-up télé ») La page web que la
+    # fiche désigne (pageWeb), demandée chaque minute (Phare.ps1, $travailPageWeb) : trois échecs de suite et elle « ne répond
+    # plus ». Critique : la télé la montre en grand. Une machine injoignable a déjà son alerte, la page n'en ajoute pas.
+    if (-not $inj -and (Test-ChampDefini $Enreg 'pageWeb') -and [string]$Enreg.pageWeb -and (Test-ChampDefini $Enreg 'pageWebEtat')) {
+        $pw = $Enreg.pageWebEtat
+        if ($pw.ok -eq $false -and [string]$pw.url -eq [string]$Enreg.pageWeb -and (-not $horsService -or (& $ouverte 'page-web'))) {
+            $cw = if ($pw.cause) { " — $([string]$pw.cause)" } else { '' }
+            $out.Add((_a 'page-web' 'critique' "Page web injoignable : $([string]$Enreg.pageWeb)$cw" ([string]$Enreg.pageWeb)))
+        }
+    }
     # Serveur dont le système ne reçoit plus de correctifs de sécurité. Les
     # postes ne sont PAS alertés un à un (des dizaines de lignes identiques) :
     # ils figurent dans le recensement du cycle de vie.

@@ -21,8 +21,8 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.81'
-$script:DATE_VERSION = '2026-12-11'
+$script:VERSION_PHARE = '2.82'
+$script:DATE_VERSION = '2026-12-17'
 $Racine = $PSScriptRoot
 
 # (lot 197) LA DÉMONSTRATION (moteur/Demo.ps1) : un parc inventé, ses données à part (donnees-demo/, jamais mêlées à
@@ -441,6 +441,10 @@ if ($muettes.Count) {
                 if ($r.ip) { $h = [ordered]@{}; foreach ($pr in $r.PSObject.Properties) { $h[$pr.Name] = $pr.Value }; $hotes[[string]$r.ip] = $h }
             } } catch {}
         }
+        # (lot 280, 17/12 : « la page web du serveur GED ne répond plus […] en faire une alerte pop-up télé ») la page de la GED,
+        # surveillée d'office. Posée une fois : une adresse changée ou effacée depuis la fiche (pageWeb = '') n'est plus touchée.
+        $hGed = $hotes['10.10.254.50']
+        if ($hGed -and -not $hGed.Contains('pageWeb') -and @($hGed.roles) -contains 'GED') { $hGed.pageWeb = 'http://ged.fmt.local/'; $hGed.surveille = $true }
         $dernierMonitor = [datetime]::MinValue
         # (lot 80) la dernière fois qu'on a repingué les routeurs RETIRÉS de la surveillance (toutes les 5 min)
         $dernierRoutLibres = [datetime]::MinValue
@@ -1639,6 +1643,66 @@ if ($muettes.Count) {
                     try { $flux.Dispose() } catch {}
                 } catch {}
             } catch {} finally { try { $client.Dispose() } catch {} }
+            return $r
+        }
+        # (lot 280, 17/12 : « la page web du serveur GED ne répond plus, tu peux check et en faire une alerte pop-up télé ») LES
+        # PAGES WEB SURVEILLÉES : l'adresse qu'une fiche désigne (pageWeb), demandée chaque minute comme le ferait un navigateur.
+        # La connexion seule ne prouve rien : ce matin-là, l'Apache de la GED acceptait la connexion sur le port 80 puis la
+        # coupait sans rien rendre. Ouvrier AUTONOME ; le certificat n'est pas jugé (un certificat interne n'empêche pas la page
+        # de s'afficher). Rend @{ ok; code; ms; cause; titre } — titre : celui de la page, lu dans ses 64 premiers Ko.
+        $pagesEnVol = [System.Collections.Generic.List[object]]::new(); $prochaineSondePages = [datetime]::MinValue
+        $travailPageWeb = {
+            param($Url, $DelaiMs)
+            $r = @{ ok = $false; code = 0; ms = 0; cause = ''; titre = '' }
+            $gest = $null; $h = $null; $rep = $null; $cts = $null
+            $t0 = [datetime]::UtcNow
+            try {
+                $gest = [System.Net.Http.HttpClientHandler]::new()
+                $gest.ServerCertificateCustomValidationCallback = [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
+                $gest.AllowAutoRedirect = $true; $gest.MaxAutomaticRedirections = 5; $gest.UseCookies = $false; $gest.UseProxy = $false
+                $h = [System.Net.Http.HttpClient]::new($gest); $h.Timeout = [TimeSpan]::FromMilliseconds([int]$DelaiMs)
+                $q = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, [string]$Url)
+                $null = $q.Headers.TryAddWithoutValidation('User-Agent', 'Mozilla/5.0 (Phare, supervision)')
+                $null = $q.Headers.TryAddWithoutValidation('Accept', 'text/html,application/xhtml+xml,*/*;q=0.8')
+                $rep = $h.SendAsync($q, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+                $r.code = [int]$rep.StatusCode
+                # 401 / 403 : le serveur répond, la page demande un compte — elle fonctionne
+                $r.ok = ($r.code -lt 400 -or $r.code -in 401, 403)
+                if (-not $r.ok) { $r.cause = "erreur HTTP $($r.code)" + $(if ($rep.ReasonPhrase) { " ($($rep.ReasonPhrase))" } else { '' }) }
+                try {
+                    # le corps, borné : 64 Ko et 5 secondes (un serveur qui s'arrête au milieu ne retient pas l'ouvrier)
+                    $cts = [System.Threading.CancellationTokenSource]::new(5000)
+                    $flux = $rep.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+                    $tampon = [byte[]]::new(65536); $lu = 0
+                    while ($lu -lt $tampon.Length) { $n = $flux.ReadAsync($tampon, $lu, $tampon.Length - $lu, $cts.Token).GetAwaiter().GetResult(); if ($n -le 0) { break }; $lu += $n }
+                    # cherché en Latin-1 (un octet = un caractère : les positions sont celles des octets), puis le titre seul
+                    # décodé en UTF-8 s'il en est (la GED écrit en iso-8859-1, Phare en UTF-8)
+                    $mt = [regex]::Match([System.Text.Encoding]::Latin1.GetString($tampon, 0, $lu), '(?is)<title[^>]*>\s*(.*?)\s*</title>')
+                    if ($mt.Success) {
+                        $tt = $mt.Groups[1].Value
+                        try { $tt = [System.Text.UTF8Encoding]::new($false, $true).GetString($tampon, $mt.Groups[1].Index, $mt.Groups[1].Length) } catch {}
+                        $r.titre = ([System.Net.WebUtility]::HtmlDecode($tt) -replace '[\x00-\x1f\x7f\s]+', ' ').Trim()
+                        if ($r.titre.Length -gt 80) { $r.titre = $r.titre.Substring(0, 80).Trim() }
+                    }
+                } catch {}
+            }
+            catch {
+                $tout = [System.Collections.Generic.List[object]]::new(); $e = $_.Exception
+                while ($e) { $tout.Add($e); $e = $e.InnerException }
+                $se = @($tout | Where-Object { $_ -is [System.Net.Sockets.SocketException] })[0]
+                $sc = if ($se) { [string]$se.SocketErrorCode } else { '' }
+                $r.cause = if (@($tout | Where-Object { $_ -is [System.TimeoutException] -or $_ -is [System.Threading.Tasks.TaskCanceledException] }).Count) { "pas de réponse en $([int]([int]$DelaiMs / 1000)) s" }
+                    elseif ($sc -eq 'ConnectionRefused') { 'connexion refusée : le serveur web ne tourne plus' }
+                    elseif ($sc -in 'HostNotFound', 'NoData', 'TryAgain') { 'nom introuvable (DNS)' }
+                    elseif ($sc -in 'HostUnreachable', 'NetworkUnreachable', 'TimedOut') { 'serveur injoignable' }
+                    elseif (($sc -in @('ConnectionReset', 'ConnectionAborted', 'Shutdown')) -or @($tout | Where-Object { $_ -is [System.IO.IOException] }).Count) { 'connexion coupée par le serveur, sans réponse' }
+                    elseif (@($tout | Where-Object { $_ -is [System.Security.Authentication.AuthenticationException] }).Count) { 'échec de la connexion sécurisée (TLS)' }
+                    else { 'pas de page : ' + (([string]$tout[$tout.Count - 1].Message -replace '\s+', ' ').Trim()) }
+            }
+            finally {
+                $r.ms = [int]([datetime]::UtcNow - $t0).TotalMilliseconds
+                foreach ($x in $cts, $rep, $h, $gest) { if ($x) { try { $x.Dispose() } catch {} } }
+            }
             return $r
         }
         # Un serveur « de production » (carte « Serveurs » de l'accueil) : un type de
@@ -3192,6 +3256,31 @@ if ($muettes.Count) {
                             & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Action'; cible = [string]$cmd.ip; de = $null; vers = 'info'
                                     libelle = "$nomC : pop-up télé $(if ($cmd.on) { 'activé' } else { 'désactivé' }) ($($cleT -replace '^disque-', 'disque '))$qui" })
                             & $sauverHotes
+                        }
+                        elseif ($cmd.type -eq 'page-web' -and $cmd.ip -and $hotes.Contains([string]$cmd.ip)) {
+                            # (lot 280) la page web surveillée de cette machine : une adresse http(s), lue chaque minute ; vide, elle
+                            # ne l'est plus (la clé reste, vide : la page de la GED, posée d'office, ne revient pas)
+                            $rw = $hotes[[string]$cmd.ip]
+                            $urlW = ([string]$cmd.url).Trim()
+                            $uW = $null
+                            $refusW = if (-not $urlW) { '' }
+                                      elseif ($urlW.Length -gt 300 -or $urlW -match '[\x00-\x20\x7f]') { 'adresse trop longue, ou avec des espaces' }
+                                      elseif (-not [uri]::TryCreate($urlW, [UriKind]::Absolute, [ref]$uW) -or $uW.Scheme -notin @('http', 'https')) { 'une adresse en http:// ou https:// est attendue' }
+                                      elseif ($uW.UserInfo) { 'pas d''identifiant ni de mot de passe dans l''adresse' }
+                                      else { '' }
+                            $nomC = if ($rw.nom) { [string]$rw.nom } else { [string]$cmd.ip }
+                            if ($refusW) { $Partage.Erreur = "$nomC, page web refusée : $refusW" }
+                            elseif ($urlW -ne [string]$rw.pageWeb) {
+                                $rw.pageWeb = $urlW
+                                if ($rw.Contains('pageWebEtat')) { $rw.Remove('pageWebEtat') }
+                                # sans surveillance, pas d'alerte : la désigner met la machine sous surveillance
+                                if ($urlW -and -not $rw.surveille) { $rw.surveille = $true; $rw.surveilleManuel = $true }
+                                $prochaineSondePages = [datetime]::MinValue   # lue tout de suite
+                                $qui = if ($cmd.par) { " (par $(([string]$cmd.par).Trim()))" } else { '' }
+                                & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Action'; cible = [string]$cmd.ip; de = $null; vers = 'info'
+                                        libelle = $(if ($urlW) { "$nomC : page web surveillée, $urlW$qui" } else { "$nomC : sa page web n'est plus surveillée$qui" }) })
+                                & $sauverHotes
+                            }
                         }
                         elseif ($cmd.type -eq 'horaires' -and $cmd.ip -and $hotes.Contains([string]$cmd.ip)) {
                             # Heures de service (05/11) : hors de ses heures, une machine
@@ -5549,6 +5638,53 @@ if ($muettes.Count) {
                             $psT = & $nouveauTravail $travailAutocom
                             $null = $psT.AddArgument([string]$aT.ip).AddArgument(3000)
                             $autocomsEnVol.Add(@{ ip = [string]$aT.ip; ps = $psT; async = $psT.BeginInvoke(); echeance = $maintenant.AddSeconds(15) })
+                        } catch {}
+                    }
+                }
+                # (lot 280) LES PAGES WEB SURVEILLÉES ($travailPageWeb) : chaque minute. Trois échecs de suite (trois minutes)
+                # et la page « ne répond plus » (pageWebEtat.ok = faux) : Get-AlertesMachine en fait une alerte critique, que la
+                # télé montre en grand (tele.js, genre « web »). Une seule réponse la rétablit.
+                for ($iW = $pagesEnVol.Count - 1; $iW -ge 0; $iW--) {
+                    $wW = $pagesEnVol[$iW]
+                    if (-not $wW.async.IsCompleted -and $maintenant -le $wW.echeance) { continue }
+                    $lecW = $null
+                    if ($wW.async.IsCompleted) {
+                        try { $oW = $wW.ps.EndInvoke($wW.async); if ($oW -and $oW.Count) { $lecW = $oW[0] } } catch {}
+                        try { $wW.ps.Dispose() } catch {}
+                    }
+                    # (ses délais sont bornés : ne devrait pas arriver ; l'arrêt est demandé sans l'attendre)
+                    else { try { $null = $wW.ps.BeginStop($null, $null) } catch {} }
+                    $pagesEnVol.RemoveAt($iW)
+                    $rW = $hotes[[string]$wW.ip]
+                    if (-not $rW -or [string]$rW.pageWeb -ne [string]$wW.url) { continue }   # oubliée, ou une autre adresse entre-temps
+                    $avW = if ($rW.Contains('pageWebEtat') -and $rW.pageWebEtat -and [string]$rW.pageWebEtat.url -eq [string]$wW.url) { $rW.pageWebEtat } else { $null }
+                    $okAvW = if ($avW) { $avW.ok } else { $null }
+                    $nW = $maintenant.ToString('o')
+                    # (relu de hotes.json, une date ISO revient en [datetime] : la rendre en ISO, pas au format de la culture)
+                    $isoW = { param($v) $d = ConvertTo-DateLue $v; if ($d) { $d.ToString('o') } else { $null } }
+                    $depAvW = if ($avW) { & $isoW $avW.depuis } else { $null }
+                    if ($lecW -and $lecW.ok) {
+                        $rW.pageWebEtat = [ordered]@{ url = [string]$wW.url; ok = $true; echecs = 0; code = [int]$lecW.code; ms = [int]$lecW.ms; cause = ''; titre = [string]$lecW.titre
+                            vu = $nW; repondu = $nW; premierEchec = $null; depuis = $(if ($okAvW -eq $true -and $depAvW) { $depAvW } else { $nW }) }
+                    }
+                    else {
+                        $echW = $(if ($avW -and $null -ne $avW.echecs) { [int]$avW.echecs } else { 0 }) + 1
+                        $prW = if ($echW -gt 1 -and $avW) { & $isoW $avW.premierEchec } else { $null }
+                        if (-not $prW) { $prW = $nW }
+                        $okW = if ($echW -ge 3) { $false } else { $okAvW }
+                        $depW = if ($okW -eq $false -and $okAvW -ne $false) { $prW } else { $depAvW }
+                        $rW.pageWebEtat = [ordered]@{ url = [string]$wW.url; ok = $okW; echecs = $echW; code = $(if ($lecW) { [int]$lecW.code } else { 0 }); ms = $(if ($lecW) { [int]$lecW.ms } else { 0 })
+                            cause = $(if ($lecW -and $lecW.cause) { [string]$lecW.cause } else { 'pas de réponse de l''ouvrier' }); titre = $(if ($avW) { [string]$avW.titre } else { '' })
+                            vu = $nW; repondu = $(if ($avW) { & $isoW $avW.repondu } else { $null }); premierEchec = $prW; depuis = $depW }
+                    }
+                }
+                if (-not $pagesEnVol.Count -and $maintenant -ge $prochaineSondePages -and -not $Demo) {
+                    $prochaineSondePages = $maintenant.AddSeconds(60)
+                    foreach ($rW in @($hotes.Values | Where-Object { $_.Contains('pageWeb') -and [string]$_.pageWeb })) {
+                        try {
+                            $psW = & $nouveauTravail $travailPageWeb
+                            $null = $psW.AddArgument([string]$rW.pageWeb).AddArgument(15000)
+                            $pagesEnVol.Add(@{ ip = [string]$rW.ip; url = [string]$rW.pageWeb; ps = $psW; async = $psW.BeginInvoke(); echeance = $maintenant.AddSeconds(40) })
                         } catch {}
                     }
                 }

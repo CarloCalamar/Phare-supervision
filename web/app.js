@@ -7555,7 +7555,7 @@ function organiserFiche(corps) {
 }
 // (lot 119) ses incidents des 14 derniers jours (comme la fiche de la nouvelle interface), lus une fois toutes les 5 min
 const incidentsFiche = new Map();   // ip -> { t, l, p }
-const LIB_INCIDENT = { injoignable: 'Injoignable', instable: 'Liaison qui bascule', metriques: 'Métriques perdues', ram: 'Mémoire saturée', cpu: 'Processeur saturé', 'non-vu': 'Plus vue', 'hors-support': 'Hors support', certificat: 'Certificat', poe: 'PoE' };
+const LIB_INCIDENT = { injoignable: 'Injoignable', instable: 'Liaison qui bascule', metriques: 'Métriques perdues', ram: 'Mémoire saturée', cpu: 'Processeur saturé', 'non-vu': 'Plus vue', 'hors-support': 'Hors support', certificat: 'Certificat', poe: 'PoE', 'page-web': 'Page web injoignable' };
 function libelleIncident(i) {
   if (i.raison) return problemeCourt(i.raison);   // (lot 153) le problème, sans sa consigne
   const t = String(i.type || '');
@@ -7606,7 +7606,7 @@ function carteIncidentsFiche(m) {
 /* Ce que l'exploitant est en train de saisir dans la fiche. La fiche est
    redessinée quand la machine change (état, mesures…) : sans ce relevé, un
    motif de silence à moitié tapé disparaissait sous les doigts. */
-const CHAMPS_BROUILLON = ['sdNomManuel', 'sdSilence', 'sdSilenceMotif'];
+const CHAMPS_BROUILLON = ['sdNomManuel', 'sdSilence', 'sdSilenceMotif', 'sdPageWeb'];
 let nomEnregistre = null;   // (lot 167) { ip, t } : « Enregistré ✓ » sur le bouton du nom, même si la fiche se redessine
 // (lot 167) ce qui fait défiler la fiche : depuis le lot 119 c'est la PAGE (le #fpCorps ne défile plus) — le défilement
 // gardé au redessin visait le mauvais élément
@@ -8111,6 +8111,7 @@ function rendreHoteDetail(m) {
   fo.append(lsil, sil);
   // heures de service : pour une machine surveillée seulement (05/11)
   if (m.surveille) fo.append(...champHoraires(m));
+  fo.append(...champPageWeb(m));   // (lot 280)
   gerer.append(fo);
 
   // (lot 119) surveiller, épingler, « switch important » et « oublier » : dans la barre d'actions de la page (actionsFiche)
@@ -8715,12 +8716,20 @@ function carteConteneurs(dk, alParType) {
    redire. Un bac de récupération se lit à l'envers : son pourcentage est la
    place qui RESTE, il est « presque plein » quand il est bas. */
 const NIVEAU_CONSO = { vide: 'critique', bas: 'alerte', ok: 'ok', inconnu: 'inconnu' };
+// (lot 280) une pièce d'usure se dit « en fin de vie », pas « vide » ; son pourcentage est sa durée de vie restante
+// (la même liste qu'Imprimantes.ps1, IMPR_TYPES_USURE)
+const TYPES_USURE = new Set(['Tambour', 'Développeur', 'Unité de fusion', 'Unité de nettoyage', 'Unité de transfert', 'Fil corona']);
 function texteConsommable(c) {
-  if (c.pct == null) return c.etat === 'ok' ? 'il en reste (niveau non chiffré)' : 'niveau inconnu';
+  if (c.pct == null) return c.etat === 'ok' ? (c.recepteur ? 'pas encore plein (place non chiffrée)' : 'il en reste (niveau non chiffré)') : 'niveau inconnu';
   if (c.recepteur) {
     if (c.etat === 'vide') return '✗ plein — à remplacer';
     if (c.etat === 'bas') return '⚠ presque plein (' + c.pct + ' % de place)';
     return c.pct + ' % de place';
+  }
+  if (TYPES_USURE.has(c.type)) {
+    if (c.etat === 'vide') return '✗ fin de vie (' + c.pct + ' %) — à remplacer';
+    if (c.etat === 'bas') return '⚠ ' + c.pct + ' % de vie — à commander';
+    return c.pct + ' % de vie';
   }
   if (c.etat === 'vide') return '✗ vide (' + c.pct + ' %)';
   if (c.etat === 'bas') return '⚠ ' + c.pct + ' % — à commander';
@@ -9540,6 +9549,7 @@ const SORTES_NOTIF = [
   { cle: 'metriques', groupe: 'Serveurs et postes', nom: 'Mesures indisponibles (agent)', sortes: ['metriques'], machine: true },
   { cle: 'nonvu', groupe: 'Serveurs et postes', nom: 'Machine plus vue depuis des jours', sortes: ['non-vu'], machine: true },
   { cle: 'services', groupe: 'Serveurs et postes', nom: 'Service arrêté ou port hors schéma', sortes: ['service'], machine: true },
+  { cle: 'pagesweb', groupe: 'Serveurs et postes', nom: 'Page web qui ne répond plus', sortes: ['page-web'], machine: true },   // (lot 280)
   { cle: 'support', groupe: 'Serveurs et postes', nom: 'Système hors support', sortes: ['hors-support'], machine: true },
   { cle: 'onduleurs', groupe: 'Matériel', nom: 'Onduleur (sur batterie, autonomie, charge)', sortes: ['onduleur-'] },
   { cle: 'imprimantes', groupe: 'Matériel', nom: 'Imprimante : consommable ou panne (papier…)', sortes: ['conso', 'impr-'] },
@@ -10389,6 +10399,63 @@ function suggererHoraires(m, quand) {
       if (s) quand(s);
     })
     .catch(() => { /* sans historique : pas de suggestion */ });
+}
+/* (lot 280, 17/12 : « la page web du serveur GED ne répond plus, tu peux check et en faire une alerte pop-up télé ») LA PAGE WEB
+   de cette machine : Phare la demande chaque minute, comme un navigateur (la connexion seule ne suffit pas : ce matin-là, la GED
+   acceptait la connexion puis la coupait sans rien rendre). Trois échecs de suite : une alerte critique, et la grande fenêtre de
+   la télé (tele.js, genre « web »). L'adresse effacée, elle n'est plus surveillée. */
+let pageWebEnregistree = null;   // { ip, t } : « Enregistré ✓ » sur le bouton, même si la fiche se redessine
+function etatPageWeb(m) {
+  const e = m.pageWebEtat;
+  if (!m.pageWeb) return 'Une adresse (http:// ou https://) : Phare la demande chaque minute ; trois échecs de suite ouvrent une alerte critique, et une fenêtre sur la télé.';
+  if (!e || e.url !== m.pageWeb) return 'Première lecture dans la minute.';
+  const depuis = (iso) => horodateCourt(iso).replace(/^ à /, ' ');   // « depuis 09:31 », « depuis le 16/12 à 18:02 »
+  if (e.ok === false) return '✗ Ne répond plus depuis' + depuis(e.depuis) + ' : ' + (e.cause || 'pas de réponse') + '.';
+  if (e.ok === true && !e.echecs) return '✓ Répond' + (e.code ? ' (HTTP ' + e.code + ')' : '') + ' en ' + e.ms + ' ms' + (e.titre ? ' · « ' + e.titre + ' »' : '') + ' · lue' + horodateCourt(e.vu) + '.';
+  return '⚠ ' + e.echecs + (e.echecs > 1 ? ' échecs de suite' : ' échec') + ' : ' + (e.cause || 'pas de réponse') + ' — l’alerte s’ouvre au troisième.';
+}
+function champPageWeb(m) {
+  const l = elt('label', null, 'Page web'); l.setAttribute('for', 'sdPageWeb');
+  const f = elt('form', 'sf-pageweb'); f.noValidate = true;
+  f.setAttribute('aria-label', 'Page web surveillée de ' + (m.nom || m.ip));
+  const ligne = elt('div', 'sf-ligne');
+  const i = elt('input'); i.type = 'text'; i.inputMode = 'url'; i.id = 'sdPageWeb'; i.maxLength = 300; i.autocomplete = 'off'; i.spellcheck = false;
+  i.value = m.pageWeb || ''; i.dataset.initial = m.pageWeb || '';
+  i.placeholder = 'http://… — aucune page surveillée';
+  i.setAttribute('aria-describedby', 'sdPageWebEtat');
+  const ok = elt('button', 'btn-secondaire', m.pageWeb ? 'Enregistrer' : 'Surveiller'); ok.type = 'submit'; ok.id = 'sdPageWebOk';
+  if (pageWebEnregistree && pageWebEnregistree.ip === m.ip && Date.now() - pageWebEnregistree.t < 1800) { ok.classList.add('fait'); ok.textContent = 'Enregistré ✓'; }
+  ligne.append(i, ok);
+  const err = elt('p', 'sd-sil-erreur'); err.id = 'sdPageWebErreur'; err.setAttribute('role', 'alert'); err.hidden = true;
+  const e = m.pageWebEtat, aide = elt('p', 'sf-aide', etatPageWeb(m)); aide.id = 'sdPageWebEtat';
+  if (m.pageWeb && e && e.url === m.pageWeb && e.ok === false) aide.dataset.niveau = 'critique';
+  i.oninput = () => { err.hidden = true; };
+  f.onsubmit = (ev) => {
+    ev.preventDefault();
+    const v = i.value.trim(), avant = m.pageWeb || '';
+    if (v === avant) return;
+    // (le serveur refait ces contrôles : Phare.ps1, commande « page-web »)
+    if (v && (v.length > 300 || !/^https?:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i.test(v))) {
+      err.hidden = false; err.textContent = 'Une adresse en http:// ou https:// est attendue, sans espace ni identifiant.'; i.focus(); return;
+    }
+    retoucher(m, Object.assign({ pageWeb: v }, v && !m.surveille ? { surveille: true, surveilleManuel: true } : {}));
+    delete m.pageWebEtat;
+    envoyerCommande({ type: 'page-web', ip: m.ip, url: v, par: compte.connecte ? compte.nom : operateurMemorise() })
+      .then(reussi => {
+        if (reussi) return;
+        annulerRetouche(m.ip, 'pageWeb'); m.pageWeb = avant;
+        if (!hoteCourant || hoteCourant.ip !== m.ip) return;
+        empreintes['hoteDetail'] = null; rendreHoteDetail(m);
+        const x = $('#sdPageWebErreur'); if (x) { x.hidden = false; x.textContent = 'Le réglage n’a pas été transmis : serveur injoignable ou connexion refusée.'; }
+        const c = $('#sdPageWeb'); if (c) c.value = v;
+      });
+    pageWebEnregistree = { ip: m.ip, t: Date.now() };
+    apresActionLocale(); redessinerFiche(m);
+    setTimeout(() => { const b = document.getElementById('sdPageWebOk'); if (b && b.classList.contains('fait')) { b.classList.remove('fait'); b.textContent = m.pageWeb ? 'Enregistrer' : 'Surveiller'; } }, 1900);
+    const r = $('#sdPageWebOk'); if (r) r.focus({ preventScroll: true });
+  };
+  f.append(ligne, err, aide);
+  return [l, f];
 }
 const heureFr = (hm) => { const [h, mi] = String(hm || '').split(':'); return (+h) + ' h ' + mi; };
 function champHoraires(m) {

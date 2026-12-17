@@ -1109,6 +1109,10 @@ td[data-confiance="document"] { font-style: italic; }   /* (lot 105) ce que dit 
 .sd-form input[type="time"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
 .sf-h-boutons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 14px; }
 .sf-h-aide, .sf-h-sugg { margin: 0; font-size: 12px; line-height: 1.4; color: var(--texte-faible); }
+/* (lot 280) la page web surveillée : l'adresse, puis ce que Phare en a lu */
+.sf-pageweb { display: grid; gap: 6px; margin: 0; min-width: 0; }
+.sf-pageweb .sf-aide { margin: 0; font-size: 12px; line-height: 1.4; color: var(--texte-faible); overflow-wrap: anywhere; }
+.sf-pageweb .sf-aide[data-niveau="critique"] { color: var(--etat-critique); font-weight: 600; }
 .sf-h-sugg { color: var(--texte-doux); }
 /* surveiller, épingler : des bascules — l'état se lit à la position du curseur et au libellé */
 .sd-bascules { display: grid; gap: 2px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--bord); }

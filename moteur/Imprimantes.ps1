@@ -37,6 +37,8 @@ $script:IMPR_COL_TOUS = 23       # (lot 142) chaque consommable, « Noir=95|Cyan
 # fiche, elles ne sonnent pas.
 $script:IMPR_ERREURS_BLOQUANTES = @(1, 3, 4, 5, 7)
 $script:IMPR_SLUG_ERREUR = @{ 1 = 'papier'; 3 = 'toner'; 4 = 'porte'; 5 = 'bourrage'; 7 = 'intervention' }
+# (lot 280) pièces d'usure : leur pourcentage est une durée de vie, pas un niveau (web/app.js, texteConsommable, en garde la liste)
+$script:IMPR_TYPES_USURE = @('Tambour', 'Développeur', 'Unité de fusion', 'Unité de nettoyage', 'Unité de transfert', 'Fil corona')
 
 # Ouvrier AUTONOME (runspace isolé : aucune fonction extérieure n'y est visible).
 # -Communautes : dans l'ordre d'essai ; la première qui fait parler sysDescr
@@ -337,6 +339,35 @@ $script:TravailImprimante = {
                     else { 'inconnu' }
             $liste.Add([ordered]@{ index = $ix; nom = $nom; type = $typeFr; recepteur = [bool]$recepteur; pct = $pct; niveau = $niv; max = $max; unite = $unite; couleur = $teinte; etat = $etat })
         }
+        # (lot 280, 17/12 : « tu peux me mettre les bonnes unités pour l'encre ? ») Les Brother ne chiffrent pas leurs toners ni
+        # leurs encres dans la Printer-MIB (niveau -3, « il en reste ») : ils les donnent dans leur branche à eux
+        # (brInfoMaintenance), une suite d'enregistrements [code, 0x01, longueur, valeur] close par 0xFF. Mesuré le 17/12 sur
+        # les cinq Brother du parc, laser et jet d'encre : 0x6F à 0x72 = noir, cyan, magenta, jaune restants, en centièmes de
+        # pour cent (8400 = 84 %). Une seule requête de plus, et seulement quand un toner reste sans chiffre.
+        $teinteBrother = @{ noir = 0x6F; cyan = 0x70; magenta = 0x71; jaune = 0x72 }
+        $typesColorant = @('Toner', 'Encre', "Cartouche d'encre", 'Cartouche de toner')
+        $sansChiffre = @($liste | Where-Object { $null -eq $_.pct -and -not $_.recepteur -and $_.type -in $typesColorant -and $teinteBrother.ContainsKey([string]$_.couleur) })
+        if ($sansChiffre.Count -and ($modele -match '(?i)brother' -or $sysDescr -match '(?i)brother')) {
+            $oBr = '1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.8.0'
+            $eBr = (_gets @($oBr))[$oBr]
+            $bv = @{}
+            if ($eBr -and $eBr.tag -eq 0x04 -and $eBr.val) {
+                $o = $eBr.val; $p = 0
+                while ($p + 3 -le $o.Length -and $o[$p] -ne 0xFF) {
+                    $n = [int]$o[$p + 2]
+                    if ($n -lt 1 -or $n -gt 4 -or $p + 3 + $n -gt $o.Length) { break }
+                    $v = [long]0; for ($i = 0; $i -lt $n; $i++) { $v = ($v -shl 8) -bor [long]$o[$p + 3 + $i] }
+                    $bv[[int]$o[$p]] = $v
+                    $p += 3 + $n
+                }
+            }
+            foreach ($c in $sansChiffre) {
+                $k = $teinteBrother[[string]$c.couleur]
+                if (-not $bv.ContainsKey($k) -or $bv[$k] -lt 0 -or $bv[$k] -gt 10000) { continue }
+                $c.pct = [int][math]::Round($bv[$k] / 100.0)
+                $c.etat = if ($c.pct -le 2) { 'vide' } elseif ($c.pct -le 15) { 'bas' } else { 'ok' }
+            }
+        }
         $r.consommables = $liste.ToArray()
 
         # 4. Messages d'alerte de l'imprimante. La gravité « autre » porte des
@@ -493,6 +524,8 @@ function Get-AlertesImprimante {
         if ($pct -gt $s.vide) { continue }
         $slug = 'conso-' + (([string]$c.index) -replace '[^A-Za-z0-9]', '-')
         if ($c.recepteur) { $raison = "$($c.nom) plein ($pct % de place restante) — à remplacer" }
+        # (lot 280) une pièce d'usure (tambour, unité de fusion…) ne se « vide » pas : sa durée de vie est épuisée
+        elseif ([string]$c.type -in $script:IMPR_TYPES_USURE) { $raison = "$($c.nom) en fin de vie ($pct %) — à remplacer" }
         else { $raison = "$($c.nom) vide ($pct %) — à remplacer"; $tonerVide = $true }
         $res.Add(@{ slug = $slug; gravite = 'alerte'; raison = $raison; valeur = $pct })
     }

@@ -111,6 +111,7 @@ $script:REGLES_TYPE_INCIDENT = @(
     @{ re = ' plein dans \d+ jours? au rythme'; type = 'disque-prevision' }
     @{ re = '^Certificat'; type = 'certificat' }
     @{ re = ' hors support depuis '; type = 'hors-support' }
+    @{ re = '^Page web injoignable'; type = 'page-web' }            # (lot 280)
 )
 
 $script:IncidentsCache = $null      # reconstitution en cours (voir Update-CacheIncidents)
@@ -198,6 +199,7 @@ function Get-FamilleIncident {
         '^infra-'            { return 'infra' }
         '^hors-support$'     { return 'hors-support' }
         '^suspect-'          { return 'suspect' }   # (lot 104) équipements suspects
+        '^page-web$'         { return 'page-web' }  # (lot 280) page web surveillée
     }
     if ($Raison -match '^(Service injoignable|Contrôle en échec)') { return 'infra' }
     if ($Raison -match '^Certificat') { return 'certificat' }
