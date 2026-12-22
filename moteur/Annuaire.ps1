@@ -498,6 +498,50 @@ function Open-Annuaire {
     throw "Annuaire injoignable : $derniere"
 }
 
+# (lot 283, 22/12, « dans la description de l'AD y a marqué » : « Compte admin Prénom NOM ») LE PRÉNOM D'UN COMPTE, pour le
+# « Bonjour » de l'accueil : son givenName s'il a l'air d'un prénom ; sinon, pour un compte d'administration décrit
+# « Compte admin Prénom NOM » (leur usage : le champ Prénom de ces comptes vaut « Admin », ou rien), le prénom de la
+# description. Une description qui n'est pas un nom (« Compte admin tâches planifiées et services ») ne donne rien.
+# Des mots ne sont jamais des prénoms : la même liste que web/bonjour.js (PAS_PRENOM).
+$script:PAS_PRENOM = @('admin', 'admins', 'administrateur', 'administratrice', 'administrator', 'adm', 'adm1', 'compte', 'service',
+    'support', 'test', 'tests', 'essai', 'utilisateur', 'user', 'informatique', 'info', 'dsi', 'si', 'technicien', 'technicienne', 'tech',
+    'invite', 'guest', 'root', 'system', 'systeme', 'helpdesk', 'hotline', 'assistance', 'prestataire', 'stagiaire', 'accueil', 'secretariat',
+    'direction', 'sauvegarde', 'backup', 'scan', 'scanner', 'imprimante', 'generique', 'partage', 'commun', 'reseau', 'exploitation', 'local')
+function Test-PrenomPlausible {
+    param([string]$Prenom)
+    $p = ([string]$Prenom).Trim()
+    # des lettres (accents compris), puis lettres, espaces, tirets, apostrophes (droite \x27, typographique \p{Pf}) ; 40 au plus
+    if (-not $p -or $p.Length -gt 40 -or $p -cnotmatch '^[\p{L}\p{M}][\p{L}\p{M} \x27\p{Pf}-]*$') { return $false }
+    $sans = -join @($p.Normalize([Text.NormalizationForm]::FormD).ToCharArray() | Where-Object { [Globalization.CharUnicodeInfo]::GetUnicodeCategory($_) -ne 'NonSpacingMark' })
+    foreach ($m in ($sans.ToLowerInvariant() -split '[\s\-]+')) { if ($m -and $script:PAS_PRENOM -contains $m) { return $false } }
+    return $true
+}
+function Get-PrenomDeDescription {
+    param([string]$Description)
+    $d = (([string]$Description) -replace '[\x00-\x1f\x7f]', ' ').Trim()
+    $m = [regex]::Match($d, '^(?i)compte\s+(?:d[\x27\p{Pf}]\s*)?(?:admin(?:istrat(?:eur|rice|ion))?|adm)\s+(?:de\s+|d[\x27\p{Pf}]\s*|pour\s+)?(.+)$')
+    if (-not $m.Success) { return '' }
+    $mots = @($m.Groups[1].Value.Trim() -split '\s+' | Where-Object { $_ })
+    if ($mots.Count -lt 2 -or $mots.Count -gt 4) { return '' }
+    $nom = [System.Collections.Generic.List[string]]::new(); $prenom = [System.Collections.Generic.List[string]]::new()
+    foreach ($w in $mots) {
+        if ($w -cmatch '^\p{Lu}[\p{Lu}\x27\p{Pf}\-]+$') { $nom.Add($w) }                                     # le NOM, en capitales
+        elseif ($w -cmatch '^\p{Lu}[\p{Ll}\p{M}]+(?:-\p{Lu}[\p{Ll}\p{M}]+)*$') { $prenom.Add($w) }           # Prénom, Jean-Pierre
+        else { return '' }                                                                                  # un mot ordinaire : pas un nom
+    }
+    if (-not $nom.Count -or -not $prenom.Count -or $prenom.Count -gt 2) { return '' }
+    $p = $prenom -join ' '
+    if (Test-PrenomPlausible $p) { return $p }
+    return ''
+}
+function Get-PrenomCompte {
+    param([string]$GivenName, [string]$Description)
+    $g = (([string]$GivenName) -replace '[\x00-\x1f\x7f]', '').Trim()
+    if ($g.Length -gt 40) { $g = $g.Substring(0, 40).Trim() }
+    if (Test-PrenomPlausible $g) { return $g }
+    return (Get-PrenomDeDescription $Description)
+}
+
 # Vérifie un identifiant et un mot de passe, et l'appartenance à un groupe
 # (groupes imbriqués compris, par la règle LDAP_MATCHING_RULE_IN_CHAIN).
 # Rend @{ ok; nom; motif }.
@@ -525,8 +569,9 @@ function Test-IdentifiantsAnnuaire {
             # nom court (sAMAccountName = alice). Si l'adresse de connexion (UPN) d'un compte X commence comme le nom court d'un
             # compte Y, X entrait sous le nom de Y, avec les groupes de Y. On suit l'ordre de l'annuaire : l'UPN exact d'abord ;
             # à défaut, l'UPN implicite (nom court @ domaine de l'annuaire) ; « DOMAINE\nom » : le nom court.
-            # (lot 281) givenName : le prénom, pour le « Bonjour » de l'accueil (lu avec le compte de la personne, comme le reste)
-            $attrsU = @('displayName', 'distinguishedName', 'sAMAccountName', 'userPrincipalName', 'givenName')
+            # (lot 281) givenName : le prénom, pour le « Bonjour » de l'accueil (lu avec le compte de la personne, comme le reste) ;
+            # (lot 283) description : « Compte admin Prénom NOM », pour les comptes d'administration sans vrai prénom
+            $attrsU = @('displayName', 'distinguishedName', 'sAMAccountName', 'userPrincipalName', 'givenName', 'description')
             $u = @()
             if ($ident -match '^(.+)@([^@]+)$') {
                 $prefU = $Matches[1]; $suffU = $Matches[2].ToLowerInvariant()
@@ -547,10 +592,9 @@ function Test-IdentifiantsAnnuaire {
             $samU = Get-AttributLdap $u[0] 'sAMAccountName'
             $idU = if ($samU) { $samU } else { $court }
             if (-not $nom) { $nom = $idU }
-            # (lot 281) le prénom tel que l'annuaire le donne, sans caractère de contrôle, 40 au plus ; vide s'il n'y en a pas
-            # (un compte d'administration n'en a souvent pas : la page dit alors « Bonjour » tout court, ou le prénom choisi)
-            $prenomU = (([string](Get-AttributLdap $u[0] 'givenName')) -replace '[\x00-\x1f\x7f]', '').Trim()
-            if ($prenomU.Length -gt 40) { $prenomU = $prenomU.Substring(0, 40).Trim() }
+            # (lot 281, 283) le prénom : le givenName s'il en a l'air, sinon celui de la description « Compte admin Prénom NOM » ;
+            # vide sinon (la page dit alors « Bonjour » tout court, ou le prénom choisi dans « Personnaliser l'accueil »)
+            $prenomU = Get-PrenomCompte -GivenName (Get-AttributLdap $u[0] 'givenName') -Description (Get-AttributLdap $u[0] 'description')
             if ($Groupe) {
                 $escG = $Groupe -replace '\\', '\5c' -replace '\(', '\28' -replace '\)', '\29' -replace '\*', '\2a'
                 $g = @(Find-Ldap $cx -Base $base -Filtre "(&(objectCategory=group)(cn=$escG))" -Attributs @('cn'))
