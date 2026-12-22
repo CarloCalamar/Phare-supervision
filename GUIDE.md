@@ -27,7 +27,8 @@ oublier ou changer un réglage.
 | **Surveillance** | Ping des machines surveillées : serveurs, équipements importants, machines épinglées. Phare ne lance l'alerte qu'après deux échecs confirmés, pas au premier ping raté. | toutes les 30 s |
 | **Agent NSClient++** | Serveurs Windows : processeur, mémoire, disques, services. Port 12489, chiffré. | toutes les 5 min |
 | **SNMP** | Switchs, routeurs, imprimantes, onduleurs : ports, débits, erreurs, consommables, batterie. | en continu |
-| **UniFi** | Switchs et bornes UniFi, clients Wi-Fi, et sur quel port ou quelle borne se trouve chaque machine ; le SSID et les débits ↓/↑ de chaque client, le débit des bornes et des switchs (vue « Branchements »). Chaque matin, les réglages Wi-Fi de chaque site (Sécurité › Wi-Fi). | toutes les 2 min ; réglages Wi-Fi : chaque jour à 06:30 |
+| **UniFi** | Switchs et bornes UniFi, clients Wi-Fi, et sur quel port ou quelle borne se trouve chaque machine ; le SSID et les débits ↓/↑ de chaque client, le débit des bornes et des switchs (vue « Branchements »). Les **échecs de connexion Wi-Fi** de chaque appareil sur 24 h (clé WPA refusée, refus RADIUS, pas d'adresse DHCP…) : dans sa fiche, et une alerte « à surveiller » pour un appareil bloqué (10 échecs ou plus, aucune connexion réussie) ou instable (30 échecs ou plus, le dernier il y a moins d'une heure) — sauf sur le Wi-Fi des usagers et des invités, et pour les adresses MAC tirées au hasard (téléphones). Chaque matin, les réglages Wi-Fi de chaque site (Sécurité › Wi-Fi). | toutes les 2 min ; échecs Wi-Fi : toutes les 5 min ; réglages Wi-Fi : chaque jour à 06:30 |
+| **Ping du parc** | Toutes les machines que la surveillance ne pingue pas (non surveillées, appareils UniFi) : temps de réponse, gigue et pertes, en courbes dans leur fiche. Sans alerte. Un appareil qui ne répond jamais au ping depuis le serveur n'a pas de courbe. | chaque machine toutes les minutes environ, un point toutes les 5 min |
 | **GLPI** | Fiche des postes : système, numéro de série, logiciels, dernier utilisateur (champ « Contact »). | toutes les 3 h |
 | **Annuaire (LDAPS)** | Sites et sous-réseaux, noms des machines, connexion à la page. | au démarrage, puis régulièrement |
 | **DHCP** | Baux du serveur DHCP, si le petit script `outils/dhcp` y est installé. | à chaque envoi du script |
@@ -133,11 +134,11 @@ nouveaux sonnent ensuite (les anciens restent dans la liste de la vue d'ensemble
 | État | Ce qu'elle a, maintenant. |
 | Alertes | Ses alertes en cours. |
 | Incidents des 14 derniers jours | Ses coupures récentes. |
-| Réseau | Adresse, VLAN, switch et port, borne Wi-Fi. |
+| Réseau | Adresse, VLAN, switch et port, borne Wi-Fi ; ses échecs de connexion Wi-Fi des dernières 24 h (combien, pourquoi, réseau, borne). |
 | Identité | Nom, type, fabricant, modèle. |
 | Poste | Ce que dit GLPI : système, numéro de série, **utilisateur**, date d'inventaire. |
 | SNMP | La version que Phare emploie pour la lire (v2c ou v1 : la communauté passe en clair) et ce que l'inventaire quotidien dit de son SNMPv3 (« disponible, prêt pour la bascule » ou « non activé ») ; « par le contrôleur UniFi » pour un appareil UniFi. La même information est en colonne « SNMP » dans la liste des équipements réseau, des routeurs, des NAS, des onduleurs et des imprimantes, sur la carte du suivi rapproché et sur celle d'un switch dans le plan. |
-| Métriques et graphes | Processeur, mémoire, disques, latence… Chaque graphe peut être agrandi, réduit, retiré ou ajouté ; le choix est gardé par compte. |
+| Métriques et graphes | Processeur, mémoire, disques, latence… Le temps de réponse et les paquets perdus existent pour **toutes** les machines, surveillées ou non (ping du parc). Chaque graphe peut être agrandi, réduit, retiré ou ajouté ; le choix est gardé par compte. |
 | Réglages | Surveillance, silence, catégorie, nom. |
 
 ### Sécurité (4)

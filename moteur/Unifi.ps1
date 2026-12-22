@@ -612,6 +612,80 @@ function Get-VlanClientUnifi {
     return [ordered]@{ id = $vlanC; nom = $nomV }
 }
 
+# (lot 288, « remonter les échecs d'authentification des appareils en Wi-Fi », l'imprimante du 45-CDS) LES ÉCHECS DE
+# CONNEXION WI-FI. Le contrôleur ne les met PAS dans son journal système (system-log : connexions et déconnexions
+# seulement) : il les sert par v2 « wifi-connectivity », la page « Insights » de chaque appareil. Un groupe par
+# appareil, une ligne par tentative : failure_reason = SUCCESS, WPA_AUTHENTICATION_FAILURE (clé refusée),
+# AUTHENTICATION_FAILURE, RADIUS_AUTHENTICATION_FAILURE, ASSOCIATION_FAILURE, DHCP_TIMEOUT, DNS_TIMEOUT,
+# DNS_RESPONSE_NOT_SEEN, TRAFFIC_FAILURE. Les sites demandés (-Sites), sur les dernières 24 h ; seuls les
+# appareils qui ont échoué au moins une fois sont rendus. Le nom du SSID vient de la liste des réseaux Wi-Fi du site
+# (rest/wlanconf), dont on ne lit QUE l'identifiant et le nom — la fiche porte aussi la clé, jamais copiée —, une fois
+# l'heure.
+$script:WlanUnifi = @{}
+function Get-EchecsWifiUnifi {
+    param($Parametres, [object[]]$Sites, [datetime]$Maintenant = (Get-Date))
+    Set-StrictMode -Off
+    $fin = [long]([datetimeoffset]$Maintenant).ToUnixTimeMilliseconds(); $debut = $fin - 86400000
+    $sortie = @{}
+    foreach ($st in @($Sites)) {
+        if (-not $st -or -not $st.name) { continue }
+        $nomS = [string]$st.name; $e = [uri]::EscapeDataString($nomS)
+        $wl = $script:WlanUnifi[$nomS]
+        if (-not $wl -or ($Maintenant - $wl.le).TotalMinutes -ge 60) {
+            $noms = @{}
+            try { foreach ($w in @((Get-PageUnifi -Parametres $Parametres -Chemin "/api/s/$e/rest/wlanconf").data)) { if ($w -and $w._id) { $noms[[string]$w._id] = [string]$w.name } } } catch {}
+            $wl = @{ le = $Maintenant; noms = $noms }; $script:WlanUnifi[$nomS] = $wl
+        }
+        $d = $null
+        try { $d = Get-PageUnifi -Parametres $Parametres -Chemin "/v2/api/site/$e/wifi-connectivity?start=$debut&end=$fin&apMac=all&clientMac=all&radioBand=all" } catch { continue }   # un site illisible : les autres sont lus
+        $parMac = @{}
+        foreach ($g in @($d.event_groups)) {
+            $c = $g.client; if (-not $c -or -not $c.mac -or $c.is_wired) { continue }
+            $mac = ([string]$c.mac).ToLowerInvariant()
+            $x = $parMac[$mac]
+            if (-not $x) { $x = @{ mac = $mac; nom = [string]$c.name; fabricant = [string]$c.oui; ssid = [string]$wl.noms[[string]$c.wlanconf_id]; ko = 0; ok = 0; raisons = @{}; borne = ''; dernierKo = 0L; dernier = 0L }; $parMac[$mac] = $x }
+            foreach ($ev in @($g.events)) {
+                if (-not $ev) { continue }
+                $t = [long]$ev.start_time; $r = [string]$ev.failure_reason
+                if ($t -gt $x.dernier) { $x.dernier = $t; if ($ev.ap_mac) { $x.borne = ([string]$ev.ap_mac).ToLowerInvariant() } }
+                if ($r -eq 'SUCCESS') { $x.ok++; continue }
+                $x.ko++; if (-not $r) { $r = 'FAILURE' }
+                $x.raisons[$r] = [int]$x.raisons[$r] + 1
+                if ($t -gt $x.dernierKo) { $x.dernierKo = $t }
+            }
+        }
+        $sortie[$nomS] = @{ desc = $(if ($st.desc) { [string]$st.desc } else { $nomS }); clients = @($parMac.Values | Where-Object { $_.ko -gt 0 }) }
+    }
+    return $sortie
+}
+
+# ce que dit une raison d'échec, en quelques mots, et ce qu'il y a à faire
+function Get-LibelleEchecWifi {
+    param([string]$Raison)
+    switch ($Raison) {
+        'WPA_AUTHENTICATION_FAILURE' { return 'clé WPA refusée' }
+        'RADIUS_AUTHENTICATION_FAILURE' { return 'refus du serveur RADIUS' }
+        'AUTHENTICATION_FAILURE' { return 'authentification refusée' }
+        'ASSOCIATION_FAILURE' { return 'association refusée' }
+        'DHCP_TIMEOUT' { return 'pas d''adresse IP (DHCP)' }
+        { $_ -in 'DNS_TIMEOUT', 'DNS_RESPONSE_NOT_SEEN' } { return 'DNS sans réponse' }
+        'TRAFFIC_FAILURE' { return 'connecté, sans trafic' }
+        default { return 'échec' }
+    }
+}
+function Get-ConseilEchecWifi {
+    param([string]$Raison)
+    switch -Regex ($Raison) {
+        '^WPA_' { return 'clé Wi-Fi (WPA) à ressaisir dans l''appareil, ou signal trop faible pour finir la négociation' }
+        'RADIUS|^AUTHENTICATION' { return 'compte, mot de passe ou certificat refusé : voir le journal du serveur RADIUS (NPS)' }
+        'ASSOCIATION' { return 'la borne refuse l''appareil : signal, bande ou filtrage à vérifier' }
+        'DHCP' { return 'aucune adresse IP reçue : étendue DHCP de ce réseau à vérifier' }
+        'DNS' { return 'le DNS ne répond pas sur ce réseau' }
+        'TRAFFIC' { return 'connecté mais rien ne passe : VLAN du SSID à vérifier' }
+        default { return 'voir l''appareil dans le contrôleur UniFi (Insights)' }
+    }
+}
+
 # Une adresse MAC « privée », tirée au hasard par l'appareil (bit « administrée
 # localement » du premier octet) : ce que font par défaut téléphones et tablettes.
 function Test-MacPrivee {

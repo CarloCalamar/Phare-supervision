@@ -1554,8 +1554,9 @@ $script:CONFIRMATION_DEFAUT = [ordered]@{
     'port-boucle-*' = 0; 'port-stp-*' = 0; 'port-double-*' = 0; 'port-anneau-*' = 0   # (lot 270) entre switchs
     'lien-*' = 900; 'ports-charge' = 1800; 'port-charge-*' = 1800; 'port-*' = 600; 'poe' = 600; 'materiel-*' = 300
     # UniFi (02/11) : un appareil qui redémarre renégocie son câble, et une borne
-    # a des pointes d'occupation passagères
-    'unifi-lien-lent' = 1800; 'unifi-surchauffe' = 300; 'wifi-*' = 900
+    # a des pointes d'occupation passagères. (lot 288) Les échecs de connexion Wi-Fi se comptent déjà sur 24 h : rien à
+    # confirmer (sans cette clé, « wifi-* » leur imposait un quart d'heure d'attente)
+    'unifi-lien-lent' = 1800; 'unifi-surchauffe' = 300; 'wifi-echec' = 0; 'wifi-*' = 900
     # (lot 89) Entra Connect : services en « début différé », qui restent arrêtés quelques minutes après
     # le redémarrage de la nuit ; et la synchronisation ne passe que toutes les 30 min
     'service-ADSync' = 600; 'service-AzureADConnect*' = 600

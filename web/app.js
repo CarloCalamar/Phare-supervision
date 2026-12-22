@@ -6730,7 +6730,9 @@ async function rendreHistoriqueHote(conteneur, m, periode) {
   if (!pts.length) {
     vide('Pas de mesures dans la durée', m.surveille
       ? 'L’historique se constitue à chaque mesure réussie — une machine dont l’agent n’autorise pas Phare n’en aura pas.'
-      : 'Phare ne mesure dans la durée que les machines surveillées (bouton « Surveiller », en haut).');
+      // (lot 288) le ping du parc : toutes les machines ont leurs courbes de temps de réponse et de pertes
+      : (m.pingBloque ? 'Cet appareil ne répond pas au ping (il ne répond qu’en TCP) : pas de courbe de temps de réponse. Les autres mesures sont réservées aux machines surveillées (bouton « Surveiller », en haut).'
+        : 'Phare pingue tout le parc : la courbe du temps de réponse et des pertes paraît dans les cinq minutes, si l’appareil répond au ping depuis le serveur. Les autres mesures (mémoire, disques…) sont réservées aux machines surveillées (bouton « Surveiller », en haut).'));
     return;
   }
   // une ligne du fichier ne porte pas toutes les colonnes (latence toutes les 5 min, métriques toutes les 12) : on ne garde
@@ -6786,7 +6788,8 @@ async function rendreHistoriqueHote(conteneur, m, periode) {
   // (lot 140, « ajoute des graphiques si tu en vois a rajouter ») la gigue SEULE, à son échelle — quelques ms sous une
   // latence de 40, sa courbe restait collée en bas : c'est elle qui hache une visio
   if (avecGigue) ajout('gigue', 'Gigue', [{ nom: 'gigue', couleur: 'var(--courbe-2)', points: gig }], ' ms', null, false);
-  const pertes = serie(15); ajout('pertes', 'Paquets perdus', [{ nom: 'pertes', couleur: 'var(--trait-critique)', points: pertes }], ' %', 100, pertes.some(p => p[1] > 0));
+  // (lot 288, « des graphiques de ping, perte de paquets, latence ») les pertes s'affichent d'office, même à zéro
+  const pertes = serie(15); ajout('pertes', 'Paquets perdus', [{ nom: 'pertes', couleur: 'var(--trait-critique)', points: pertes }], ' %', 100);
   ajout('memcpu', 'Mémoire et processeur', [{ nom: 'mémoire', couleur: 'var(--courbe-1)', points: serie(1) }, { nom: 'processeur', couleur: 'var(--courbe-2)', points: serie(2) }], ' %', 100);
   // (lot 140) chacun seul, à ajouter : suivre le processeur sans que la mémoire, toujours haute, le cache
   ajout('cpu', 'Processeur', [{ nom: 'processeur', couleur: 'var(--courbe-2)', points: serie(2) }], ' %', 100, false);
@@ -8491,6 +8494,16 @@ function boiteBranchement(m) {
     box.append(document.createTextNode([w.bande, w.signal != null ? 'signal ' + w.signal + ' dBm' : '', w.reseau].filter(Boolean).map(x => ' · ' + x).join('')
       + (ageW > 3600 ? ' — vu il y a ' + dureeCourte(ageW) : '')));
     ligneInfo(dl, 'Wi-Fi', box, w.signal != null && w.signal < -80 ? 'alerte' : null);
+  }
+  // (lot 288, « les échecs d'authentification des appareils en Wi-Fi ») ses connexions refusées des dernières 24 h, lues
+  // dans le contrôleur UniFi (page « Insights » de l'appareil) : combien, pourquoi, sur quel réseau et quelle borne
+  if (m.wifiEchecs && m.wifiEchecs.ko > 0) {
+    const e = m.wifiEchecs;
+    const quand = e.dernierKo ? ' — le dernier ' + (Date.now() - Date.parse(e.dernierKo) < 86400000 ? 'à ' + new Date(e.dernierKo).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : 'le ' + dateFr(e.dernierKo)) : '';
+    const bloque = e.ko >= 10 && !e.ok;
+    ligneInfo(dl, 'Échecs Wi-Fi', e.ko + ' en 24 h' + (e.ok ? ', ' + e.ok + ' connexion' + (e.ok > 1 ? 's' : '') + ' réussie' + (e.ok > 1 ? 's' : '') : ', aucune connexion réussie')
+      + (e.raisons ? ' (' + e.raisons + ')' : '') + (e.ssid ? ' · ' + e.ssid : '') + (e.borne ? ' · borne ' + e.borne : '') + quand,
+    bloque || e.ko >= 30 ? 'alerte' : null);
   }
   if (m.lien && m.lien.moy != null) {
     const l = m.lien;

@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.85'
+$script:VERSION_PHARE = '2.86'
 $script:DATE_VERSION = '2026-12-22'
 $Racine = $PSScriptRoot
 
@@ -277,15 +277,29 @@ $collecte = {
         $ouvrierReleve = & $nouvelOuvrier @((Join-Path $Racine 'moteur\Sondes.ps1'), (Join-Path $Racine 'moteur\Collecte.ps1'))
         # la lecture du contrôleur UniFi : les appareils, la version (une fois l'heure), les clients — rien d'autre ne part
         $script:TravailUnifi = @'
-param($P, $avecClients, $avecVersion)
-$r = @{ apps = @(); clients = @(); version = $null; erreur = ''; erreurClients = $null; avecClients = [bool]$avecClients; cert = $null }
+param($P, $avecClients, $avecVersion, $wifiCurseur = -1, $wifiNb = 0)
+$r = @{ apps = @(); clients = @(); version = $null; erreur = ''; erreurClients = $null; avecClients = [bool]$avecClients; cert = $null; wifi = $null; erreurWifi = $null }
 try { $r.apps = @(Get-AppareilsUnifi -Parametres $P) } catch { $r.erreur = [string]$_.Exception.Message; try { $r.cert = Get-CertUnifiVu } catch {}; return $r }
 if ($avecVersion) { try { $r.version = Get-VersionControleurUnifi -Parametres $P } catch {} }
 if ($avecClients) { try { $r.clients = @(Get-ClientsUnifi -Parametres $P) } catch { $r.erreurClients = "clients du contrôleur : $($_.Exception.Message)" } }
+# (lot 288) les échecs de connexion Wi-Fi de quelques sites, à tour de rôle (Get-EchecsWifiUnifi)
+if ([int]$wifiCurseur -ge 0 -and [int]$wifiNb -gt 0) {
+    try {
+        $tousS = @(Get-SitesUnifi -Parametres $P | Where-Object { $_ -and $_.name } | Sort-Object name)
+        if ($tousS.Count) {
+            $c0 = [int]$wifiCurseur % $tousS.Count
+            $choixS = @(for ($i = 0; $i -lt [math]::Min([int]$wifiNb, $tousS.Count); $i++) { $tousS[($c0 + $i) % $tousS.Count] })
+            $r.wifi = @{ sites = (Get-EchecsWifiUnifi -Parametres $P -Sites $choixS); curseur = (($c0 + $choixS.Count) % $tousS.Count); tous = @($tousS | ForEach-Object { [string]$_.name }) }
+        }
+    } catch { $r.erreurWifi = "échecs de connexion Wi-Fi : $($_.Exception.Message)" }
+}
 try { $r.cert = Get-CertUnifiVu } catch {}   # (lot 277) le certificat vu, que le collecteur retient ou renouvelle
 $r
 '@
         $ouvrierUnifi = $null   # créé au premier besoin (un parc sans contrôleur n'en a pas)
+        # (lot 288) les échecs de connexion Wi-Fi : la dernière lecture de chaque site (nom UniFi -> @{ le; desc; clients }),
+        # le site suivant à lire, et les alertes qu'on en tire (bâties à chaque lecture, ajoutées au calcul des alertes)
+        $curseurWifi = 0; $echecsWifi = @{}; $alertesWifi = @(); $wifiLuProchain = [datetime]::MinValue
         # la relecture de l'annuaire (LDAPS) : les ordinateurs, puis l'inventaire des sites ; l'ouvrier est créé à la première relecture
         $script:TravailAnnuaire = @'
 param($P, $Emp)
@@ -403,6 +417,18 @@ if ($muettes.Count) {
         # démarre quand même pendant son vol (une commande, un trap), la salve est
         # « dérangée » : ses états servent, ses temps de réponse ne sont pas retenus.
         $compteurPing = @{ salves = 0; derangees = 0 }
+        # (lot 288, « sur tous les équipements du parc, surveillés ou non, des graphiques de ping, perte de paquets, latence »)
+        # LE PING DU PARC : ce que la surveillance ne pingue pas (machines non surveillées, appareils UniFi, dont l'état vient
+        # du contrôleur) est pingué à part, une moitié du parc à la fois (selon la parité du dernier octet), entre deux salves
+        # de surveillance — JAMAIS en même temps qu'elles : des centaines de pings d'un coup saturent le pool de threads et
+        # feraient de faux « injoignable » (voir Test-PingMulti). Aucune alerte : un point d'historique toutes les 5 minutes
+        # (colonnes 13 à 15). La boucle ne l'attend pas (elle travaille pendant qu'il vole) : la latence retenue est la
+        # MÉDIANE des échantillons, qu'un ping gonflé par le travail du tour ne fausse pas.
+        $travailParc = "param(`$Ips, `$DelaiMs)`nSet-StrictMode -Off`nfunction Test-PingMulti {`n" + (Get-Item 'function:Test-PingMulti').Definition + "`n}`n" +
+            '@{ pings = (Test-PingMulti -Hotes $Ips -DelaiMs $DelaiMs -Lot 64) }'
+        $parcEnVol = $null; $dernierParc = [datetime]::MinValue; $moitieParc = 0
+        $echParc = @{}        # ip -> échantillons (ms, −1 = perdu) de la fenêtre de 5 minutes
+        $repondParc = @{}     # ip -> dernière réponse : une perte totale ne s'écrit que pour qui a répondu depuis 24 h
         $reprisePlanA = [datetime]::MinValue
         # notification par courriel : file d'attente et envois en vol
         $sMail = if (($Config.PSObject.Properties.Name -contains 'courriel') -and $Config.courriel) { $Config.courriel } else { $null }
@@ -2130,6 +2156,54 @@ if ($muettes.Count) {
                 $etatSecurite.portsBpdu = [ordered]@{ calcule = $pa.calcule; switchsLus = $pa.switchsLus; resume = $pa.resume }
             } catch { $Partage.Erreur = "Prises des switchs (BPDU Guard) : $($_.Exception.Message)" }
         }
+        # (lot 288) LES ÉCHECS DE CONNEXION WI-FI (Get-EchecsWifiUnifi), à chaque lecture du contrôleur qui en rapporte :
+        # la fiche de chaque appareil connu (par son adresse MAC) porte ceux des dernières 24 h (wifiEchecs), et une alerte
+        # « à surveiller » part — sa règle, choisie le 22/12 sur 24 h de mesures (réseaux internes : 10 appareils à 10
+        # échecs ou plus, 2 à 30 ou plus) — pour un appareil BLOQUÉ (10 échecs ou plus, aucune connexion réussie) ou
+        # INSTABLE (30 échecs ou plus, le dernier il y a moins d'une heure : réparé, l'alerte se referme sans attendre que
+        # les 24 h s'écoulent ; un bloqué, lui, l'est tant qu'aucune connexion n'a réussi). Pas d'alerte pour le Wi-Fi des usagers et des invités, ni pour une adresse MAC
+        # tirée au hasard (téléphones personnels). Point-sourcé : il remplace $alertesWifi.
+        $majEchecsWifi = {
+            $limW = (Get-Date).AddMinutes(-30)
+            foreach ($sW in @($echecsWifi.Keys)) { if ($echecsWifi[$sW].le -lt $limW) { $echecsWifi.Remove($sW) } }   # un site plus relu depuis une demi-heure : oublié
+            $parMacW = @{}
+            foreach ($rW in @($hotes.Values)) { if ($rW.mac) { $parMacW[([string]$rW.mac).ToLowerInvariant()] = $rW } }
+            $vusW = @{}; $nvW = [System.Collections.Generic.List[object]]::new()
+            $maintW = Get-Date; $epochW = [long]([datetimeoffset]$maintW).ToUnixTimeMilliseconds()
+            foreach ($sW in @($echecsWifi.Keys)) {
+                $luW = $echecsWifi[$sW]
+                foreach ($cW in @($luW.clients)) {
+                    if (-not $cW -or -not $cW.mac) { continue }
+                    $recW = $parMacW[[string]$cW.mac]; $borneW = $parMacW[[string]$cW.borne]
+                    $nomBorneW = if ($borneW) { "$([string]$borneW.nom) ($([string]$borneW.ip))" } else { '' }
+                    $clesW = @($cW.raisons.Keys | Sort-Object { - [int]$cW.raisons[$_] }, { $_ })
+                    $raisonsW = (@($clesW | ForEach-Object { "$(Get-LibelleEchecWifi $_) ×$([int]$cW.raisons[$_])" }) -join ', ')
+                    $dernierW = if ([long]$cW.dernierKo -gt 0) { [datetimeoffset]::FromUnixTimeMilliseconds([long]$cW.dernierKo).LocalDateTime } else { $null }
+                    if ($recW) {
+                        $vusW[[string]$recW.ip] = $true
+                        $recW.wifiEchecs = [ordered]@{ ko = [int]$cW.ko; ok = [int]$cW.ok; raisons = $raisonsW; ssid = [string]$cW.ssid; borne = $nomBorneW
+                            dernierKo = $(if ($dernierW) { $dernierW.ToString('o') } else { '' }); siteUnifi = [string]$luW.desc; le = $luW.le.ToString('o') }
+                    }
+                    if ([string]$cW.ssid -match '(?i)usager|invit|guest' -or (Test-MacPrivee ([string]$cW.mac))) { continue }
+                    $bloqueW = ([int]$cW.ko -ge 10 -and [int]$cW.ok -eq 0); $instableW = ([int]$cW.ko -ge 30)
+                    # (un appareil bloqué qui a cessé d'essayer n'en est pas moins déconnecté — l'imprimante du 45-CDS, dernier
+                    # essai deux heures plus tôt, le 22/12 : la condition d'une heure ne vaut que pour l'instable)
+                    if (-not ($bloqueW -or ($instableW -and ($epochW - [long]$cW.dernierKo) -le 3600000))) { continue }
+                    $cibleW = if ($recW) { [string]$recW.ip } else { [string]$cW.mac }
+                    $ssidW = if ($cW.ssid) { " $($cW.ssid)" } else { '' }
+                    $raisonW = $(if ($bloqueW) { "Ne parvient pas à se connecter au Wi-Fi${ssidW} : $([int]$cW.ko) échecs en 24 h ($raisonsW), aucune connexion réussie" }
+                        else { "Connexions au Wi-Fi${ssidW} difficiles : $([int]$cW.ko) échecs en 24 h ($raisonsW) pour $([int]$cW.ok) réussies" }) +
+                        $(if ($nomBorneW) { " — borne $nomBorneW" } else { '' }) + ' → ' + (Get-ConseilEchecWifi ([string]$clesW[0]))
+                    $nvW.Add([ordered]@{ id = "$cibleW|wifi-echec"; cible = $cibleW
+                            cibleNom = $(if ($recW -and $recW.nom) { [string]$recW.nom } elseif ($cW.nom) { [string]$cW.nom } else { [string]$cW.mac })
+                            cibleSite = $(if ($recW -and $recW.site) { [string]$recW.site } elseif ($borneW -and $borneW.site) { [string]$borneW.site } else { '' })
+                            cibleType = $(if ($recW) { [string]$recW.type } else { '' })
+                            gravite = 'alerte'; type = 'wifi-echec'; raison = $raisonW; depuis = $maintW.ToString('o'); valeur = [int]$cW.ko })
+                }
+            }
+            foreach ($rW in @($hotes.Values)) { if ($rW.Contains('wifiEchecs') -and -not $vusW.ContainsKey([string]$rW.ip)) { $rW.Remove('wifiEchecs') } }
+            $alertesWifi = $nvW.ToArray()
+        }
         $lireUnifi = {
             try {
                 $etatChangeU = $false   # (lot 277) un appareil a changé d'état : hotes.json est écrit à la fin de la lecture
@@ -2743,6 +2817,9 @@ if ($muettes.Count) {
                 prochaine = 'prochainScanAuto'; actif = { [bool]$planif.actif -and -not $pauseDecouverte }; pourquoi = { if ($pauseDecouverte) { 'découverte en pause (bouton du menu)' } else { 'désactivé (decouverte.planification)' } } }
             [ordered]@{ id = 'surveillance'; nom = 'Surveillance (ping)'; quoi = 'Les machines surveillées, double contrôle : l''alerte part si l''une ne répond plus'; quand = "toutes les $([int]$sSurv.cadenceSec) s"
                 prochaineCalc = { $dernierMonitor.AddSeconds([int]$sSurv.cadenceSec) }; actif = { $true } }   # (marqué à la main : il part après l'observateur, et revient avant lui)
+            # (lot 288) marqué à la main, comme la surveillance
+            [ordered]@{ id = 'parc'; nom = 'Ping du parc'; quoi = 'Ce que la surveillance ne pingue pas (machines non surveillées, appareils UniFi) : courbes de temps de réponse et de pertes, sans alerte'; quand = 'chaque machine toutes les minutes environ'
+                prochaineCalc = { $dernierParc.AddSeconds(30) }; actif = { -not $Demo }; pourquoi = { 'pas sur le parc de démonstration' } }
             [ordered]@{ id = 'metriques'; nom = 'Mesures des serveurs'; quoi = 'Processeur, mémoire, disques, services : agents NSClient++ et WMI'; quand = "chaque serveur toutes les $([math]::Round([int]$sMet.cadenceSec / 60)) min"
                 var = 'mesuresEnVol'; liste = $true; actif = { [bool]$sMet.actif }; pourquoi = { 'désactivé (metriques.actif)' } }
             [ordered]@{ id = 'unifi'; nom = 'Contrôleur UniFi'; quoi = 'Switchs, bornes, clients Wi-Fi et branchements'; quand = $(if ($unifiCadence % 60) { "toutes les $unifiCadence s" } else { "toutes les $($unifiCadence / 60) min" })
@@ -3970,6 +4047,15 @@ if ($muettes.Count) {
                             }
                         } catch {}
                         & $lireUnifi
+                        # (lot 288) les échecs de connexion Wi-Fi des sites lus cette fois
+                        try {
+                            if ($resUnifi.wifi -and $resUnifi.wifi.sites) {
+                                foreach ($sW in @($resUnifi.wifi.sites.Keys)) { $echecsWifi[$sW] = @{ le = Get-Date; desc = [string]$resUnifi.wifi.sites[$sW].desc; clients = @($resUnifi.wifi.sites[$sW].clients) } }
+                                $curseurWifi = [int]$resUnifi.wifi.curseur
+                                . $majEchecsWifi
+                            }
+                            $etatUnifi.erreurWifi = [string]$resUnifi.erreurWifi
+                        } catch { $etatUnifi.erreurWifi = "échecs de connexion Wi-Fi : $($_.Exception.Message)" }
                         & $tacheFin 'unifi' $(if ($etatUnifi.ok) { '' } else { [string]$etatUnifi.erreur }) "$([int]$etatUnifi.appareils) appareils, $([int]$etatUnifi.clientsWifi) clients Wi-Fi"
                     }
                     elseif (-not $ouvrierUnifi.async -and ($maintenant - $derniereUnifi).TotalSeconds -ge $unifiCadence) {
@@ -3980,6 +4066,8 @@ if ($muettes.Count) {
                         $avecVersionU = (-not $vlU -or ((Get-Date) - [datetime]$vlU).TotalMinutes -ge 60)
                         if ($avecVersionU) { $etatUnifi.versionControleurLue = (Get-Date).ToString('o') }
                         $null = $ouvrierUnifi.ps.AddScript($script:TravailUnifi, $false).AddArgument((& $parametresUnifi)).AddArgument([bool]$avecClientsU).AddArgument([bool]$avecVersionU)   # (lot 277) + le certificat retenu
+                        # (lot 288) les échecs Wi-Fi de TOUS les sites, toutes les 5 minutes (41 sites en 1,1 s mesurés le 22/12)
+                        if ((Get-Date) -ge $wifiLuProchain) { $wifiLuProchain = (Get-Date).AddMinutes(5); $null = $ouvrierUnifi.ps.AddArgument([int]$curseurWifi).AddArgument(999) }
                         $ouvrierUnifi.async = $ouvrierUnifi.ps.BeginInvoke(); $ouvrierUnifi.debut = $maintenant
                     }
                 }
@@ -4497,6 +4585,25 @@ if ($muettes.Count) {
                     }
                     $pingEnVol = $null
                 }
+                # (lot 288) le ping du parc a rendu (ou dépassé 25 s : arrêté, sa moitié attendra la suivante)
+                if ($parcEnVol -and ($parcEnVol.async.IsCompleted -or (Get-Date) -gt $parcEnVol.echeance)) {
+                    $resParc = $null
+                    if ($parcEnVol.async.IsCompleted) { try { $oParc = $parcEnVol.ps.EndInvoke($parcEnVol.async); if ($oParc -and $oParc.Count) { $resParc = $oParc[0] } } catch {} }
+                    else { try { $parcEnVol.ps.Stop() } catch {} }
+                    try { $parcEnVol.ps.Dispose() } catch {}
+                    & $tacheFin 'parc' $(if ($resParc -and $resParc.pings) { '' } else { 'pas de réponse en 25 s' }) "$(@($parcEnVol.ips).Count) machines"
+                    if ($resParc -and $resParc.pings) {
+                        $quandParc = Get-Date
+                        foreach ($ipPa in $parcEnVol.ips) {
+                            if (-not $hotes.Contains($ipPa)) { continue }
+                            $msPa = $resParc.pings[$ipPa]
+                            if (-not $echParc.ContainsKey($ipPa)) { $echParc[$ipPa] = [System.Collections.Generic.List[int]]::new() }
+                            if ($null -ne $msPa -and $msPa -ge 0) { $echParc[$ipPa].Add([int]$msPa); $repondParc[$ipPa] = $quandParc }
+                            else { $echParc[$ipPa].Add(-1) }
+                        }
+                    }
+                    $parcEnVol = $null
+                }
                 if ($pingAIntegrer) {
                     $pingsM = $pingAIntegrer.pings; $presentsM = $pingAIntegrer.presents; $derangeP = [bool]$pingAIntegrer.derange
                     # une machine oubliée entre-temps n'est plus là : on la saute
@@ -4675,13 +4782,18 @@ if ($muettes.Count) {
                 # par les fenêtres normales, dit ce qui est « habituel » pour CE lien.
                 if (($maintenant - $dernierLat).TotalMinutes -ge 5) {
                     $dernierLat = $maintenant
-                    $typesLat = @('Routeur', 'Pare-feu', 'Equipement reseau', 'NAS / stockage', 'Onduleur', 'Borne Wi-Fi', 'Serveur Windows', 'Serveur Linux', 'Controleur de domaine', 'Base de donnees', 'Hyperviseur', 'Serveur web', 'Hote Linux / SSH', 'Interface de gestion')
+                    # (lot 288, « tous les équipements du parc ») l'historique de CHAQUE machine pinguée, plus seulement de
+                    # quelques types ; et une fenêtre toute perdue s'écrit à 100 % de pertes : la coupure se voit sur la
+                    # courbe (elle ne touche toujours pas à la référence du lien, ni à ses alertes)
                     foreach ($ipL in @($echLat.Keys)) {
                         $ech = $echLat[$ipL]; $echLat.Remove($ipL)
                         if (-not $hotes.Contains($ipL) -or $ech.Count -lt 3) { continue }
                         $rl = $hotes[$ipL]
                         $okL = @($ech | Where-Object { $_ -ge 0 })
-                        if (-not $okL.Count) { continue }   # tout perdu : c'est « injoignable », pas une latence
+                        if (-not $okL.Count) {   # tout perdu : c'est « injoignable », pas une latence
+                            try { $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs @{ 15 = 100 } -Maintenant $maintenant } catch {}
+                            continue
+                        }
                         $perteL = [int][math]::Round((1 - $okL.Count / $ech.Count) * 100)
                         $moyL = [int][math]::Round(($okL | Measure-Object -Average).Average)
                         $gigL = [int](($okL | Measure-Object -Maximum).Maximum - ($okL | Measure-Object -Minimum).Minimum)
@@ -4696,10 +4808,27 @@ if ($muettes.Count) {
                             pertes = $(if ($pert) { [int]$precL.pertes + 1 } else { 0 })
                             vu = $maintenant.ToString('o')
                         }
-                        if ([string]$rl.type -in $typesLat) {
-                            try { $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs @{ 13 = $moyL; 14 = $gigL; 15 = $perteL } -Maintenant $maintenant } catch {}
-                        }
+                        try { $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs @{ 13 = $moyL; 14 = $gigL; 15 = $perteL } -Maintenant $maintenant } catch {}
                     }
+                    # (lot 288) le ping du parc : historique seul. Latence = MÉDIANE (la boucle travaille pendant qu'il vole) ;
+                    # une fenêtre toute perdue ne s'écrit que pour une machine qui a répondu depuis 24 h — un appareil que le
+                    # serveur ne joint pas (réseau d'administration UniFi, poste éteint depuis des semaines) n'a pas de courbe
+                    # à 100 % de pertes, il n'en a pas du tout
+                    $limiteParc = $maintenant.AddHours(-24)
+                    foreach ($ipPa in @($echParc.Keys)) {
+                        $ech = $echParc[$ipPa]; $echParc.Remove($ipPa)
+                        if (-not $hotes.Contains($ipPa) -or $ech.Count -lt 2) { continue }
+                        $okPa = @($ech | Where-Object { $_ -ge 0 } | Sort-Object)
+                        if (-not $okPa.Count) {
+                            if ($repondParc.ContainsKey($ipPa) -and $repondParc[$ipPa] -ge $limiteParc) { try { $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs @{ 15 = 100 } -Maintenant $maintenant } catch {} }
+                            continue
+                        }
+                        $milieu = [int][math]::Floor($okPa.Count / 2)
+                        $medPa = if ($okPa.Count % 2) { $okPa[$milieu] } else { ($okPa[$milieu - 1] + $okPa[$milieu]) / 2 }
+                        try { $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) } -Maintenant $maintenant } catch {}
+                    }
+                    # les réponses de plus de deux jours sont oubliées (des adresses DHCP qui ne reviennent pas)
+                    foreach ($ipPa in @($repondParc.Keys)) { if ($repondParc[$ipPa] -lt $maintenant.AddDays(-2)) { $repondParc.Remove($ipPa) } }
                 }
 
                 & $jalon 'latence'; . $pointCommandes   # (lot 185)
@@ -6094,6 +6223,9 @@ if ($muettes.Count) {
                         $actives.Add($a)
                     }
                 }
+                # (lot 288) les appareils qui n'arrivent pas à se connecter au Wi-Fi ($majEchecsWifi)
+                # (une copie à chaque tour : le magasin des alertes complète celle qu'il reçoit — depuis, acquittement…)
+                foreach ($a in @($alertesWifi)) { if ($a) { $cpW = [ordered]@{}; foreach ($kW in @($a.Keys)) { $cpW[$kW] = $a[$kW] }; $actives.Add($cpW) } }
                 # corrélation : une liaison de site coupée ne doit produire QU'UNE
                 # alerte, celle de l'équipement d'amont, avec le nombre d'équipements
                 # qu'elle emporte — et non une alerte par machine derrière
@@ -7188,7 +7320,8 @@ if ($muettes.Count) {
             # (« LA MESURE AU CALME », plus haut). Ses résultats sont repris au tour
             # suivant, à l'étape « surveillance ».
             try {
-                if (-not $Partage.Arret -and -not $pingEnVol -and -not $pingAIntegrer -and ((Get-Date) - $dernierMonitor).TotalSeconds -ge [int]$sSurv.cadenceSec) {
+                # (lot 288) ni pendant le ping du parc : il rend en quelques secondes (25 s au plus), la surveillance part après
+                if (-not $Partage.Arret -and -not $pingEnVol -and -not $pingAIntegrer -and -not $parcEnVol -and ((Get-Date) - $dernierMonitor).TotalSeconds -ge [int]$sSurv.cadenceSec) {
                     $dernierMonitor = Get-Date
                     # FENÊTRE GLISSANTE, et non « les N premiers ».
                     #
@@ -7251,6 +7384,31 @@ if ($muettes.Count) {
                     }
                 }
             } catch { $Partage.Erreur = "Lancement du ping de surveillance : $($_.Exception.Message) @ L$($_.InvocationInfo.ScriptLineNumber)" }
+            # (lot 288) LE PING DU PARC, entre deux salves de surveillance : seulement si aucune ne vole ni n'attend d'être
+            # reprise, et s'il reste au moins 12 s avant la prochaine. Une moitié du parc par passage (parité du dernier
+            # octet) : chaque machine est pinguée toutes les minutes environ, soit cinq échantillons par fenêtre de 5 min.
+            try {
+                if (-not $Demo -and -not $Partage.Arret -and -not $parcEnVol -and -not $pingEnVol -and -not $pingAIntegrer -and
+                    ((Get-Date) - $dernierParc).TotalSeconds -ge 30 -and ([int]$sSurv.cadenceSec - ((Get-Date) - $dernierMonitor).TotalSeconds) -ge 12) {
+                    $dernierParc = Get-Date
+                    $moitieParc = 1 - $moitieParc
+                    # ce que la surveillance ne pingue pas : machines non surveillées, appareils UniFi (leur état vient du
+                    # contrôleur) ; pas celles qui bloquent le ping (elles ne répondent qu'en TCP), ni le serveur lui-même
+                    $ipsParc = [string[]]@(foreach ($rPa in $hotes.Values) {
+                            $ipR = [string]$rPa.ip
+                            if ($rPa.local -or $rPa.pingBloque -or [string]$rPa.etatSource -eq 'demo') { continue }
+                            if ($rPa.surveille -and [string]$rPa.etatSource -ne 'unifi') { continue }
+                            if ($ipR -notmatch '^\d{1,3}\.\d{1,3}\.\d{1,3}\.(\d{1,3})$' -or ([int]$Matches[1] % 2) -ne $moitieParc) { continue }
+                            $ipR
+                        })
+                    if ($ipsParc.Count) {
+                        $psPa = & $nouveauTravail $travailParc
+                        $null = $psPa.AddArgument($ipsParc).AddArgument(800)
+                        $parcEnVol = @{ ps = $psPa; async = $psPa.BeginInvoke(); ips = $ipsParc; debut = Get-Date; echeance = (Get-Date).AddSeconds(25) }
+                        & $tacheDebut 'parc'
+                    }
+                }
+            } catch { $Partage.Erreur = "Lancement du ping du parc : $($_.Exception.Message) @ L$($_.InvocationInfo.ScriptLineNumber)" }
             # cadence accélérée pendant un relevé pour le faire progresser vite
             # (lot 186) un pas de relevé en vol dans son ouvrier : la boucle se repose, et se réveille quand il rend
             $pauseMs = if ($scan -and $scan.enCours -and -not $ouvrierReleve.async) { 300 } else { $Intervalle * 1000 }
@@ -7279,6 +7437,8 @@ if ($muettes.Count) {
                     # (lot 186) un ouvrier a rendu (un pas de relevé, la lecture du contrôleur) : on l'intègre tout de suite
                     if ($ouvrierReleve.async -and $ouvrierReleve.async.IsCompleted) { break }
                     if ($ouvrierUnifi -and $ouvrierUnifi.async -and $ouvrierUnifi.async.IsCompleted) { break }
+                    # (lot 288) le ping du parc a rendu alors que la surveillance est due : elle ne l'attend pas une pause de plus
+                    if ($parcEnVol -and ($parcEnVol.async.IsCompleted -or (Get-Date) -gt $parcEnVol.echeance) -and ((Get-Date) - $dernierMonitor).TotalSeconds -ge [int]$sSurv.cadenceSec) { break }
                     if ((Get-Date) -ge $fin) { break }
                 }
                 Start-Sleep -Milliseconds 60
