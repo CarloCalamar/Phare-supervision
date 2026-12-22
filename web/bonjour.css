@@ -15,9 +15,9 @@
 #vueEnsemble .ac-tete.bj {
   position: relative; isolation: isolate; overflow: hidden;
   flex-direction: column; flex-wrap: nowrap; align-items: flex-start; justify-content: center; gap: 12px;
-  /* (lot 292, « augmenter la taille du bonjour un peu, qu'il prenne plus de place vers le bas ») 154 → 190 px ;
+  /* (lot 292, « augmenter la taille du bonjour un peu, qu'il prenne plus de place vers le bas ») 154 → 190 px, puis 215 (lot 293, « légèrement encore plus grand ») ;
      le décor (xMaxYMax slice) grandit avec lui, ancré en bas à droite : ne se perd que du ciel et de la mer à gauche */
-  min-height: 190px; padding: 24px 34px; border-radius: 20px;
+  min-height: 215px; padding: 24px 34px; border-radius: 20px;
   color: var(--bj-encre); background: var(--bj-ciel);
   border: 1px solid var(--bj-cadre, transparent);
 }
@@ -353,7 +353,7 @@
 /* la carte de l'épuré : l'icône et le titre à gauche, la phrase à droite ; deux lavis teintés par l'heure, sans liseré */
 #vueEnsemble .ac-tete.bj.bj-s10 {
   flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 28px;
-  min-height: 150px; padding: 20px 30px; color: var(--texte); border: 1px solid var(--bord);   /* (lot 292) 124 → 150, comme le littoral */
+  min-height: 170px; padding: 20px 30px; color: var(--texte); border: 1px solid var(--bord);   /* (lots 292-293) 124 → 150 → 170, comme le littoral */
   background:
     radial-gradient(760px 240px at 100% 0%, var(--bj-l1), transparent 62%),
     radial-gradient(640px 220px at 70% 130%, var(--bj-l2), transparent 60%),
