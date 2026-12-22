@@ -320,7 +320,7 @@
   // le rideau est penché par le vent, la neige se balance en plus
   const rideau = (id, cls, l, h, motif, duree, angle, balance = 0) => `<div class="bj-rideau ${cls}" style="transform:rotate(${angle}deg)">`
     + (balance ? `<div class="bj-balance" style="animation-duration:${balance}s">` : '')
-    + `<div class="bj-chute bj-chute-${h}" style="animation-duration:${duree}s"><svg width="100%" height="100%" focusable="false">`
+    + `<div class="bj-chute bj-chute-${h}" style="animation-duration:${duree}s;--bj-chute-duree:${duree}s"><svg width="100%" height="100%" focusable="false">`
     + `<defs><pattern id="${id}" width="${l}" height="${h}" patternUnits="userSpaceOnUse">${motif}</pattern></defs>`
     + `<rect width="100%" height="100%" fill="url(#${id})"/></svg></div>` + (balance ? '</div>' : '') + '</div>';
   // des traits de pluie (n traits dans une tuile l × h : longueurs, épaisseur, opacités) ; un trait coupé au bas reprend en haut

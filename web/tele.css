@@ -472,6 +472,11 @@
    PAR CRANS de 5° (steps(72), ~8 images/s) : mesuré sans carte graphique, médianes de 3 × 40 s, décor figé 8,3 % d'un cœur,
    ailes fluides 15,9 %, par crans 10,4 % (le décor tout animé : 53 %) */
 .tl-c-bande .bj-ailes { animation: bj-tourne var(--bj-ailes-duree, 16s) steps(72) infinite !important; }
+/* (lot 291, « pluie fluide quand il pleut ») et la pluie qui tombe, en continu, seulement quand il pleut (bruine, pluie, orage ;
+   la neige, le balancement, les ricochets et les gouttes sur la vitre restent figés) : mesuré sans carte graphique,
+   médianes de 3 × 30 s, 12 % d'un cœur sans elle, 40 % avec ; c'est son choix, en connaissance de cause */
+.tl-c-bande .bj-pluie-fine .bj-chute, .tl-c-bande .bj-pluie-loin .bj-chute, .tl-c-bande .bj-pluie-pres .bj-chute {
+  animation: bj-chute-120 var(--bj-chute-duree, 1s) linear infinite !important; }
 .tl-c-txt { position: absolute; left: 3.2vw; top: 4.4vh; right: 40vw; display: flex; flex-direction: column; gap: 1.8vh; }
 .tl-c-etat { margin: 0; display: flex; align-items: center; gap: 2vh; font-size: 8.4vh; font-weight: 800; letter-spacing: -.03em; line-height: 1; white-space: nowrap; }
 .tl-c-g { flex: none; width: 9vh; height: 9vh; border-radius: 50%; display: grid; place-items: center; font-size: 5.6vh; color: #fff; background: var(--etat-ok);
