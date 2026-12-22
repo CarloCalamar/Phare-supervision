@@ -15,7 +15,9 @@
 #vueEnsemble .ac-tete.bj {
   position: relative; isolation: isolate; overflow: hidden;
   flex-direction: column; flex-wrap: nowrap; align-items: flex-start; justify-content: center; gap: 12px;
-  min-height: 154px; padding: 24px 34px; border-radius: 20px;
+  /* (lot 292, « augmenter la taille du bonjour un peu, qu'il prenne plus de place vers le bas ») 154 → 190 px ;
+     le décor (xMaxYMax slice) grandit avec lui, ancré en bas à droite : ne se perd que du ciel et de la mer à gauche */
+  min-height: 190px; padding: 24px 34px; border-radius: 20px;
   color: var(--bj-encre); background: var(--bj-ciel);
   border: 1px solid var(--bj-cadre, transparent);
 }
@@ -224,6 +226,7 @@
 /* l'encart reste en colonne (titre, puis phrase), le texte posé sur le ciel ; le voile part de la gauche et s'efface à mi-largeur ;
    sous lui, le gris du temps qu'il fait (rien par beau temps), puis le ciel de l'heure */
 #vueEnsemble .ac-tete.bj.bj-s6 {
+  container-type: inline-size;
   border-radius: 22px;
   background: linear-gradient(90deg, var(--bj-tamis) 0%, var(--bj-tamis-mi) 28%, transparent 52%), var(--bj-gris, linear-gradient(transparent, transparent)), var(--bj-ciel);
 }
@@ -238,6 +241,10 @@
 .bj-s6[data-ciel="averse"] { --bj-gris: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--bj-g1) 70%, transparent) 75%); }
 .bj-s6[data-ciel="orage"] { --bj-gris: linear-gradient(180deg, color-mix(in srgb, var(--bj-g1) 72%, #04060c), color-mix(in srgb, var(--bj-g2) 80%, #04060c)); }
 .bj-s6[data-ciel="brouillard"] { --bj-gris: linear-gradient(180deg, color-mix(in srgb, var(--bj-g2) 72%, transparent), color-mix(in srgb, var(--bj-brume) 92%, transparent)); }
+/* (lot 292) l'encart plus haut : le paysage ne grandit avec lui que s'il a la place (un encart large) ; plus étroit, il garde
+   sa taille d'avant (154 px), posé en bas, et l'encart gagne du ciel — sinon le moulin et le village passent sous le texte.
+   (sans les unités cqw, la règle tombe : le paysage remplit l'encart, comme avant ; la télé, qui reprend .bj-s6, n'est pas visée) */
+#vueEnsemble .ac-tete.bj-s6 > .bj-decor > svg { top: auto; height: min(100%, max(154px, calc((100cqw - 500px) * .2))); }
 .bj-s6 .bj-vie, .bj-s6 .bj-vitre { will-change: transform; }   /* ce qui bouge sur son propre calque : le paysage n'est jamais redessiné */
 .bj-s6 .bj-salut { font-weight: 500; }
 .bj-s6 .bj-nom { background: linear-gradient(90deg, var(--bj-n1), var(--bj-n2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -346,7 +353,7 @@
 /* la carte de l'épuré : l'icône et le titre à gauche, la phrase à droite ; deux lavis teintés par l'heure, sans liseré */
 #vueEnsemble .ac-tete.bj.bj-s10 {
   flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 28px;
-  min-height: 124px; padding: 20px 30px; color: var(--texte); border: 1px solid var(--bord);
+  min-height: 150px; padding: 20px 30px; color: var(--texte); border: 1px solid var(--bord);   /* (lot 292) 124 → 150, comme le littoral */
   background:
     radial-gradient(760px 240px at 100% 0%, var(--bj-l1), transparent 62%),
     radial-gradient(640px 220px at 70% 130%, var(--bj-l2), transparent 60%),
