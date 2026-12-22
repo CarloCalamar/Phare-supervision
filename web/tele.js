@@ -227,14 +227,26 @@
      les marque « de fond » (a.fond) ; la télé les retire de l'état qu'elle
      affiche — en-tête, bilans, « À traiter », carte, visite, signal —, ils
      restent dans l'application (Conformité, onglet Alertes). */
-  function pourLeMur(etat) {
-    if (!etat || !Array.isArray(etat.alertes) || !etat.alertes.some(a => a.fond)) return etat;
-    const alertes = etat.alertes.filter(a => !a.fond);
+  // les compteurs et l'état global d'un mur dont la liste d'alertes a changé
+  function recompter(etat, alertes) {
     const vives = alertes.filter(a => !a.acquitte && !a.silence);
     const crit = vives.filter(a => a.gravite === 'critique').length, al = vives.filter(a => a.gravite === 'alerte').length;
     const g = ['ok', 'alerte', 'critique'].includes(etat.global) ? (crit ? 'critique' : (al ? 'alerte' : 'ok')) : etat.global;
     return Object.assign({}, etat, { alertes, global: g,
       compteurs: Object.assign({}, etat.compteurs, { critique: crit, alerte: al, acquittees: alertes.length - vives.length, total: alertes.length }) });
+  }
+  const murs = new WeakMap();   // (un état n'est lu qu'une fois : l'application, l'en-tête et la visite le demandent tour à tour)
+  function pourLeMur(etat) {
+    if (!etat || !Array.isArray(etat.alertes)) return etat;
+    if (murs.has(etat)) return murs.get(etat);
+    let e = etat.alertes.some(a => a.fond) ? recompter(etat, etat.alertes.filter(a => !a.fond)) : etat;
+    // (lot 286, « quand c'est une alerte critique, le point du site en rouge sur la carte ») ce que la télé appelle une panne est
+    // critique au mur, même quand Phare la classe « à surveiller » : la boucle de SW0110 (22/12) disait « Panne en cours » en tête,
+    // mais son site restait orange sur la carte. (Pas un conteneur : il n'a pas de site, et « redémarre en boucle » se dit à part.)
+    const hausse = new Set(lireVisage(e).pannes.filter(x => x.genre !== 'conteneur' && x.a && x.a.gravite !== 'critique').map(x => x.a));
+    if (hausse.size) e = recompter(e, e.alertes.map(a => (hausse.has(a) ? Object.assign({}, a, { gravite: 'critique', graviteDePhare: a.gravite }) : a)));
+    murs.set(etat, e); murs.set(e, e);
+    return e;
   }
 
   /* ---- la télé qui ne reçoit plus rien (03/11) : au-delà d'une minute sans
@@ -475,13 +487,15 @@
      demande) ; le matin, de 8 h à 10 h en semaine, une scène « Cette nuit ». */
   const DUREES = { ensemble: 600000, zone: 12000, focus: 25000, site: 45000, nuit: 30000, docker: 20000 };
   const ENSEMBLE = { cle: 'ensemble', type: 'ensemble', lib: 'Vue d’ensemble' };
+  // (lot 286) pendant une panne, la vue d'ensemble et le plan du site alternent : quarante secondes chacun de leur côté, pas dix minutes
+  const DUREE_ENSEMBLE_PANNE = 40000;
+  const dureeDe = (sc) => (sc.type === 'ensemble' && scenes.some(x => x.type === 'focus') ? DUREE_ENSEMBLE_PANNE : DUREES[sc.type]);
   let scenes = [ENSEMBLE], rang = 0, minuteur = 0, enPause = false, choisie = null, premiereVisite = true, montree = null;
   const sceneCourante = () => choisie || scenes[rang] || ENSEMBLE;
   const vivesTele = (etat) => (etat.alertes || []).filter(a => !a.acquitte && !a.silence);
   // (16/11, « au mur, un toner vide n'est pas un incident ») : l'alerte d'un consommable d'imprimante
   // reste dans « À traiter », mais n'a ni scène à elle dans la visite, ni signal à son arrivée
   const estConsommable = (a) => /^conso-/.test(String(a.type || ''));
-  const kmEntre = (a, b) => Math.hypot((a.lon - b.lon) * 111.32 * Math.cos((a.lat + b.lat) / 360 * Math.PI), (a.lat - b.lat) * 110.57);
   function siteDe(a, sites) {
     // par le nom du site, son sous-réseau, sinon l'adresse visée
     let s = sites.find(x => x.nom === a.cibleSite || x.cidr === a.cibleSite);
@@ -499,48 +513,21 @@
     // le matin, ce qui s'est passé pendant la nuit (ou le week-end)
     const d = new Date();
     if (fenetreMatin(d)) res.push({ cle: 'nuit', type: 'nuit', etat: 'ok', lib: d.getDay() === 1 ? 'Ce week-end' : 'Cette nuit' });
-    // les sites en difficulté, groupés par voisinage (moins de 20 km)
-    const groupes = [];
-    for (const e of lieux.filter(x => x.lieu && x.etat !== 'ok')) {
-      const g = groupes.find(gr => gr.some(x => kmEntre(x.lieu, e.lieu) < 20));
-      if (g) g.push(e); else groupes.push([e]);
+    /* (lot 286, sa demande : « les points de vigilance n'ont que peu d'intérêt ; quand il y a une panne critique, le point du site en
+       rouge sur la carte, la vue comme ça, puis un zoom avec le plan réseau ») Plus de zoom sur les zones en difficulté, ni d'écran
+       par équipement en défaut, ni d'écran Docker (un conteneur arrêté est déjà une panne, avec sa grande fenêtre). Une PANNE
+       seulement : la vue d'ensemble (la panne à gauche, la carte où son site est rouge), puis le plan de son site — un passage par
+       site ; une panne sans site sur la carte (conteneur, page web, serveur du LAN des serveurs) n'a pas de plan. */
+    const parSite = new Set();
+    for (const x of lireVisage(etat).pannes) {
+      const a = x.a; if (!a || !a.cible) continue;
+      const s = siteDe(a, sites); if (!s || parSite.has(s.cidr)) continue;
+      parSite.add(s.cidr);
+      const bat = batimentDe(s, sites);
+      res.push({ cle: 'focus:' + a.cible, type: 'focus', ip: a.cible, site: s, bat, alerte: a, etat: 'critique',
+        lib: nomMachine(a) + ' · ' + (bat.length > 1 && window.PhareSite ? window.PhareSite.nomBatiment(bat) : s.nom) });
     }
-    for (const g of groupes) {
-      // un zoom n'a de sens que sur des lieux distincts ; on compte des sites
-      // (Lycée-KBZ et Golf-KBZ : un point, deux sites ; la DG : un site)
-      const lieuxDistincts = new Set(g.map(e => e.lieu.lon.toFixed(5) + ',' + e.lieu.lat.toFixed(5))).size;
-      if (lieuxDistincts < 2) continue;
-      const nbSites = new Set(g.map(e => batimentDe(e.site, sites)[0].cidr)).size;
-      const commune = g[0].lieu.commune || '';
-      res.push({ cle: 'zone:' + g.map(e => e.site.cidr).sort().join(','), type: 'zone', cidrs: g.map(e => e.site.cidr),
-        etat: g.some(e => e.etat === 'critique') ? 'critique' : 'alerte',
-        lib: (commune ? commune + ' · ' : '') + nbSites + ' sites en difficulté' });
-    }
-    // un équipement en défaut : un seul passage par machine, la plus grave d'abord
-    const parCible = new Map();
-    for (const a of vivesTele(etat)) {
-      if (!a.cible || estConsommable(a)) continue;
-      const s = siteDe(a, sites); if (!s) continue;
-      const c = parCible.get(a.cible);
-      if (!c || (a.gravite === 'critique' && c.a.gravite !== 'critique')) parCible.set(a.cible, { a, s });
-    }
-    // (lot 284) toutes les machines en défaut, même celles qui n'ont pas de place parmi les huit : une panne qui se termine en fait
-    // entrer une neuvième, qui n'est pas un nouvel incident (la télé quittait l'écran calme et son « Rétabli à… » pour elle)
-    res.focusTous = new Set([...parCible.keys()].map(ip => 'focus:' + ip));
-    [...parCible.values()]
-      .sort((x, y) => (y.a.gravite === 'critique') - (x.a.gravite === 'critique') || String(y.a.depuis || '').localeCompare(String(x.a.depuis || '')))
-      .slice(0, 8)
-      .forEach(({ a, s }) => {
-        const bat = batimentDe(s, sites);
-        res.push({ cle: 'focus:' + a.cible, type: 'focus', ip: a.cible, site: s, bat, alerte: a,
-          etat: a.gravite === 'critique' ? 'critique' : 'alerte',
-          lib: nomMachine(a) + ' · ' + (bat.length > 1 && window.PhareSite ? window.PhareSite.nomBatiment(bat) : s.nom) });
-      });
-    // (lot 78) les conteneurs Docker en défaut : une scène à eux — le serveur qui les héberge est dans le réseau
-    // des serveurs, qui n'est pas un site de la carte : il n'a donc pas de scène « en défaut » de machine
-    const alDk = vivesTele(etat).filter(estConteneur);
-    if (alDk.length) res.push({ cle: 'docker', type: 'docker', etat: alDk.some(a => a.gravite === 'critique') ? 'critique' : 'alerte', lib: 'Conteneurs Docker' });
-    return res;
+    res.focusTous = new Set(res.filter(x => x.type === 'focus').map(x => x.cle));    return res;
   }
   // chaque état : la liste des scènes suit (un incident résolu sort de la
   // visite, un nouveau passe aussitôt à l'écran)
@@ -556,7 +543,7 @@
       // (un problème qui revient sans cesse garde son tour, sans passer devant : 05/11 ;
       // pas un switch important, ni une alerte qui devient critique)
       const nouveaux = premiereVisite ? [] : nv.filter(s => {
-        if (s.type !== 'focus' && s.type !== 'docker') return false;
+        if (s.type !== 'focus') return false;
         const x = avant.find(y => y.cle === s.cle);
         if (x) return s.etat === 'critique' && x.etat !== 'critique';
         if (avant.focusTous && avant.focusTous.has(s.cle)) return false;   // (lot 284) déjà là, hors des huit
@@ -565,11 +552,12 @@
       premiereVisite = false;
       if (choisie) { majBandeau(); return; }
       if (cadre.dataset.nuit) { rang = Math.max(0, nv.findIndex(s => s.cle === cour.cle)); return; }   // la nuit, rien ne tourne
-      if (nouveaux.length && !enPause) { jouer(nv.indexOf(nouveaux[0])); return; }
+      // (lot 286) une nouvelle panne : la vue d'ensemble d'abord (la panne, son site rouge sur la carte), le plan ensuite
+      if (nouveaux.length && !enPause) { if (cour.type === 'ensemble' && !choisie) { rang = 0; programmer(dureeDe(ENSEMBLE)); majBandeau(); } else jouer(0); return; }
       const i = nv.findIndex(s => s.cle === cour.cle);
       if (i < 0) { jouer(0); return; }                     // la scène montrée n'a plus lieu d'être
       rang = i;
-      if (!minuteur && nv.length > 1 && !enPause) programmer(DUREES[cour.type]);
+      if (!minuteur && nv.length > 1 && !enPause) programmer(dureeDe(cour));
       majBandeau();
     });
   }
@@ -582,7 +570,7 @@
     if (!actif || !cadre) return;
     rang = ((i % scenes.length) + scenes.length) % scenes.length;
     const sc = sceneCourante();
-    programmer(DUREES[sc.type]);
+    programmer(dureeDe(sc));
     montrer(sc);
   }
   // une scène à l'écran : un fondu rapide de ce qui change, puis la carte se cadre
@@ -724,9 +712,10 @@
     // la barre du temps qui reste : un cran par seconde. Animée en continu
     // (CSS ou Web Animations), elle recalculait le style à CHAQUE image sur le
     // fil principal — 400 fois en 12 s au banc (02/11), pour une barre de 3 px.
-    if (b._cle !== sc.cle + '|' + rang + '|' + !!choisie) {
-      b._cle = sc.cle + '|' + rang + '|' + !!choisie;
-      barreDebut = Date.now(); barreDuree = DUREES[sc.type];
+    // (lot 286 : la durée en fait partie — une panne qui arrive ramène la vue d'ensemble de dix minutes à quarante secondes)
+    if (b._cle !== sc.cle + '|' + rang + '|' + !!choisie + '|' + dureeDe(sc)) {
+      b._cle = sc.cle + '|' + rang + '|' + !!choisie + '|' + dureeDe(sc);
+      barreDebut = Date.now(); barreDuree = dureeDe(sc);
     }
     clearInterval(barreT); barreT = 0;
     majBarre();
@@ -1828,18 +1817,20 @@
   // une partie ne se refait que si ce qu'elle montre a changé (la télé dessine sans carte graphique : pas de repeinture pour rien)
   function poser(cle, box, donnees, faire) { const s = JSON.stringify(donnees); if (sigs[cle] === s || !box) return; sigs[cle] = s; faire(box); }
   let bandeCle = '', bandeNum = 0;
+  const CIEL_BANDE = 140;   // (en unités du paysage, large de 1300 : le bandeau de 38 vh sur 16/9 en demande 128)
   function majBande(force) {
     const b = cadre && cadre.querySelector('.tl-c-bande'); if (!b) return;
-    const m = window.PhareBonjour && window.PhareBonjour.decor ? window.PhareBonjour.decor(visageEtat, 'tlbj' + (bandeNum + 1)) : null;
+    const m = window.PhareBonjour && window.PhareBonjour.decor ? window.PhareBonjour.decor(visageEtat, 'tlbj' + (bandeNum + 1), { ciel: CIEL_BANDE }) : null;
     if (!m) { if (bandeCle !== 'aucun') { bandeCle = 'aucun'; b.querySelector('.tl-c-decor').replaceChildren(); b.dataset.phase = 'jour'; } return; }
     if (!force && m.cle === bandeCle) return;
     bandeCle = m.cle; bandeNum++;
     b.dataset.phase = m.p; if (m.sombre) b.dataset.sombre = '1'; else delete b.dataset.sombre;
     if (m.K) b.dataset.ciel = m.K.type; else delete b.dataset.ciel;
-    // le paysage entier, posé au bas du bandeau (le ciel au-dessus garde la place du texte) ; la vitre et ses gouttes partout
+    // le paysage entier, posé au bas du bandeau ; (lot 286) son ciel monte jusqu'en haut (CIEL_BANDE), le soleil avec : il plafonnait
+    // à mi-hauteur, sous un ciel vide. La vitre et ses gouttes partout
     b.querySelector('.tl-c-decor').innerHTML = m.couches().map(([cls, c]) => cls === '#html' ? c
       : cls === 'bj-vitre' ? `<svg class="bj-vitre" viewBox="0 0 1600 150" preserveAspectRatio="xMidYMid slice" focusable="false">${c}</svg>`
-        : `<svg${cls ? ` class="${cls}"` : ''} viewBox="300 0 1300 150" preserveAspectRatio="xMidYMax meet" focusable="false">${c}</svg>`).join('') + '<div class="bj-grain"></div>';
+        : `<svg${cls ? ` class="${cls}"` : ''} viewBox="300 ${-CIEL_BANDE} 1300 ${150 + CIEL_BANDE}" preserveAspectRatio="xMidYMax slice" focusable="false">${c}</svg>`).join('') + '<div class="bj-grain"></div>';
     b.querySelector('.tl-c-meteo').replaceChildren(...blocMeteo(m, 'tl-me').childNodes);
   }
   function tuilesTele(etat, v) {

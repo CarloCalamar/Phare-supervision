@@ -609,3 +609,18 @@
 .tl-pourquoi[data-etat="ok"], .tl-pourquoi.tl-deux span,
 .tl-vp-depuis, .tl-vp-carte .tl-vp-effet, .tl-vp-autre span, .tl-l-titre small, .tl-l-txt span, .tl-l-droite, .tl-l-reste, .tl-l-vide { color: var(--tl-second); }
 .tl-c-ret .tl-c-doux { font-size: 2.2vh; }
+
+/* (lot 286, « ça c'est moche le réseau du site, tout s'entremêle ») la cascade du réseau tient dans sa colonne : chaque niveau
+   décalait de 32 px et la carte d'un switch ne rétrécissait pas (la ligne « 10.10.6.234 · SNMP v2c · v3 prête », insécable,
+   lui imposait 338 px) — SW0603 à Penanros, deux niveaux plus bas, passait 60 px sous la colonne des équipements, coupé. */
+.tele .tl-focus .ps-chaine .ps-enfants { margin-left: 8px; padding-left: 12px; }
+.tele .tl-focus .ps-chaine .ps-enfants > .ps-n::after { left: -12px; width: 9px; }
+.tele .tl-focus .ps-chaine :is(.ps-n, .ps-enfants, .plan-sw, .psw-ouvrir, .ps-n-bornes, .ps-tuile, .ps-tuiles) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.tele .tl-focus .ps-chaine :is(.psw-ip, .psw-modele, .ps-branche) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tele .tl-focus .ps-chaine .psw-tete > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* (lot 286) un nuage blanc passait derrière « soleil 9 h 04 → 17 h 26 », écrit en clair (22/12, thème sombre) : un halo de la
+   couleur du ciel autour des textes du bandeau. Le bandeau est figé : l'ombre n'est dessinée qu'une fois (et à la minute, l'heure). */
+.tl-c-bande .tl-c-txt { text-shadow: 0 0 .5vh rgb(255 255 255 / .6), 0 0 1.4vh rgb(255 255 255 / .4); }
+.tl-c-bande[data-sombre] .tl-c-txt { text-shadow: 0 .1vh .35vh rgb(8 20 45 / .6), 0 0 1.4vh rgb(8 20 45 / .45); }
+.tl-c-bande .tl-me-txt span { color: var(--bj-encre-douce); }

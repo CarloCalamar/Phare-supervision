@@ -386,17 +386,19 @@
     }
     return s;
   }
-  function sceneLittoral(p, h, id, K) {
+  // (lot 286) « haut » : la hauteur de ciel ajoutée au-dessus du paysage (la télé, dont le bandeau est haut : sans elle, le soleil
+  // plafonnait à mi-hauteur, « pas très haut dans le ciel ») ; l'arc du soleil et de la lune y monte d'autant
+  function sceneLittoral(p, h, id, K, haut = 0) {
     const S = SOLEIL, nuit = p === 'nuit', allume = lampe(h, S), u = (nm) => `url(#${id}-${nm})`;
     const typ = K ? K.type : 'clair', gris = !!(K && K.couvert), force = K ? K.force : 0;
     const tt = (h - S.lever) / (S.coucher - S.lever), leve = tt >= 0 && tt <= 1;
     const r = p === 'jour' ? 17 : 22;
     // le soleil sur son arc (il se lève derrière les collines, se couche dans la mer) ; couché, sa lueur reste sur l'horizon
-    const sx = Math.round(820 + borne(tt, 0, 1) * 395), sy = leve ? Math.round(116 - Math.pow(Math.sin(Math.PI * tt), .7) * 88) : 118;
+    const sx = Math.round(820 + borne(tt, 0, 1) * 395), sy = leve ? Math.round(116 - Math.pow(Math.sin(Math.PI * tt), .7) * (88 + haut * .7)) : 118;
     // soleil couché, la lune à sa vraie place (l'est à gauche, le sud au milieu, l'ouest à droite), avec sa vraie phase
     const L = leve ? null : luneEn(instant(h), LAT, LON), lv = !!L && L.alt > -.5, mr = 13;
     const mx = lv ? Math.round(borne(1017 + L.az * 3, 560, 1600)) : 0;
-    const my = lv ? Math.round(112 - 92 * Math.pow(Math.max(0, Math.sin(L.alt * Math.PI / 180)), .8)) : 0;
+    const my = lv ? Math.round(112 - (92 + haut * .7) * Math.pow(Math.max(0, Math.sin(L.alt * Math.PI / 180)), .8)) : 0;
     const horizon = (x) => Math.min(110, RA.haut(x), RB.haut(x), RC.haut(x));
     // le chemin de lumière sur l'eau : sous le soleil levé, ou sous la lune (selon sa phase) ; rien sous un ciel couvert
     const ax = leve ? sx : mx, vis = gris ? 0 : leve ? borne((horizon(sx) - (sy - r)) / (2 * r), 0, 1)
@@ -427,7 +429,7 @@
       + `<path d="${RH.forme}" style="fill:var(--bj-pre)" opacity=".55"/></g><path d="${RC.forme}" fill="${u('modele')}"/>`
       + `<path d="${HAIES_C}" style="fill:var(--bj-haie)"/>` + ferme(allume) + `<path d="${ARBRES_C}" style="fill:var(--bj-haie)"/>`;
     const voile = { couvert: .16, brouillard: .58, bruine: .2, pluie: .26, averse: .12, orage: .3, neige: .22 }[typ] || 0;
-    if (voile) loin += `<rect x="0" y="0" width="1600" height="111" fill="${u('gris')}" opacity="${voile}"/>`;
+    if (voile) loin += `<rect x="0" y="${-haut}" width="1600" height="${111 + haut}" fill="${u('gris')}" opacity="${voile}"/>`;
     loin += `<rect x="-20" y="110" width="1680" height="50" fill="${u('mer')}"/><path class="bj-horizon6" d="M-20 110.4H1660" fill="none"/>`
       + '<path d="M560 112.6C640 109 760 107.4 860 108.2C920 108.8 960 110 990 112.6Z" style="fill:var(--bj-sable)"/>'
       + '<path class="bj-bord-plage" d="M572 112.2C650 110.4 760 109.4 860 110.1C920 110.6 958 111.4 982 112.3" fill="none"/>'
@@ -437,7 +439,7 @@
       + '<path class="bj-strates" d="M1292 130C1320 125 1350 123 1378 125M1332 141C1372 134 1420 132 1460 134M1404 117C1432 114 1468 113 1498 115M1522 127C1552 125 1582 127 1612 131M1478 146C1510 142 1560 142 1600 146" fill="none"/>'
       + '<path d="M1446 96.4C1426 99 1406 104 1386 108C1370 111 1356 116 1344 121" fill="none" stroke-width="1.3" stroke-linecap="round" stroke-dasharray="4 2.4" style="stroke:var(--bj-chemin)" opacity=".8"/>'
       + `<path class="bj-herbe" d="${RF.ligne}" fill="none"/>` + AJONCS + maison6(allume) + tour6(allume) + PINS
-      + (voile > .2 ? `<rect x="1150" y="0" width="490" height="160" fill="${u('voile-d')}" opacity="${n2((voile - .18) * .5)}"/>` : '');   // la falaise s'efface un peu, sans bord
+      + (voile > .2 ? `<rect x="1150" y="${-haut}" width="490" height="${160 + haut}" fill="${u('voile-d')}" opacity="${n2((voile - .18) * .5)}"/>` : '');   // la falaise s'efface un peu, sans bord
     const fond = dFond + `<g class="bj-px" data-k=".25">${loin}</g><g class="bj-px" data-k="1">${pres}</g>`;
     // ce qui bouge, par-dessus
     const dVie = '<defs>'
@@ -449,7 +451,9 @@
       + '<stop offset=".25" style="stop-color:var(--bj-ecume)"/><stop offset=".86" style="stop-color:var(--bj-ecume)"/><stop offset="1" style="stop-color:var(--bj-ecume);stop-opacity:0"/></linearGradient></defs>';
     // le ciel : les étoiles et l'étoile filante par nuit claire ; des nuages plats, gris et nombreux si le temps se couvre
     let ciel = nuit && !gris ? etoiles(typ === 'clair' ? 1 : .5) + (typ === 'clair' ? `<g class="bj-filante"><path d="M0 0L-64 -17" stroke="${u('filante')}" stroke-width="1.6" stroke-linecap="round"/></g>` : '') : '';
-    const BEAU = [[760, 30, 150], [1300, 16, 88], [606, 54, 84]];
+    // (lot 286) à la télé, les nuages du beau temps quittent la gauche, où s'écrivent l'état, l'heure et la météo : deux d'entre
+    // eux passaient derrière « soleil 9 h 04 → 17 h 26 », écrit en blanc ; ils montent dans le ciel ajouté, à droite
+    const BEAU = haut ? [[1150, -46, 150], [1300, 16, 88], [1500, -78, 84]] : [[760, 30, 150], [1300, 16, 88], [606, 54, 84]];
     const nuages = (liste, k0 = 0) => liste.map(([x, y, w], i) => strate(x, y, w, i + k0)).join('');
     // un ciel couvert : de longues nappes plates en deux tons (un plafond, plutôt que des nuages posés), immobiles
     const nappes = (liste) => liste.map(([x, y, w, hh, k]) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${n2(hh / 2)}"/>`
@@ -689,7 +693,7 @@
     edition(oui) { try { edition(oui); } catch (e) { /* idem */ } },
     /* (lot 284) l'écran calme de la télé (tele.js) prend le décor du littoral, à l'heure et au temps qu'il fait : la scène en
        calques (rendue par la télé seulement quand « cle » change, au plus tous les quarts d'heure), l'icône du temps, le soleil */
-    decor(etat, id) {
+    decor(etat, id, opts) {
       try {
         const m = meteoDe(etat || dernier), K = cielDe(m);
         if (m && isFinite(+m.lat) && isFinite(+m.lon) && m.lat !== null && m.lon !== null) { LAT = +m.lat; LON = +m.lon; }
@@ -698,7 +702,7 @@
         const cle = [p, Math.round(h * 4), lampe(h) ? 'phare' : '', sb ? 'sombre' : '', jourDe().toDateString(), LAT, LON,
           K ? [K.code, Math.round(K.vent / 5), Math.round(K.dir / 30), K.temp === null ? '' : Math.round(K.temp)].join(',') : ''].join('|');
         return { cle, p, h, K, sombre: sb, lieu: String((m && m.lieu) || 'Quimper'), soleil: { lever: SOLEIL.lever, coucher: SOLEIL.coucher },
-          icone: badge(p, K), couches: () => sceneLittoral(p, h, id || 'tlbj', K) };
+          icone: badge(p, K), couches: () => sceneLittoral(p, h, id || 'tlbj', K, (opts && +opts.ciel) || 0) };
       } catch (e) { return null; }
     },
     // (bancs d'essai) une heure, un jour (aaaa-mm-jj), un temps ({ code, temp, vent, ventDir } ; null = beau temps), un
