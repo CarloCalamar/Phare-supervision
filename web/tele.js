@@ -1873,7 +1873,12 @@
     box.replaceChildren(...T.map(([lib, n, sous, e, sel, cle]) => {
       const t = noeud('div', 'tl-t'); t.dataset.etat = e;
       const b = cle && document.querySelector(sel + ' .bi-anneau');
-      if (b) { const k = b.cloneNode(true); k.removeAttribute('id'); k.classList.add('tl-t-rond'); k.setAttribute('aria-hidden', 'true'); t.append(k); }
+      if (b) {
+        const k = b.cloneNode(true); k.removeAttribute('id'); k.classList.add('tl-t-rond'); k.setAttribute('aria-hidden', 'true');
+        // (lot 285) le chiffre se règle sur son nombre de chiffres : « 334 » touchait l'anneau
+        const bon = k.querySelector('.ba-bon'); k.dataset.chiffres = String(Math.max(1, (bon ? bon.textContent : '').replace(/\D/g, '').length));
+        t.append(k);
+      }
       else t.append(noeud('strong', 'tl-t-n', n));   // (l'accueil n'a pas encore dessiné son anneau : le chiffre seul)
       t.append(noeud('span', 'tl-t-lib', lib), noeud('span', 'tl-t-sous', sous));
       return t;
@@ -1905,7 +1910,8 @@
       box.replaceChildren(noeud('h3', null, n ? n + ' ' + selon(n, 'point à traiter', 'points à traiter') + (crit ? ', dont ' + crit + ' ' + selon(crit, 'critique', 'critiques') : ', sans urgence') : 'Rien à traiter'));
       const g = noeud('div', 'tl-c-fams');
       for (const [k, mot, e] of fams) { const q = noeud('p', 'tl-c-fam'); q.dataset.etat = e; q.append(noeud('b', null, String(k)), noeud('span', null, mot)); g.append(q); }
-      box.append(g, noeud('p', 'tl-c-pied', n ? 'Le détail est dans Phare, sur l’ordinateur.' : '✓ Aucune alerte en attente.'));
+      // (lot 285) « que les chiffres prennent plus de place ; la mention « le détail est dans Phare », on s'en fout » : retirée
+      box.append(g); if (!n) box.append(noeud('p', 'tl-c-pied', '✓ Aucune alerte en attente.'));
     });
     // rétabli depuis 24 h : une ligne par appareil
     const ret = regrouper(coupuresJour(v).filter(e => e.fin !== null)).sort((a, b) => Math.max(...b.evts.map(e => e.fin)) - Math.max(...a.evts.map(e => e.fin)));
@@ -1928,8 +1934,10 @@
     const moy = ls.length ? ls.reduce((s, x) => s + (+x.disponibilite || 0), 0) / ls.length : null;
     const pire = ls.slice().sort((a, b) => a.disponibilite - b.disponibilite)[0], coup = ls.reduce((s, x) => s + (+x.coupures || 0), 0);
     const seuils = (dd && dd.seuils) || {}, niv = moy == null ? 'ok' : (moy >= (seuils.ok || 99.9) ? 'ok' : (moy >= (seuils.alerte || 99) ? 'alerte' : 'critique'));
-    poser('liaisons', c.querySelector('.tl-c-liaisons'), [ls.length, moy, coup, pire && [pire.nom, pire.disponibilite, pire.coupures], dd && dd.jours], (box) => {
-      box.replaceChildren(noeud('h3', null, ls.length ? 'Liaisons des ' + ls.length + ' sites' : 'Liaisons des sites'));
+    poser('liaisons', c.querySelector('.tl-c-liaisons'), [ls.length, inv.size, moy, coup, pire && [pire.nom, pire.disponibilite, pire.coupures], dd && dd.jours], (box) => {
+      // (lot 285) « 44 sites » à côté du rond « 52 » intriguait : seuls les sites où un routeur est repéré ont une liaison
+      // mesurée (VPN, téléphonie, stockage, liens Asten… n'en ont pas) — on dit « sur 52 »
+      box.replaceChildren(noeud('h3', null, !ls.length ? 'Liaisons des sites' : (inv.size > ls.length ? 'Liaisons de ' + ls.length + ' sites sur ' + inv.size : 'Liaisons des ' + ls.length + ' sites')));
       if (moy == null) { box.append(noeud('p', 'tl-c-doux', dd ? 'Pas encore assez d’historique.' : 'Calcul en cours…')); return; }
       const g = noeud('strong', 'tl-c-grand', pctFr(moy)); g.dataset.etat = niv; box.append(g);
       box.append(noeud('p', 'tl-c-doux', 'disponibles sur ' + (dd.jours || 30) + ' jours · ' + coup + ' ' + selon(coup, 'coupure', 'coupures')));

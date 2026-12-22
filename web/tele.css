@@ -496,22 +496,30 @@
 .tl-t[data-etat="alerte"]::before { background: var(--etat-alerte); }
 .tl-t[data-etat="critique"]::before { background: var(--etat-critique); }
 .tl-t[data-etat="critique"] { box-shadow: inset 0 0 0 2px var(--etat-critique); }
-.tl-t-lib { font-size: 1.8vh; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-faible); }
+/* (lot 285) « police en blanc et plus grande plutôt qu'en gris, on ne voit pas très bien sur la télé » : la couleur du texte (blanc en sombre, encre en clair) */
+.tl-t-lib { font-size: 2.2vh; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texte); }
 .tl-t-n { font-size: 6.4vh; line-height: 1; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.tl-t-sous { font-size: 1.9vh; color: var(--texte-doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-t-sous { font-size: 2.2vh; color: var(--texte); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tl-t[data-etat="alerte"] .tl-t-sous { color: var(--puce-alerte-encre, var(--etat-alerte)); }
 .tl-t[data-etat="critique"] .tl-t-sous { color: var(--etat-critique); font-weight: 700; }
 /* (lot 284, « des petits ronds verts pour les chiffres, comme sur la vue d'ensemble ») l'anneau de la tuile de l'accueil, à gauche :
    ce qui est en ordre en gros, sur le total ; le nom et ce qu'il veut dire à droite. L'anneau porte la couleur : plus de liseré. */
 .tl-t:has(.tl-t-rond) { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; align-content: center; column-gap: 2vh; row-gap: .6vh; padding: 1.3vh 2vh; }
 .tl-t:has(.tl-t-rond)::before { display: none; }
-.tl-t .tl-t-rond, .tl-t .tl-t-rond svg { width: 11vh; height: 11vh; }
+/* (lot 285) tailles tirées du diamètre (--rond) : le trou de l'anneau fait 92/132 du rond (r 52, trait 12) ;
+   le chiffre rapetisse avec son nombre de chiffres (« 334 » touchait l'anneau à 3,6 vh) */
+.tl-t .tl-t-rond { --rond: 11vh; }
+.tl-t .tl-t-rond, .tl-t .tl-t-rond svg { width: var(--rond); height: var(--rond); }
 .tl-t .tl-t-rond { grid-row: 1 / -1; align-self: center; }
-.tl-t:has(.tl-t-rond) .tl-t-lib { grid-column: 2; grid-row: 1; align-self: end; }
-.tl-t:has(.tl-t-rond) .tl-t-sous { grid-column: 2; grid-row: 2; align-self: start; font-size: 2vh; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* (lot 285) en minuscules grasses, sur une ligne : plus lisible de loin, et « BORNES WI-FI » en capitales espacées se coupait en deux */
+.tl-t:has(.tl-t-rond) .tl-t-lib { grid-column: 2; grid-row: 1; align-self: end; font-size: 2.6vh; letter-spacing: 0; text-transform: none; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-t:has(.tl-t-rond) .tl-t-sous { grid-column: 2; grid-row: 2; align-self: start; font-size: 2.4vh; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .tl-t .tl-t-rond .ba-n, .tl-t .tl-t-rond .ba-l { display: none; }
-.tl-t .tl-t-rond .ba-bon { display: block; font-family: var(--police-titre); font-size: 3.6vh; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-.tl-t .tl-t-rond .ba-sur { display: block; margin-top: .3vh; font-size: 1.6vh; font-weight: 600; color: var(--texte-faible); font-variant-numeric: tabular-nums; }
+.tl-t .tl-t-rond .ba-bon { display: block; font-family: var(--police-titre); font-size: calc(var(--rond) * .3); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.tl-t .tl-t-rond[data-chiffres="3"] .ba-bon { font-size: calc(var(--rond) * .24); }
+.tl-t .tl-t-rond[data-chiffres="4"] .ba-bon, .tl-t .tl-t-rond[data-chiffres="5"] .ba-bon { font-size: calc(var(--rond) * .19); }
+.tl-t .tl-t-rond .ba-sur { display: block; margin-top: calc(var(--rond) * .03); font-size: calc(var(--rond) * .16); font-weight: 700; color: var(--texte); font-variant-numeric: tabular-nums; }
+.tl-t .tl-t-rond[data-chiffres="4"] .ba-sur, .tl-t .tl-t-rond[data-chiffres="5"] .ba-sur { font-size: calc(var(--rond) * .13); }
 
 /* trois cartes : à traiter, rétabli depuis 24 h, liaisons sur 30 jours */
 .tl-c-bas { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 1.4vw; min-height: 0; }
@@ -522,9 +530,12 @@
 .tl-c-grand { display: block; font-size: 6.2vh; font-weight: 800; line-height: 1.05; letter-spacing: -.02em; color: var(--etat-ok); font-variant-numeric: tabular-nums; }
 .tl-c-grand[data-etat="alerte"] { color: var(--etat-alerte); }
 .tl-c-grand[data-etat="critique"] { color: var(--etat-critique); }
-.tl-c-fams { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2vh; }
-.tl-c-carte .tl-c-fam { display: grid; grid-template-columns: 3.8vh minmax(0, 1fr); align-items: baseline; margin: .5vh 0; font-size: 2.2vh; line-height: 1.2; }
-.tl-c-fam b { font-size: 3vh; color: var(--etat-alerte); font-variant-numeric: tabular-nums; }
+/* (lot 285) chiffres et lignes en plus grand, à la place de la mention du bas (retirée) */
+.tl-c-fams { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2.4vh; row-gap: 1.4vh; margin-top: 1.2vh; }
+.tl-c-carte.tl-c-atraiter { display: flex; flex-direction: column; }
+.tl-c-atraiter .tl-c-fams { flex: 1 1 auto; min-height: 0; align-content: space-evenly; margin-top: 0; }
+.tl-c-carte .tl-c-fam { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 1.4vh; align-items: center; margin: 0; font-size: 2.7vh; line-height: 1.12; text-wrap: balance; }
+.tl-c-fam b { min-width: 3.4vh; font-size: 5vh; line-height: 1; font-weight: 800; color: var(--etat-alerte); font-variant-numeric: tabular-nums; }
 .tl-c-fam[data-etat="critique"] b { color: var(--etat-critique); }
 .tl-c-carte .tl-c-pied { margin-top: 1.4vh; font-size: 1.9vh; color: var(--texte-faible); }
 .tl-c-carte .tl-c-ret { display: flex; gap: 1.3vh; align-items: flex-start; margin: 0 0 1vh; }
@@ -590,3 +601,11 @@
 /* un retour : les bords de l'écran en vert (tele.js, signalerRetour) */
 .tl-signal[data-etat="ok"] i { background: var(--etat-ok); }
 @media (prefers-reduced-motion: reduce) { .tl-etat::after { animation: none !important; } .tele > .tl-calme { animation: none !important; transition: none !important; } }
+
+/* (lot 285) « on ne voit pas très bien sur la télé » : plus de gris pâle sur l'écran calme et l'écran de panne.
+   Le second plan devient presque blanc en sombre (encre adoucie en clair) ; la hiérarchie tient à la taille et à la graisse. */
+.tele { --tl-second: color-mix(in srgb, var(--texte) 80%, var(--texte-doux)); }
+.tl-c-doux, .tl-c-carte .tl-c-pied, .tl-fr-resume, .tl-fr-grad i, .tl-fr-etiq, .tl-me-txt span,
+.tl-pourquoi[data-etat="ok"], .tl-pourquoi.tl-deux span,
+.tl-vp-depuis, .tl-vp-carte .tl-vp-effet, .tl-vp-autre span, .tl-l-titre small, .tl-l-txt span, .tl-l-droite, .tl-l-reste, .tl-l-vide { color: var(--tl-second); }
+.tl-c-ret .tl-c-doux { font-size: 2.2vh; }
