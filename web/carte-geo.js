@@ -689,6 +689,16 @@
     if (!window.PhareAccueil || !window.PhareAccueil.lieux) return;
     window.PhareAccueil.lieux(etat).then(ls => {
       if (!ls) return;
+      // (lot 287, « identifier le site en défaut direct sans voir tout en orange sur les autres ») au mur, le rouge seul :
+      // un site n'y garde que ses alertes critiques — deux pannes, deux sites rouges —, les autres y sont en ordre
+      // (le détail « à surveiller » reste dans l'application et dans les tuiles de la télé)
+      if (carte.closest('.tele')) {
+        ls = ls.map(e => {
+          if (e.etat === 'ok') return e;
+          const al = e.alertes.filter(a => a.gravite === 'critique');
+          return Object.assign({}, e, { etat: al.length ? 'critique' : 'ok', alertes: al });
+        });
+      }
       const cle = JSON.stringify(ls.map(e => [e.site.cidr, e.etat, e.alertes.length, e.lieu && [e.lieu.lon, e.lieu.lat, e.lieu.exact]]));
       lieux = ls;
       const premiere = !cleLieux;

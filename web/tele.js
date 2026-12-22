@@ -384,7 +384,7 @@
     aCadrer = true;   // et encore après le premier état reçu (entrée par ?tele=1, avant toute donnée)
     recadrage = setInterval(() => { if (window.PhareCarteGeo && sceneCourante().type === 'ensemble') window.PhareCarteGeo.toutVoir(false); }, 600000);
     // la visite : vue d'ensemble d'abord ; un clic sur un site ouvre son plan
-    scenes = [ENSEMBLE]; rang = 0; choisie = null; premiereVisite = true; cadre.dataset.scene = 'ensemble';
+    scenes = [ENSEMBLE]; rang = 0; choisie = null; cadre.dataset.scene = 'ensemble';
     if (window.PhareCarteGeo) window.PhareCarteGeo.surClic = (sites) => choisirSite(sites);
     if (etat) majVisite(etat);
     cadre.classList.add('calme');
@@ -487,10 +487,8 @@
      demande) ; le matin, de 8 h à 10 h en semaine, une scène « Cette nuit ». */
   const DUREES = { ensemble: 600000, zone: 12000, focus: 25000, site: 45000, nuit: 30000, docker: 20000 };
   const ENSEMBLE = { cle: 'ensemble', type: 'ensemble', lib: 'Vue d’ensemble' };
-  // (lot 286) pendant une panne, la vue d'ensemble et le plan du site alternent : quarante secondes chacun de leur côté, pas dix minutes
-  const DUREE_ENSEMBLE_PANNE = 40000;
-  const dureeDe = (sc) => (sc.type === 'ensemble' && scenes.some(x => x.type === 'focus') ? DUREE_ENSEMBLE_PANNE : DUREES[sc.type]);
-  let scenes = [ENSEMBLE], rang = 0, minuteur = 0, enPause = false, choisie = null, premiereVisite = true, montree = null;
+  const dureeDe = (sc) => DUREES[sc.type];
+  let scenes = [ENSEMBLE], rang = 0, minuteur = 0, enPause = false, choisie = null, montree = null;
   const sceneCourante = () => choisie || scenes[rang] || ENSEMBLE;
   const vivesTele = (etat) => (etat.alertes || []).filter(a => !a.acquitte && !a.silence);
   // (16/11, « au mur, un toner vide n'est pas un incident ») : l'alerte d'un consommable d'imprimante
@@ -507,59 +505,31 @@
   const nomMachine = (a) => court(String(a.cibleNom || a.cible || '').split(' · ')[0]);
   // les réseaux du même bâtiment que ce site (le siège : trois VLAN, une adresse)
   const batimentDe = (s, sites) => (window.PhareSite && window.PhareSite.batiment) ? window.PhareSite.batiment(s, sites) : [s];
-  function calculerScenes(etat, lieux) {
+  /* (lot 287, « du coup cette vue plus en détail n'a pas trop d'utilité au final ») La carte d'ensemble ne montre plus que les
+     sites en panne critique, en rouge (carte-geo.js) : elle dit déjà où. Le plan du site et le zoom sur son quartier (lot 286)
+     sont retirés de la visite ; la vue d'ensemble reste, et le matin le résumé de la nuit (son choix du lot 286). Une épingle
+     cliquée ouvre toujours le plan de son site (scène « site »). */
+  function calculerScenes() {
     const res = [ENSEMBLE];
-    const sites = (etat.inventaire && etat.inventaire.sites) || [];
     // le matin, ce qui s'est passé pendant la nuit (ou le week-end)
     const d = new Date();
     if (fenetreMatin(d)) res.push({ cle: 'nuit', type: 'nuit', etat: 'ok', lib: d.getDay() === 1 ? 'Ce week-end' : 'Cette nuit' });
-    /* (lot 286, sa demande : « les points de vigilance n'ont que peu d'intérêt ; quand il y a une panne critique, le point du site en
-       rouge sur la carte, la vue comme ça, puis un zoom avec le plan réseau ») Plus de zoom sur les zones en difficulté, ni d'écran
-       par équipement en défaut, ni d'écran Docker (un conteneur arrêté est déjà une panne, avec sa grande fenêtre). Une PANNE
-       seulement : la vue d'ensemble (la panne à gauche, la carte où son site est rouge), puis le plan de son site — un passage par
-       site ; une panne sans site sur la carte (conteneur, page web, serveur du LAN des serveurs) n'a pas de plan. */
-    const parSite = new Set();
-    for (const x of lireVisage(etat).pannes) {
-      const a = x.a; if (!a || !a.cible) continue;
-      const s = siteDe(a, sites); if (!s || parSite.has(s.cidr)) continue;
-      parSite.add(s.cidr);
-      const bat = batimentDe(s, sites);
-      res.push({ cle: 'focus:' + a.cible, type: 'focus', ip: a.cible, site: s, bat, alerte: a, etat: 'critique',
-        lib: nomMachine(a) + ' · ' + (bat.length > 1 && window.PhareSite ? window.PhareSite.nomBatiment(bat) : s.nom) });
-    }
-    res.focusTous = new Set(res.filter(x => x.type === 'focus').map(x => x.cle));    return res;
+    return res;
   }
-  // chaque état : la liste des scènes suit (un incident résolu sort de la
-  // visite, un nouveau passe aussitôt à l'écran)
+  // chaque état : la liste des scènes suit
   function majVisite(etat) {
-    if (!actif || !window.PhareAccueil || !window.PhareAccueil.lieux) return;
+    if (!actif) return;
     majVisages(etat);   // (lot 284) le visage d'abord : l'en-tête, la nuit et la visite le lisent
     surveillerNouveaux(etat); majEcranNuit(etat); majPanne(etat); majHs(etat); majMini(etat);
-    window.PhareAccueil.lieux(etat).then(ls => {
-      if (!actif || !ls) return;
-      const nv = calculerScenes(etat, ls);
-      const avant = scenes, cour = sceneCourante();
-      scenes = nv;
-      // (un problème qui revient sans cesse garde son tour, sans passer devant : 05/11 ;
-      // pas un switch important, ni une alerte qui devient critique)
-      const nouveaux = premiereVisite ? [] : nv.filter(s => {
-        if (s.type !== 'focus') return false;
-        const x = avant.find(y => y.cle === s.cle);
-        if (x) return s.etat === 'critique' && x.etat !== 'critique';
-        if (avant.focusTous && avant.focusTous.has(s.cle)) return false;   // (lot 284) déjà là, hors des huit
-        return !(s.alerte && s.alerte.retours >= 3 && !s.alerte.important);
-      });
-      premiereVisite = false;
-      if (choisie) { majBandeau(); return; }
-      if (cadre.dataset.nuit) { rang = Math.max(0, nv.findIndex(s => s.cle === cour.cle)); return; }   // la nuit, rien ne tourne
-      // (lot 286) une nouvelle panne : la vue d'ensemble d'abord (la panne, son site rouge sur la carte), le plan ensuite
-      if (nouveaux.length && !enPause) { if (cour.type === 'ensemble' && !choisie) { rang = 0; programmer(dureeDe(ENSEMBLE)); majBandeau(); } else jouer(0); return; }
-      const i = nv.findIndex(s => s.cle === cour.cle);
-      if (i < 0) { jouer(0); return; }                     // la scène montrée n'a plus lieu d'être
-      rang = i;
-      if (!minuteur && nv.length > 1 && !enPause) programmer(dureeDe(cour));
-      majBandeau();
-    });
+    const nv = calculerScenes(), cour = sceneCourante();
+    scenes = nv;
+    if (choisie) { majBandeau(); return; }
+    if (cadre.dataset.nuit) { rang = Math.max(0, nv.findIndex(s => s.cle === cour.cle)); return; }   // la nuit, rien ne tourne
+    const i = nv.findIndex(s => s.cle === cour.cle);
+    if (i < 0) { jouer(0); return; }                     // la scène montrée n'a plus lieu d'être
+    rang = i;
+    if (!minuteur && nv.length > 1 && !enPause) programmer(dureeDe(cour));
+    majBandeau();
   }
   function programmer(duree) {
     clearTimeout(minuteur); minuteur = 0;

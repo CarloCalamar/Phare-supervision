@@ -154,6 +154,8 @@
 .tl-carte > .cg-carte { height: 100%; min-height: 0; }
 .tele .cg-outils { display: none; }
 .tele .cg-legende { font-size: 18px; padding: 9px 16px; gap: 6px 20px; }
+/* (lot 287) au mur, la carte n'a plus d'orange (carte-geo.js) : la légende non plus */
+.tele .cg-legende .acc-l[data-etat="alerte"] { display: none; }
 .tele .cg-balise { width: 40px; height: 40px; transform: translate(-50%, -50px); font-size: 17px; }
 .tele .cg-balise[data-groupe] { width: 46px; height: 46px; transform: translate(-50%, -57px); font-size: 19px; }
 /* (19 px et 34 px d'interligne : les mêmes que la mesure des places, carte-geo.js) */
