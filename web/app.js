@@ -6994,7 +6994,14 @@ function chargerPrefsCompte() {
       const d = await r.json();
       if (!d || !d.compte || !d.graphes || typeof d.graphes !== 'object') return null;
       prefsCompte = { graphes: d.graphes, ronds: Array.isArray(d.ronds) ? d.ronds.filter(x => typeof x === 'string') : [], vues: (d.vues && typeof d.vues === 'object' && !Array.isArray(d.vues)) ? d.vues : {},
-        chiffres: Array.isArray(d.chiffres) ? d.chiffres.filter(x => typeof x === 'string') : [] };   // (lot 188) les chiffres du haut de Sécurité
+        chiffres: Array.isArray(d.chiffres) ? d.chiffres.filter(x => typeof x === 'string') : [],   // (lot 188) les chiffres du haut de Sécurité
+        prenom: typeof d.prenom === 'string' ? d.prenom : '' };   // (lot 281) le prénom choisi pour le « Bonjour » de l'accueil
+      // (lot 281) le prénom choisi dans ce navigateur passe au compte, s'il n'en a pas encore
+      const prenomLoc = prenomLocal();
+      if (!prefsCompte.prenom && prenomLoc) {
+        prefsCompte.prenom = prenomLoc;
+        if (await envoyerPrefs({ prenom: prenomLoc })) { try { localStorage.removeItem('phare-prenom'); } catch (e) { } }
+      }
       const local = prefsLocales(), aVerser = {};
       for (const ip of Object.keys(local)) if (!(ip in prefsCompte.graphes) && local[ip] && Object.keys(local[ip]).length) aVerser[ip] = local[ip];
       if (Object.keys(aVerser).length) {
@@ -7042,6 +7049,17 @@ function vuePrefs(page, valeur) {
     envoyerPrefs({ vues: { [page]: valeur } }).then(ok => { if (!ok) local(); });
   } else local();
   return valeur;
+}
+/* (lot 281) le prénom choisi pour le « Bonjour » de l'accueil (bonjour.js) : '' = celui de l'annuaire. Au nom du compte, comme
+   les vues ; sans compte, dans ce navigateur (« phare-prenom »). prenomPrefs() le lit, prenomPrefs(valeur) le change. */
+function prenomLocal() { try { return localStorage.getItem('phare-prenom') || ''; } catch (e) { return ''; } }
+function prenomPrefs(valeur) {
+  if (valeur === undefined) return prefsCompte ? (prefsCompte.prenom || '') : prenomLocal();
+  const v = String(valeur).replace(/\s+/g, ' ').trim().slice(0, 30);
+  const local = () => { try { if (v) localStorage.setItem('phare-prenom', v); else localStorage.removeItem('phare-prenom'); } catch (e) { /* tant pis : le choix vaut pour cette page */ } };
+  if (prefsCompte) { prefsCompte.prenom = v; envoyerPrefs({ prenom: v }).then(ok => { if (!ok) local(); }); }
+  else local();
+  return v;
 }
 /* (lot 143) les ronds de la vue d'ensemble, dans l'ordre (accueil.js) : [] = ceux par défaut. Au nom du compte, comme les
    graphes ; sans compte, dans ce navigateur (« phare-ronds »). */

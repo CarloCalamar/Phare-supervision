@@ -188,8 +188,12 @@ l'exploitant dans le journal.
   simple, sans autre usage. Son mot de passe est gardé dans `donnees/config-assistant.json` (ou `config.json`),
   lisible par son seul propriétaire. L'essai de l'assistant vérifie votre compte **et** le compte de service.
 - **Exiger la connexion plus tard** (assistant terminé sans cocher la case) : `"auth": { "actif": true }` dans
-  `config.json`, puis redémarrez Phare. Une case laissée vide dans l'assistant n'éteint pas ce que `config.json` allume. Les choix de chacun (graphes, ronds de la vue d'ensemble, chiffres de Sécurité, présentation des pages) sont gardés
-par compte (`donnees/preferences.json`).
+  `config.json`, puis redémarrez Phare. Une case laissée vide dans l'assistant n'éteint pas ce que `config.json` allume. Les choix de chacun (graphes, ronds de la vue d'ensemble, chiffres de Sécurité, présentation des pages, décor et
+prénom de l'encart « Bonjour ») sont gardés par compte (`donnees/preferences.json`).
+- **Météo de l'encart « Bonjour »** : le serveur lit le temps qu'il fait chez Open-Meteo (service gratuit, sans clé ni
+  compte) tous les quarts d'heure ; il lui faut une sortie HTTPS vers `api.open-meteo.com`. Le lieu se règle dans
+  `config.json` : `"meteo": { "actif": true, "lieu": "Quimper", "latitude": 47.996, "longitude": -4.102 }` (Quimper par
+  défaut) ; `"actif": false` coupe la lecture. Les navigateurs n'appellent rien d'extérieur.
 
 ## 9. HTTPS
 

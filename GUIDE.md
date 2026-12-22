@@ -66,9 +66,15 @@ dans l'ordre du menu.
 
 ### Vue d'ensemble (1) — le premier coup d'œil
 
+- **L'encart « Bonjour »**, tout en haut : le salut et votre prénom, la date, le temps qu'il fait à Quimper et la
+  phrase qui résume la situation. Deux décors au choix : **Littoral** (la côte, le phare, le soleil et la lune à leur
+  vraie place, la pluie, la brume, l'orage ou la neige quand il en fait) ou **Épuré** (une carte sobre aux couleurs
+  de l'heure). Le prénom vient de l'annuaire ; à défaut, ou pour en changer, tapez-le dans « Personnaliser
+  l'accueil ». La météo est lue par le serveur tous les quarts d'heure (Open-Meteo) ; sans elle, l'encart reste au
+  beau temps.
 - **Les ronds**, en haut : pour chaque famille, le nombre de machines « en ordre / total ». Le bouton
-  « Personnaliser les ronds » permet d'en ajouter, d'en retirer ou de les déplacer, jusqu'à 8. Le choix est gardé
-  par compte.
+  « Personnaliser l'accueil » permet d'en ajouter, d'en retirer ou de les déplacer, jusqu'à 8, et de choisir le décor
+  de l'encart et le prénom. Ces choix sont gardés par compte.
 - **Les sites** : l'état de chaque site.
 - **À traiter** : les alertes qui n'ont pas encore été prises en charge.
 - **Suivi rapproché** : les machines épinglées, chacune avec ses mesures : mémoire, processeur et disque d'un

@@ -21,8 +21,8 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.82'
-$script:DATE_VERSION = '2026-12-17'
+$script:VERSION_PHARE = '2.83'
+$script:DATE_VERSION = '2026-12-22'
 $Racine = $PSScriptRoot
 
 # (lot 197) LA DÉMONSTRATION (moteur/Demo.ps1) : un parc inventé, ses données à part (donnees-demo/, jamais mêlées à
@@ -141,6 +141,9 @@ $Partage.Bibliotheques = '{"conteneurs":[]}'
 $Partage.BibliothequesResume = $null
 # (lot 178) les tâches planifiées (hôte Docker, serveurs DHCP, travaux de Phare), servies par /api/taches
 $Partage.Taches = '{"groupes":[]}'
+# (lot 281) le temps qu'il fait, lu par la collecte (Open-Meteo) : son résumé pour /api/sante (lu, code, raison d'un raté) —
+# déclaré ici : le fil web, en mode strict, refuse une clé absente
+$Partage.Meteo = $null
 $Partage.TachesCompte = $null
 # (lot 179) la conformité Wi-Fi des sites UniFi : le détail (/api/wifi-conformite), le site modèle choisi, « Relire maintenant »
 $Partage.WifiConformite = '{}'
@@ -1703,6 +1706,48 @@ if ($muettes.Count) {
                 $r.ms = [int]([datetime]::UtcNow - $t0).TotalMilliseconds
                 foreach ($x in $cts, $rep, $h, $gest) { if ($x) { try { $x.Dispose() } catch {} } }
             }
+            return $r
+        }
+        # (lot 281, 22/12 : l'encart « Bonjour » de l'accueil, « que ça reprenne la météo de Quimper aussi en temps réel ») LE
+        # TEMPS QU'IL FAIT, lu tous les quarts d'heure chez Open-Meteo (service gratuit, sans clé ni compte ; ses relevés
+        # changent au quart d'heure) par un ouvrier AUTONOME. Seul le serveur l'appelle : les navigateurs n'appellent rien
+        # d'extérieur. Réglage facultatif « meteo » de config.json : actif (vrai par défaut), lieu, latitude, longitude (Quimper
+        # par défaut). Une lecture ratée est refaite 5 minutes plus tard ; la précédente reste montrée deux heures, puis plus
+        # de météo (l'encart reste au beau temps). En démonstration, un temps fixe, sans appel. L'ouvrier rend
+        # @{ ok; cause; code; temp; vent; ventDir; nuages; releve }.
+        # (Get-ValeurConfig vit dans Auth.ps1, que la collecte ne charge pas : la section par $section, StrictMode coupé ici)
+        $sMeteo = & $section 'meteo'
+        $meteoActive = -not ($sMeteo -and $sMeteo.actif -eq $false)
+        $meteoLieu = if ($sMeteo -and $sMeteo.lieu) { [string]$sMeteo.lieu } else { 'Quimper' }
+        $meteoLat = 47.996; $meteoLon = -4.102
+        try { if ($sMeteo -and $null -ne $sMeteo.latitude -and $null -ne $sMeteo.longitude) { $meteoLat = [double]$sMeteo.latitude; $meteoLon = [double]$sMeteo.longitude } } catch {}
+        if ([math]::Abs($meteoLat) -gt 90 -or [math]::Abs($meteoLon) -gt 180) { $meteoLat = 47.996; $meteoLon = -4.102 }
+        $invM = [Globalization.CultureInfo]::InvariantCulture
+        $meteoUrl = 'https://api.open-meteo.com/v1/forecast?latitude=' + $meteoLat.ToString($invM) + '&longitude=' + $meteoLon.ToString($invM) +
+            '&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m&timezone=Europe%2FParis'
+        $meteoEnVol = $null; $prochaineMeteo = [datetime]::MinValue; $meteoPub = $null; $meteoLuLe = $null; $meteoCause = ''
+        if ($Demo) {
+            $meteoPub = [ordered]@{ code = 2; temp = 9.5; vent = 18; ventDir = 250; nuages = 45; releve = ''; lu = (Get-Date).ToString('o'); lieu = $meteoLieu; lat = $meteoLat; lon = $meteoLon }
+            $Partage.Meteo = [ordered]@{ lu = $meteoPub.lu; code = 2; temp = 9.5; cause = $null }
+        }
+        $travailMeteo = {
+            param($Url, $DelaiSec)
+            $r = @{ ok = $false; cause = ''; code = $null; temp = $null; vent = $null; ventDir = $null; nuages = $null; releve = '' }
+            try {
+                $c = (Invoke-RestMethod -Uri ([string]$Url) -TimeoutSec ([int]$DelaiSec) -Headers @{ 'User-Agent' = 'Phare (supervision)' }).current
+                if ($null -eq $c -or $null -eq $c.weather_code) { $r.cause = 'réponse sans le temps actuel' }
+                else {
+                    $r.code = [int]$c.weather_code
+                    if ($null -ne $c.temperature_2m) { $r.temp = [math]::Round([double]$c.temperature_2m, 1) }
+                    if ($null -ne $c.wind_speed_10m) { $r.vent = [math]::Round([double]$c.wind_speed_10m, 1) }
+                    if ($null -ne $c.wind_direction_10m) { $r.ventDir = [int][math]::Round([double]$c.wind_direction_10m) }
+                    if ($null -ne $c.cloud_cover) { $r.nuages = [int][math]::Round([double]$c.cloud_cover) }
+                    $r.releve = [string]$c.time
+                    $r.ok = ($r.code -ge 0 -and $r.code -le 99)
+                    if (-not $r.ok) { $r.cause = "code de temps inconnu ($($r.code))" }
+                }
+            }
+            catch { $r.cause = (([string]$_.Exception.Message) -replace '\s+', ' ').Trim() }
             return $r
         }
         # Un serveur « de production » (carte « Serveurs » de l'accueil) : un type de
@@ -5688,6 +5733,37 @@ if ($muettes.Count) {
                         } catch {}
                     }
                 }
+                # (lot 281) LE TEMPS QU'IL FAIT ($travailMeteo) : tous les quarts d'heure ; une lecture ratée, refaite 5 minutes après
+                if ($meteoEnVol -and ($meteoEnVol.async.IsCompleted -or $maintenant -gt $meteoEnVol.echeance)) {
+                    $lecM = $null
+                    if ($meteoEnVol.async.IsCompleted) {
+                        try { $oM = $meteoEnVol.ps.EndInvoke($meteoEnVol.async); if ($oM -and $oM.Count) { $lecM = $oM[0] } } catch {}
+                        try { $meteoEnVol.ps.Dispose() } catch {}
+                    }
+                    else { try { $null = $meteoEnVol.ps.BeginStop($null, $null) } catch {} }
+                    $meteoEnVol = $null
+                    if ($lecM -and $lecM.ok) {
+                        $meteoPub = [ordered]@{ code = $lecM.code; temp = $lecM.temp; vent = $lecM.vent; ventDir = $lecM.ventDir; nuages = $lecM.nuages; releve = [string]$lecM.releve
+                            lu = $maintenant.ToString('o'); lieu = $meteoLieu; lat = $meteoLat; lon = $meteoLon }
+                        $meteoLuLe = $maintenant; $meteoCause = ''
+                    }
+                    else {
+                        $meteoCause = if ($lecM -and $lecM.cause) { [string]$lecM.cause } else { 'pas de réponse en 40 s' }
+                        $prochaineMeteo = $maintenant.AddMinutes(5)
+                        if ($meteoPub -and $meteoLuLe -and ($maintenant - $meteoLuLe).TotalHours -gt 2) { $meteoPub = $null }
+                    }
+                    # le résumé pour /api/sante : de quoi voir, sans connexion, que la météo arrive (ou pourquoi elle manque)
+                    $Partage.Meteo = [ordered]@{ lu = $(if ($meteoLuLe) { $meteoLuLe.ToString('o') } else { $null }); code = $(if ($meteoPub) { $meteoPub.code } else { $null })
+                        temp = $(if ($meteoPub) { $meteoPub.temp } else { $null }); cause = $(if ($meteoCause) { $meteoCause } else { $null }) }
+                }
+                if (-not $meteoEnVol -and $meteoActive -and -not $Demo -and $maintenant -ge $prochaineMeteo) {
+                    $prochaineMeteo = $maintenant.AddMinutes(15)
+                    try {
+                        $psM = & $nouveauTravail $travailMeteo
+                        $null = $psM.AddArgument($meteoUrl).AddArgument(12)
+                        $meteoEnVol = @{ ps = $psM; async = $psM.BeginInvoke(); echeance = $maintenant.AddSeconds(40) }
+                    } catch { $meteoCause = (([string]$_.Exception.Message) -replace '\s+', ' ').Trim() }
+                }
                 # les machines apparues depuis 24 heures, recomptées chaque minute
                 if (($maintenant - $dernierCompteNeuves).TotalSeconds -ge 60) {
                     $dernierCompteNeuves = $maintenant; $borneN = $maintenant.AddHours(-24); $nN = 0
@@ -6512,6 +6588,10 @@ if ($muettes.Count) {
                 $etat = [ordered]@{
                     organisation = $Config.organisation
                     genere       = (Get-Date).ToString('o')
+                    # (lot 281) le temps qu'il fait (Open-Meteo, tous les quarts d'heure) pour l'encart « Bonjour » ; $null sinon,
+                    # et la raison du dernier raté (rien quand tout va bien)
+                    meteo        = $meteoPub
+                    meteoCause   = $(if ($meteoCause) { $meteoCause } else { $null })
                     demo         = [bool]$Demo
                     decouvertePause = [bool]$pauseDecouverte
                     machinesVersion = [int]$Partage.MachinesVersion
@@ -7747,7 +7827,8 @@ try {
                     $utilJ = $util -replace '[^\w.@\\ -]', ''
                     if ($res.ok) {
                         $jeton = New-JetonSession
-                        $sessions[(Get-CleSession $jeton)] = @{ nom = [string]$res.nom; identifiant = [string]$res.identifiant; expire = (Get-Date).AddHours($dureeSessionH); depuis = (Get-Date).ToString('o') }
+                        $sessions[(Get-CleSession $jeton)] = @{ nom = [string]$res.nom; identifiant = [string]$res.identifiant; expire = (Get-Date).AddHours($dureeSessionH); depuis = (Get-Date).ToString('o')
+                            prenom = [string]$res.prenom }   # (lot 281) le givenName de l'annuaire, pour le « Bonjour » de l'accueil
                         Save-SessionsPhare -Sessions $sessions -Chemin $cheminSessions
                         Set-CookieSession -Contexte $ctx -Jeton $jeton -DureeSec ($dureeSessionH * 3600)
                         Add-JournalHttp "Connexion de $($res.nom) ($($res.identifiant)) depuis $ipCli"
@@ -7806,7 +7887,9 @@ try {
                     while ($demandesTele.Count -gt 10) { $demandesTele.RemoveAt(0) }
                 }
                 # (l'organisation et le groupe : pour l'écran de connexion)
+                # (lot 281) prenom : celui de l'annuaire (vide pour une session ouverte avant, ou un compte sans prénom)
                 $m = [ordered]@{ authActive = $authActive; lectureProtegee = $lectureProtegee; connecte = [bool]$session; nom = $(if ($session) { $session.nom } else { $null }); lectureLibre = $libreIci
+                    prenom = $(if ($session -and $session.Contains('prenom')) { [string]$session.prenom } else { '' })
                     organisation = [string](Get-ValeurConfig (Get-ValeurConfig $Config 'organisation' $null) 'nom' '')
                     groupe = $(if ($authActive) { [string](Get-ValeurConfig $sAuth 'groupe' '') } else { '' }) }
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($m | ConvertTo-Json -Compress))) -Type $typesMime['.json']
@@ -7914,12 +7997,14 @@ try {
                             if ($nomsP -contains 'ronds') { $null = Set-PreferencesRonds -Comptes $prefsComptes -Identifiant $idP -Ronds $qP.ronds }
                             if ($nomsP -contains 'vues') { $null = Set-PreferencesVues -Comptes $prefsComptes -Identifiant $idP -Vues $qP.vues }   # (lot 178)
                             if ($nomsP -contains 'chiffres') { $null = Set-PreferencesChiffres -Comptes $prefsComptes -Identifiant $idP -Chiffres $qP.chiffres }   # (lot 188)
+                            if ($nomsP -contains 'prenom') { $null = Set-PreferencesPrenom -Comptes $prefsComptes -Identifiant $idP -Prenom $qP.prenom }   # (lot 281)
                             $repP = [ordered]@{ ok = $true; enregistre = (Save-PreferencesComptes -Comptes $prefsComptes -Chemin $cheminPrefs) }
                         }
                     }
                 }
                 else { $repP = [ordered]@{ compte = [string]$session.nom; graphes = (Get-PreferencesGraphes -Comptes $prefsComptes -Identifiant $idP); ronds = (Get-PreferencesRonds -Comptes $prefsComptes -Identifiant $idP); vues = (Get-PreferencesVues -Comptes $prefsComptes -Identifiant $idP)
-                    chiffres = (Get-PreferencesChiffres -Comptes $prefsComptes -Identifiant $idP) } }   # (lot 188)
+                    chiffres = (Get-PreferencesChiffres -Comptes $prefsComptes -Identifiant $idP)   # (lot 188)
+                    prenom = (Get-PreferencesPrenom -Comptes $prefsComptes -Identifiant $idP) } }   # (lot 281) le prénom choisi pour l'accueil ('' = celui de l'annuaire)
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repP | ConvertTo-Json -Depth 6 -Compress))) -Type $typesMime['.json'] -Code $codeP
             }
             elseif ($chemin -eq '/api/notifications') {
@@ -8403,7 +8488,8 @@ try {
                     # (lot 117) les baux DHCP reçus : le nombre d'adresses, et par serveur l'heure du dernier envoi
                     dhcp = $Partage.Dhcp
                     # (lot 118) les versions lues dans les conteneurs, et celles à risque
-                    versionsConteneurs = $Partage.VersionsConteneurs; bibliotheques = $Partage.BibliothequesResume } | ConvertTo-Json -Depth 4
+                    versionsConteneurs = $Partage.VersionsConteneurs; bibliotheques = $Partage.BibliothequesResume
+                    meteo = $Partage.Meteo } | ConvertTo-Json -Depth 4   # (lot 281) le temps qu'il fait : dernière lecture, code, raison d'un raté
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes($s)) -Type $typesMime['.json']
             }
             else {

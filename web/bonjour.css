@@ -1,0 +1,391 @@
+/* Phare — l'encart « Bonjour » de la vue d'ensemble (lot 281, 22/12/2026 ; voir bonjour.js).
+
+   L'en-tête de l'accueil (.ac-tete : titre, date, phrase d'état, « Personnaliser l'accueil ») devient l'encart, son décor
+   un SVG derrière le texte (plusieurs calques). Deux décors, au choix de chacun : bj-s6 = « Littoral », bj-s10 = « Épuré,
+   ondes tissées » (les numéros des planches de maquettes du 18/12). Sur l'encart :
+     data-phase = aube | jour | soir | nuit (le vrai lever et le vrai coucher du soleil à Quimper) ;
+     data-sombre = thème sombre ;
+     data-ciel = le temps qu'il fait (Open-Meteo, lu par le serveur) : clair, eclaircies, couvert, brouillard, bruine,
+                 pluie, averse, orage, neige.
+   Tout ce qui bouge est en transformations et opacités, sur ses propres calques (mesuré sans carte graphique : la pluie
+   n'ajoute que quelques points de processeur à la page) ; « réduire les animations » arrête tout. */
+
+/* les encres par défaut sur une règle faible : la nuit et le thème sombre (.bj[data-…]) les remplacent */
+.bj { --bj-encre: #0f1d3a; --bj-encre-douce: #34425f; }
+#vueEnsemble .ac-tete.bj {
+  position: relative; isolation: isolate; overflow: hidden;
+  flex-direction: column; flex-wrap: nowrap; align-items: flex-start; justify-content: center; gap: 12px;
+  min-height: 154px; padding: 24px 34px; border-radius: 20px;
+  color: var(--bj-encre); background: var(--bj-ciel);
+  border: 1px solid var(--bj-cadre, transparent);
+}
+#vueEnsemble .bj .ac-titre { column-gap: 14px; row-gap: 5px; }
+#vueEnsemble .bj .ac-titre h1 {
+  font-family: var(--police-titre); font-size: 32px; line-height: 1.12; font-weight: 700; letter-spacing: -.022em;
+  color: var(--bj-encre);
+}
+#vueEnsemble .bj .ac-date { color: var(--bj-encre-douce); font-size: 13.5px; font-weight: 500; }
+#vueEnsemble .bj .ve-phrase {
+  background: color-mix(in srgb, var(--fond-carte) 88%, transparent);
+  border-color: color-mix(in srgb, var(--fond-carte) 70%, transparent);
+}
+#vueEnsemble .bj .ve-perso-bt {
+  background: color-mix(in srgb, var(--fond-carte) 80%, transparent);
+  border-color: color-mix(in srgb, var(--fond-carte) 60%, transparent);
+}
+/* en édition, le bouton garde l'allure « enfoncé » de l'accueil, quel que soit le décor (plus fort que les règles des décors) */
+#vueEnsemble .ac-tete.bj .ve-perso-bt:hover, #vueEnsemble .ac-tete.bj .ve-perso-bt[aria-pressed="true"] {
+  border-color: var(--etiq-info-bord); color: var(--etiq-info); background: var(--etiq-info-fond);
+}
+/* la phrase d'état garde son liseré d'alerte sur l'encart */
+#vueEnsemble .bj .ve-phrase[data-etat="alerte"] { border-color: color-mix(in srgb, var(--etat-alerte) 45%, var(--bord)); }
+#vueEnsemble .bj .ve-phrase[data-etat="critique"] { border-color: color-mix(in srgb, var(--etat-critique) 55%, var(--bord)); }
+.bj-decor { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.bj-decor > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* « — vue d'ensemble » : dit par un lecteur d'écran après le « Bonjour », sans se voir */
+.bj-pour-lecteur { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ------------------------------------------------------------ les réglages de l'encart (en mode « Personnaliser l'accueil ») */
+/* une petite barre juste sous l'encart (pas dedans : l'encart ne change pas de taille, son décor ne bouge pas) */
+#vueEnsemble .bj-reglages {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; align-self: flex-start; max-width: 100%;
+  margin: -8px 0 0 18px; padding: 7px 10px 7px 14px; border-radius: 14px; font-size: 12.5px; color: var(--texte);
+  background: var(--fond-carte); border: 1px solid var(--bord);
+}
+#vueEnsemble .bj-reglages[hidden] { display: none; }
+.bj-r-groupe { display: inline-flex; align-items: center; gap: 6px; }
+.bj-r-lib { font-weight: 600; color: var(--texte-faible); }
+.bj-r-choix { display: inline-flex; padding: 2px; border-radius: 999px; border: 1px solid var(--bord); background: var(--fond); }
+.bj-r-choix button {
+  font: inherit; font-weight: 600; padding: 3px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--texte-doux); cursor: pointer;
+}
+.bj-r-choix button[aria-pressed="true"] { background: var(--etiq-info-fond); color: var(--etiq-info); box-shadow: inset 0 0 0 1px var(--etiq-info-bord); }
+.bj-r-choix button:focus-visible, .bj-r-prenom:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bj-r-prenom {
+  font: inherit; width: 150px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--bord); background: var(--fond); color: var(--texte);
+}
+.bj-r-prenom[aria-invalid="true"] { border-color: var(--etat-critique); }
+.bj-r-note { color: var(--texte-faible); }
+.mode-tele .bj-reglages { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bj *, .bj *::before, .bj *::after { animation: none !important; }
+  .bj-px { transition: none; }
+}
+/* sur un téléphone, l'encart se resserre */
+@media (max-width: 700px) {
+  #vueEnsemble .ac-tete.bj { min-height: 120px; padding: 18px 20px; }
+  #vueEnsemble .bj .ac-titre h1 { font-size: 25px; }
+}
+
+/* ------------------------------------------------------------ pièces communes du décor */
+.bj-etoiles circle { fill: #fff; animation: bj-scintille 4s ease-in-out infinite; }
+.bj-oiseaux path { fill: none; stroke: var(--bj-oiseau); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.bj-oiseaux > g { animation: bj-plane 6s ease-in-out infinite alternate; }
+/* le faisceau qui s'attarde puis balaie d'un coup, la lampe qui s'allume à son passage, les tirets de la mer qui filent */
+.bj-rai { transform-box: view-box; opacity: var(--bj-fa); animation: bj-balaie 12s ease-in-out infinite; }
+.bj-lueur { opacity: var(--bj-lu); transform-box: fill-box; transform-origin: center; animation: bj-lueur 12s ease-in-out infinite; }
+.bj-flots path { animation: bj-flot linear infinite; }
+.bj-scint path { fill: var(--bj-o2, #fff); opacity: .55; transform-box: fill-box; transform-origin: center; animation: bj-eclat 5s ease-in-out infinite; }
+.bj-px { transition: transform 1.1s cubic-bezier(.16, .8, .3, 1); }
+.bj-grain {
+  position: absolute; inset: 0; pointer-events: none; opacity: .055;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+@keyframes bj-tourne { to { transform: rotate(360deg); } }
+@keyframes bj-flotte { from { transform: translateX(-7px); } to { transform: translateX(7px); } }
+@keyframes bj-scintille { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+@keyframes bj-plane { from { transform: translate(0, 0); } to { transform: translate(14px, -5px); } }
+@keyframes bj-ondule { from { transform: translate(-22px, 3px); } to { transform: translate(22px, -3px); } }
+@keyframes bj-eclat { 0%, 100% { transform: scale(.6); opacity: .25; } 50% { transform: scale(1); opacity: .7; } }
+@keyframes bj-balaie { 0%, 34% { transform: scaleX(1); } 46% { transform: scaleX(.03); } 50% { transform: scaleX(-.2); } 54% { transform: scaleX(.03); } 66%, 100% { transform: scaleX(1); } }
+@keyframes bj-lueur { 0%, 40%, 60%, 100% { opacity: var(--bj-lu); transform: scale(1); } 50% { opacity: 1; transform: scale(1.35); } }
+@keyframes bj-flot { to { stroke-dashoffset: calc(var(--bj-pas) * -1px); } }
+
+/* ------------------------------------------------------------ 6 · littoral : trois collines nues et le moulin, la baie, la falaise du phare ; le soleil et la lune réels, la météo réelle */
+/* encre : sombre sur le ciel clair du jour, blanche sinon ; --bj-tamis = le voile léger sous le texte (aucun bord) ;
+   --bj-g1, --bj-g2 = le gris du ciel quand le temps se couvre ; --bj-pluie, --bj-brume, --bj-g-* = la pluie, la brume, les gouttes sur la vitre */
+.bj-s6 {
+  --bj-tour: #ffffff; --bj-bande: #5563f0; --bj-fer: #1f2547; --bj-coque: #2a335a; --bj-voile: #ffffff; --bj-fa: 0; --bj-lu: 0;
+  --bj-pluie: rgba(240, 245, 255, .95); --bj-neige: #ffffff; --bj-brume: rgba(236, 240, 246, .82);
+  --bj-g-coeur: rgba(255, 255, 255, .2); --bj-g-bord: rgba(14, 24, 50, .44); --bj-g-eclat: .9;
+}
+.bj-s6[data-phase="jour"] {
+  --bj-ciel: linear-gradient(180deg, #6fb2f2 0%, #a2cff8 50%, #d9eeff 100%);
+  --bj-lumiere: rgba(255, 236, 180, .85); --bj-astre: #ffe38c; --bj-reflet: .6;
+  --bj-colline-a: #a9c8de; --bj-colline-b: #93c3a6; --bj-colline-c: #86bf7e; --bj-moulin: #f7f5ef; --bj-moulin-toit: #4a557a;
+  --bj-sable: #f2e6c4; --bj-chemin: #efe2bd; --bj-g1: #8a97a8; --bj-g2: #c3ccd6; --bj-nuage-gris: rgba(104, 117, 136, .46);
+  --bj-mer-h: #69ade6; --bj-mer-b: #2a6fb6; --bj-ecume: #ffffff;
+  --bj-falaise-h: #5d78a8; --bj-falaise-b: #2b416f; --bj-herbe: #86c493; --bj-roc: #34497a; --bj-ajonc: #3f7d52; --bj-fleur: #ffd54a; --bj-pin: #2f5e4a;
+  --bj-tour-ombre: rgba(36, 48, 110, .17); --bj-vitre: #cfe3f7; --bj-mur: #f6f8fd; --bj-toit: #34406e; --bj-fenetre: #2b3566;
+  --bj-nuage: rgba(255, 255, 255, .92); --bj-oiseau: #2c3a60;
+  --bj-encre: #0f1d3a; --bj-encre-douce: #22335a; --bj-n1: #4f5bd5; --bj-n2: #8b5cf6;
+  --bj-tamis: rgba(236, 246, 255, .5); --bj-tamis-mi: rgba(236, 246, 255, .2);
+}
+.bj-s6[data-phase="aube"] {
+  --bj-ciel: linear-gradient(180deg, #5d55c6 0%, #b98ad0 40%, #ef9fbc 68%, #ffd3a4 100%);
+  --bj-lumiere: rgba(255, 216, 160, .9); --bj-astre: #ffe6b8; --bj-reflet: .85;
+  --bj-colline-a: #c99bc4; --bj-colline-b: #a986b6; --bj-colline-c: #9784b6; --bj-moulin: #fbe9e6; --bj-moulin-toit: #4b3d72;
+  --bj-sable: #f6cdb8; --bj-chemin: #f0cfc6; --bj-g1: #6e6884; --bj-g2: #b3a5b7; --bj-nuage-gris: rgba(96, 86, 120, .48);
+  --bj-mer-h: #c69bc9; --bj-mer-b: #6957a6; --bj-ecume: #fff2e8;
+  --bj-falaise-h: #7a5d9c; --bj-falaise-b: #3f3269; --bj-herbe: #a58fbd; --bj-roc: #4a3b73; --bj-ajonc: #4f3f78; --bj-fleur: #ffd36b; --bj-pin: #3e3166;
+  --bj-tour-ombre: rgba(60, 30, 90, .2); --bj-vitre: #e9d8f0; --bj-mur: #fdf0ea; --bj-toit: #3b3062; --bj-fenetre: #3b3062; --bj-bande: #6658e0;
+  --bj-nuage: rgba(255, 238, 230, .88); --bj-oiseau: #3b3062; --bj-voile: #fff3ea; --bj-coque: #3b3062; --bj-fa: .62; --bj-lu: .85;
+  --bj-encre: #ffffff; --bj-encre-douce: rgba(255, 255, 255, .88); --bj-n1: #fff1c4; --bj-n2: #ffc7a8;
+  --bj-tamis: rgba(48, 38, 130, .42); --bj-tamis-mi: rgba(48, 38, 130, .16);
+}
+.bj-s6[data-phase="soir"] {
+  --bj-ciel: linear-gradient(180deg, #3f2f92 0%, #9a56a8 40%, #e0749a 68%, #ffae78 100%);
+  --bj-lumiere: rgba(255, 178, 118, .9); --bj-astre: #ffd29a; --bj-reflet: .9;
+  --bj-colline-a: #b97497; --bj-colline-b: #94618f; --bj-colline-c: #815887; --bj-moulin: #f8dcd4; --bj-moulin-toit: #3a2850;
+  --bj-sable: #f2bba1; --bj-chemin: #e3b0a6; --bj-g1: #5e5577; --bj-g2: #a18a9c; --bj-nuage-gris: rgba(80, 64, 100, .5);
+  --bj-mer-h: #b47ba9; --bj-mer-b: #4a3884; --bj-ecume: #ffe4d2;
+  --bj-falaise-h: #5e4486; --bj-falaise-b: #2d2257; --bj-herbe: #85709f; --bj-roc: #382b5f; --bj-ajonc: #3f2e5f; --bj-fleur: #ffc46a; --bj-pin: #2f2350;
+  --bj-tour-ombre: rgba(50, 20, 80, .24); --bj-vitre: #f3d6e4; --bj-mur: #f7e6e6; --bj-toit: #2e2451; --bj-fenetre: #2e2451; --bj-bande: #6a50d6;
+  --bj-nuage: rgba(255, 216, 202, .82); --bj-oiseau: #2e2451; --bj-voile: #ffe8de; --bj-coque: #2e2451; --bj-fa: .78; --bj-lu: 1;
+  --bj-encre: #ffffff; --bj-encre-douce: rgba(255, 255, 255, .88); --bj-n1: #ffe7a3; --bj-n2: #ffb38a;
+  --bj-tamis: rgba(36, 24, 96, .45); --bj-tamis-mi: rgba(36, 24, 96, .18);
+}
+.bj-s6[data-phase="nuit"] {
+  --bj-ciel: linear-gradient(180deg, #0a1030 0%, #151f58 58%, #243479 100%);
+  --bj-lumiere: rgba(196, 208, 255, .3); --bj-astre: #fff3d4; --bj-reflet: .55;
+  --bj-colline-a: #1d2a68; --bj-colline-b: #19245c; --bj-colline-c: #141d4f; --bj-moulin: #6d76a8; --bj-moulin-toit: #0c1335;
+  --bj-sable: #2c3772; --bj-chemin: #36427e; --bj-g1: #0f1430; --bj-g2: #252c4c; --bj-nuage-gris: rgba(34, 42, 80, .72);
+  --bj-mer-h: #1c2968; --bj-mer-b: #0a1133; --bj-ecume: #c6d0ff;
+  --bj-falaise-h: #152050; --bj-falaise-b: #080d27; --bj-herbe: #26336c; --bj-roc: #0d1538; --bj-ajonc: #0f1842; --bj-fleur: #6f74a8; --bj-pin: #0b1238;
+  --bj-tour: #cdd3f0; --bj-tour-ombre: rgba(4, 8, 30, .38); --bj-vitre: #2a3570; --bj-mur: #9da6d2; --bj-toit: #0c1332; --bj-fenetre: #0c1332; --bj-bande: #4450c8; --bj-fer: #0b1030;
+  --bj-nuage: rgba(56, 72, 132, .7); --bj-voile: #aab4dc; --bj-coque: #0b1030; --bj-fa: 1; --bj-lu: 1;
+  --bj-encre: #f3f6ff; --bj-encre-douce: #c6cdea; --bj-n1: #ffe7a3; --bj-n2: #ffc98a;
+  --bj-tamis: rgba(4, 8, 28, .4); --bj-tamis-mi: rgba(4, 8, 28, .14);
+  --bj-pluie: rgba(196, 208, 240, .7); --bj-brume: rgba(70, 82, 120, .66);
+  --bj-g-coeur: rgba(200, 214, 255, .1); --bj-g-bord: rgba(0, 0, 0, .46); --bj-g-eclat: .62;
+}
+/* le thème sombre, le jour : un vrai ciel de jour (un bleu plus profond que le thème clair), pas un ciel de nuit */
+.bj-s6[data-sombre="1"][data-phase="jour"] {
+  --bj-ciel: linear-gradient(180deg, #1b4a86 0%, #2b66a6 52%, #4a86c2 100%);
+  --bj-lumiere: rgba(255, 232, 170, .5); --bj-astre: #ffe38c; --bj-reflet: .5;
+  --bj-colline-a: #4d7ca0; --bj-colline-b: #3f7a6c; --bj-colline-c: #3f7f55; --bj-moulin: #e4eaf3; --bj-moulin-toit: #1b2b4a;
+  --bj-sable: #a99f80; --bj-chemin: #b3a98b; --bj-g1: #33465c; --bj-g2: #5a6c80; --bj-nuage-gris: rgba(64, 80, 102, .62);
+  --bj-mer-h: #2f6dab; --bj-mer-b: #123e6c; --bj-ecume: #cfe2f7;
+  --bj-falaise-h: #2d4c7a; --bj-falaise-b: #13264a; --bj-herbe: #3f7f66; --bj-roc: #1a2d52; --bj-ajonc: #2a5c44; --bj-fleur: #e6c04f; --bj-pin: #1c4a3b;
+  --bj-tour: #eef2fa; --bj-tour-ombre: rgba(0, 0, 0, .24); --bj-vitre: #9cc0e6; --bj-mur: #dde4f0; --bj-toit: #1b2b4a; --bj-fenetre: #2a3d63; --bj-bande: #5563f0; --bj-fer: #121a36;
+  --bj-nuage: rgba(232, 240, 252, .7); --bj-oiseau: #e2e8f5; --bj-voile: #eef2fa; --bj-coque: #121a36;
+  --bj-encre: #ffffff; --bj-encre-douce: #dbe4f5; --bj-n1: #c3caff; --bj-n2: #e2ccff;
+  --bj-tamis: rgba(6, 18, 44, .55); --bj-tamis-mi: rgba(6, 18, 44, .22);
+}
+.bj-s6[data-sombre="1"][data-phase="aube"] {
+  --bj-ciel: linear-gradient(180deg, #252258 0%, #5a3462 55%, #9a5868 100%);
+  --bj-lumiere: rgba(255, 176, 132, .45); --bj-astre: #ffd2a2; --bj-reflet: .75;
+  --bj-colline-a: #6a4170; --bj-colline-b: #553a60; --bj-colline-c: #483256; --bj-moulin: #e6d6df; --bj-moulin-toit: #1c1530;
+  --bj-sable: #8a6072; --bj-chemin: #8d6a7a; --bj-g1: #262033; --bj-g2: #4c3f4f; --bj-nuage-gris: rgba(66, 50, 78, .6);
+  --bj-mer-h: #5a3d66; --bj-mer-b: #221a40; --bj-ecume: #edc2b8;
+  --bj-falaise-h: #34285a; --bj-falaise-b: #171230; --bj-herbe: #554872; --bj-roc: #221a40; --bj-ajonc: #2a2046; --bj-fleur: #dfae5e; --bj-pin: #1f1838;
+  --bj-tour: #eee4f3; --bj-tour-ombre: rgba(0, 0, 0, .3); --bj-vitre: #9a89b5; --bj-mur: #ddcfdd; --bj-toit: #1c1530; --bj-fenetre: #1c1530; --bj-bande: #5e53d6; --bj-fer: #171230;
+  --bj-nuage: rgba(140, 96, 128, .55); --bj-oiseau: #d6cde6; --bj-voile: #eee4f3; --bj-coque: #171230; --bj-fa: .66; --bj-lu: .9;
+  --bj-encre: #fff4f0; --bj-encre-douce: #e6d4de; --bj-n1: #ffd8a8; --bj-n2: #ffb3c2;
+  --bj-tamis: rgba(16, 12, 38, .5); --bj-tamis-mi: rgba(16, 12, 38, .2);
+}
+.bj-s6[data-sombre="1"][data-phase="soir"] {
+  --bj-ciel: linear-gradient(180deg, #1f1a4c 0%, #56305f 55%, #a24f58 100%);
+  --bj-lumiere: rgba(255, 146, 104, .45); --bj-astre: #ffbe90; --bj-reflet: .78;
+  --bj-colline-a: #66365f; --bj-colline-b: #4d2e55; --bj-colline-c: #40284b; --bj-moulin: #e3cfd6; --bj-moulin-toit: #1a1028;
+  --bj-sable: #875462; --bj-chemin: #8a606c; --bj-g1: #221b2c; --bj-g2: #4a3644; --bj-nuage-gris: rgba(62, 44, 66, .6);
+  --bj-mer-h: #5a3462; --bj-mer-b: #1d1436; --bj-ecume: #f3b8a8;
+  --bj-falaise-h: #2e2050; --bj-falaise-b: #140e2b; --bj-herbe: #4a3a66; --bj-roc: #1e153a; --bj-ajonc: #241a3e; --bj-fleur: #d9a05a; --bj-pin: #1b1232;
+  --bj-tour: #efe2ea; --bj-tour-ombre: rgba(0, 0, 0, .32); --bj-vitre: #9a7ea4; --bj-mur: #dbc8d2; --bj-toit: #1a1028; --bj-fenetre: #1a1028; --bj-bande: #5e48c8; --bj-fer: #140e2b;
+  --bj-nuage: rgba(140, 84, 104, .5); --bj-oiseau: #d6cde6; --bj-voile: #efe2ea; --bj-coque: #140e2b; --bj-fa: .8; --bj-lu: 1;
+  --bj-encre: #fff2ee; --bj-encre-douce: #e4d0d8; --bj-n1: #ffcf9e; --bj-n2: #ffa8a0;
+  --bj-tamis: rgba(14, 10, 34, .5); --bj-tamis-mi: rgba(14, 10, 34, .2);
+}
+.bj-s6[data-sombre="1"][data-phase="nuit"] {
+  --bj-ciel: linear-gradient(180deg, #050a1a 0%, #0b1330 60%, #131d44 100%);
+  --bj-lumiere: rgba(180, 190, 255, .2); --bj-astre: #fff1cf; --bj-reflet: .5;
+  --bj-colline-a: #111b45; --bj-colline-b: #0e173c; --bj-colline-c: #0b1335; --bj-moulin: #4f5788; --bj-moulin-toit: #060a1f;
+  --bj-sable: #1b2452; --bj-chemin: #232d5e; --bj-g1: #070a15; --bj-g2: #141a2c; --bj-nuage-gris: rgba(26, 34, 62, .72);
+  --bj-mer-h: #101a45; --bj-mer-b: #050a1c; --bj-ecume: #8f9ddd;
+  --bj-falaise-h: #0c122f; --bj-falaise-b: #04071a; --bj-herbe: #19224b; --bj-roc: #070c22; --bj-ajonc: #080e29; --bj-fleur: #4d5384; --bj-pin: #060b24;
+  --bj-tour: #b2badd; --bj-tour-ombre: rgba(0, 0, 0, .4); --bj-vitre: #1c2552; --bj-mur: #7e87b4; --bj-toit: #060a1f; --bj-fenetre: #060a1f; --bj-bande: #3b45b0; --bj-fer: #060a1f;
+  --bj-nuage: rgba(40, 54, 100, .6); --bj-voile: #9aa4cf; --bj-coque: #060a1f; --bj-fa: 1; --bj-lu: 1;
+  --bj-encre: #f1f4ff; --bj-encre-douce: #c3cbe6; --bj-n1: #ffe7a3; --bj-n2: #ffc98a;
+  --bj-tamis: rgba(2, 5, 16, .4); --bj-tamis-mi: rgba(2, 5, 16, .14);
+  --bj-brume: rgba(44, 54, 80, .7);
+}
+/* (après la nuit claire, qu'elle remplace en thème sombre) la pluie, la brume et les gouttes du thème sombre */
+.bj-s6[data-sombre="1"] {
+  --bj-pluie: rgba(210, 222, 245, .8); --bj-brume: rgba(88, 102, 126, .66);
+  --bj-g-coeur: rgba(220, 230, 255, .12); --bj-g-bord: rgba(0, 0, 0, .5); --bj-g-eclat: .72;
+}
+/* l'encart reste en colonne (titre, puis phrase), le texte posé sur le ciel ; le voile part de la gauche et s'efface à mi-largeur ;
+   sous lui, le gris du temps qu'il fait (rien par beau temps), puis le ciel de l'heure */
+#vueEnsemble .ac-tete.bj.bj-s6 {
+  border-radius: 22px;
+  background: linear-gradient(90deg, var(--bj-tamis) 0%, var(--bj-tamis-mi) 28%, transparent 52%), var(--bj-gris, linear-gradient(transparent, transparent)), var(--bj-ciel);
+}
+.bj-s6[data-ciel="couvert"] { --bj-g-op: 76%; }
+.bj-s6[data-ciel="bruine"] { --bj-g-op: 84%; }
+.bj-s6[data-ciel="pluie"] { --bj-g-op: 90%; }
+.bj-s6[data-ciel="neige"] { --bj-g-op: 82%; }
+.bj-s6:is([data-ciel="couvert"], [data-ciel="bruine"], [data-ciel="pluie"], [data-ciel="neige"]) {
+  --bj-gris: linear-gradient(180deg, color-mix(in srgb, var(--bj-g1) var(--bj-g-op), transparent), color-mix(in srgb, var(--bj-g2) var(--bj-g-op), transparent));
+}
+.bj-s6[data-ciel="eclaircies"] { --bj-gris: linear-gradient(180deg, color-mix(in srgb, var(--bj-g1) 42%, transparent), transparent 78%); }
+.bj-s6[data-ciel="averse"] { --bj-gris: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--bj-g1) 70%, transparent) 75%); }
+.bj-s6[data-ciel="orage"] { --bj-gris: linear-gradient(180deg, color-mix(in srgb, var(--bj-g1) 72%, #04060c), color-mix(in srgb, var(--bj-g2) 80%, #04060c)); }
+.bj-s6[data-ciel="brouillard"] { --bj-gris: linear-gradient(180deg, color-mix(in srgb, var(--bj-g2) 72%, transparent), color-mix(in srgb, var(--bj-brume) 92%, transparent)); }
+.bj-s6 .bj-vie, .bj-s6 .bj-vitre { will-change: transform; }   /* ce qui bouge sur son propre calque : le paysage n'est jamais redessiné */
+.bj-s6 .bj-salut { font-weight: 500; }
+.bj-s6 .bj-nom { background: linear-gradient(90deg, var(--bj-n1), var(--bj-n2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+#vueEnsemble .bj-s6 .ve-perso-bt { background: rgba(255, 255, 255, .55); border-color: rgba(15, 29, 58, .14); color: var(--bj-encre-douce); }
+#vueEnsemble .bj-s6:is([data-phase="aube"], [data-phase="soir"], [data-phase="nuit"], [data-sombre="1"]) .ve-perso-bt {
+  background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .3); color: #fff;
+}
+#vueEnsemble .bj-s6 .ve-phrase { background: var(--fond-carte); box-shadow: 0 8px 18px -12px rgba(10, 16, 50, .5); }
+#vueEnsemble .bj-s6 .ve-phrase:not([data-etat="alerte"]):not([data-etat="critique"]) { border-color: rgba(15, 29, 58, .1); }
+#vueEnsemble .bj-s6[data-sombre="1"] .ve-phrase:not([data-etat="alerte"]):not([data-etat="critique"]) { border-color: rgba(255, 255, 255, .1); }
+.bj-s6 .bj-etoiles circle { fill: #fff; }
+.bj-strate { fill: var(--bj-nuage); animation: bj-flotte 16s ease-in-out infinite alternate; }
+.bj-horizon6 { stroke: var(--bj-ecume); stroke-width: .8; opacity: .35; }
+.bj-bord-plage { stroke: var(--bj-ecume); stroke-width: .8; opacity: .55; }
+.bj-reflet { fill: var(--bj-astre); opacity: var(--bj-reflet); }
+.bj-reflet rect { transform-box: fill-box; transform-origin: center; animation: bj-miroite 2.4s ease-in-out infinite alternate; }
+.bj-roc { fill: var(--bj-roc); }
+.bj-ecume-bord path { stroke: var(--bj-ecume); stroke-width: 1.4; opacity: .7; animation: bj-ecume 3.4s ease-in-out infinite alternate; }
+.bj-strates { stroke: var(--bj-falaise-b); stroke-width: 1.2; opacity: .45; stroke-linecap: round; }
+.bj-herbe { stroke: var(--bj-herbe); stroke-width: 3.2; stroke-linecap: round; }
+.bj-coque { fill: var(--bj-coque); } .bj-mat { stroke: var(--bj-coque); stroke-width: 1.2; }
+.bj-voile { fill: var(--bj-voile); } .bj-voile2 { fill: var(--bj-voile); opacity: .85; }
+.bj-reflet-bateau { stroke: var(--bj-voile); stroke-width: 1.2; opacity: .3; stroke-linecap: round; }
+.bj-voilier6 { animation: bj-voilier6 200s linear infinite; }
+.bj-ailes { transform-box: view-box; animation: bj-tourne 16s linear infinite; }
+.bj-filante { opacity: 0; animation: bj-filante 13s linear infinite; }
+.bj-s6 .bj-oiseaux path { stroke: var(--bj-oiseau); stroke-width: 1.8; }
+@keyframes bj-miroite { from { transform: scaleX(.6); } to { transform: scaleX(1.2); } }
+@keyframes bj-ecume { from { opacity: .25; } to { opacity: .8; } }
+@keyframes bj-voilier6 { 0% { transform: translateX(640px); opacity: 0; } 6%, 94% { opacity: 1; } 100% { transform: translateX(1180px); opacity: 0; } }
+@keyframes bj-filante { 0%, 84% { opacity: 0; transform: translate(900px, 22px); } 86% { opacity: 1; } 94%, 100% { opacity: 0; transform: translate(1040px, 60px); } }
+/* la lune : la part éclairée, la lumière cendrée de la part sombre, les mers */
+.bj-lune-claire { fill: var(--bj-lune, #fff4d6); }
+.bj-lune-cendre { fill: var(--bj-lune, #fff4d6); opacity: .13; }
+.bj-lune-mers { fill: #8d8fb0; opacity: .22; }
+/* le temps gris : des nappes plates en deux tons, immobiles (un ciel couvert ne dérive pas ; et rien à redessiner), noires sous
+   l'orage ; sous les averses, de gros nuages gris parmi les nuages blancs */
+.bj-nappes .bj-n-haut { fill: var(--bj-nuage-gris); }
+.bj-nappes .bj-n-bas { fill: var(--bj-nuage-gris); opacity: .55; }
+.bj-nappes.bj-noir .bj-n-haut { fill: color-mix(in srgb, var(--bj-nuage-gris) 62%, #05070f); }
+.bj-gros .bj-strate { fill: var(--bj-nuage-gris); animation: none; }
+/* la pluie, la neige : un calque HTML qui glisse d'une tuile, sans fin ; le rideau est penché par le vent (sans bouger) */
+.bj-rideau { position: absolute; inset: -220px -60px; pointer-events: none; }
+.bj-balance { position: absolute; inset: 0; animation: bj-balance 6s ease-in-out infinite alternate; }
+.bj-chute { position: absolute; left: 0; right: 0; bottom: 0; will-change: transform; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bj-chute-120 { top: -120px; animation-name: bj-chute-120; }
+.bj-chute-160 { top: -160px; animation-name: bj-chute-160; }
+.bj-chute svg { display: block; width: 100%; height: 100%; }
+@keyframes bj-chute-120 { to { transform: translateY(120px); } }
+@keyframes bj-chute-160 { to { transform: translateY(160px); } }
+@keyframes bj-balance { from { transform: translateX(-9px); } to { transform: translateX(9px); } }
+/* la brume : des bancs doux (des dégradés, pas de flou) qui dérivent lentement */
+.bj-brume6 {
+  position: absolute; left: -25%; width: 150%; pointer-events: none; will-change: transform;
+  background:
+    radial-gradient(36% 50% at 20% 50%, var(--bj-brume), transparent 72%),
+    radial-gradient(32% 46% at 55% 56%, var(--bj-brume), transparent 70%),
+    radial-gradient(30% 50% at 86% 46%, var(--bj-brume), transparent 72%);
+  animation: bj-brume6 70s ease-in-out infinite alternate;
+}
+@keyframes bj-brume6 { from { transform: translateX(-7%); } to { transform: translateX(7%); } }
+/* l'orage : l'éclair (le ciel qui s'illumine deux fois de suite) et la foudre, ensemble */
+.bj-eclair6 {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0; will-change: opacity;
+  background: radial-gradient(70% 130% at 74% 0%, rgba(236, 240, 255, .72), rgba(236, 240, 255, .16) 72%);
+  animation: bj-eclair6 11s linear infinite;
+}
+.bj-foudre { fill: #fff6d6; opacity: 0; animation: bj-eclair6 11s linear infinite; }
+@keyframes bj-eclair6 { 0%, 40%, 40.9%, 41.5%, 42.6%, 100% { opacity: 0; } 40.5% { opacity: 1; } 41.9% { opacity: .75; } }
+/* la pluie sur la mer : des ronds qui s'ouvrent et s'effacent */
+.bj-ricochets ellipse {
+  stroke: var(--bj-ecume); stroke-width: .7; opacity: .45;
+  transform-box: fill-box; transform-origin: center; animation: bj-ricochet 1.7s ease-out infinite;
+}
+@keyframes bj-ricochet { 0% { transform: scale(.15); opacity: .85; } 100% { transform: scale(1.25); opacity: 0; } }
+/* la vitre : une goutte = un corps clair au bord sombre (dégradé), un éclat en haut, un reflet en bas ; certaines arrivent
+   (un petit choc), d'autres ruissellent : immobiles un moment, puis elles glissent de plus en plus vite et laissent une traînée.
+   Sans animation, la goutte qui ruisselle reste au bout d'une courte traînée. */
+.bj-g-eclat { fill: #fff; opacity: var(--bj-g-eclat); }
+.bj-g-fond { fill: none; stroke: #fff; stroke-width: .7; stroke-linecap: round; opacity: calc(var(--bj-g-eclat) * .55); }
+.bj-arrivee { transform-box: fill-box; transform-origin: center; animation: bj-arrivee 6s ease-out infinite; }
+.bj-coulee { transform: translateY(19.2px); animation: bj-coule 9s linear infinite; }
+.bj-trainee { transform-box: fill-box; transform-origin: 50% 0; transform: scaleY(.12); opacity: .7; animation: bj-trainee 9s linear infinite; }
+@keyframes bj-arrivee {
+  0% { opacity: 0; transform: scale(.4); } 5% { opacity: 1; transform: scale(1.18); } 9% { transform: scale(1); }
+  80% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1); }
+}
+@keyframes bj-coule {
+  0% { opacity: 0; transform: translateY(0); } 8% { opacity: 1; }
+  38% { transform: translateY(0); animation-timing-function: cubic-bezier(.62, 0, .9, .55); }
+  80% { opacity: 1; transform: translateY(160px); } 81%, 100% { opacity: 0; transform: translateY(160px); }
+}
+@keyframes bj-trainee {
+  0%, 38% { transform: scaleY(0); animation-timing-function: cubic-bezier(.62, 0, .9, .55); }
+  80% { opacity: .7; transform: scaleY(1); } 100% { opacity: 0; transform: scaleY(1); }
+}
+/* l'icône : la pluie, la bruine, la neige y tombent doucement */
+.bj-badge .bj-b-pluie { animation: bj-b-pluie 1.3s linear infinite; }
+@keyframes bj-b-pluie { 0% { transform: translateY(-1.2px); opacity: 0; } 35% { opacity: 1; } 100% { transform: translateY(1.6px); opacity: 0; } }
+
+/* en édition, sur le paysage : la petite aide et « Revenir aux ronds par défaut » prennent l'encre de l'heure */
+#vueEnsemble .bj-s6 .ve-perso-aide { color: var(--bj-encre-douce); }
+#vueEnsemble .bj-s6 .ve-perso-raz { color: var(--bj-encre); text-decoration: underline; }
+
+/* ------------------------------------------------------------ 10 · épuré, ondes tissées */
+/* la carte de l'épuré : l'icône et le titre à gauche, la phrase à droite ; deux lavis teintés par l'heure, sans liseré */
+#vueEnsemble .ac-tete.bj.bj-s10 {
+  flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 28px;
+  min-height: 124px; padding: 20px 30px; color: var(--texte); border: 1px solid var(--bord);
+  background:
+    radial-gradient(760px 240px at 100% 0%, var(--bj-l1), transparent 62%),
+    radial-gradient(640px 220px at 70% 130%, var(--bj-l2), transparent 60%),
+    var(--fond-carte);
+}
+/* le titre en grille : son encombrement = titre + bouton, ou la date, pas les trois bout à bout (sinon la phrase passe à la
+   ligne) ; une date plus longue (le temps qu'il fait) élargit la 2e colonne, le bouton reste collé au titre */
+#vueEnsemble .bj-s10 .ac-titre { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; }
+#vueEnsemble .bj-s10 .ac-titre .ac-date { grid-column: 1 / -1; }
+#vueEnsemble .bj-s10 .ac-titre h1 { color: var(--texte); font-size: 30px; }
+#vueEnsemble .bj-s10 .ac-date { color: var(--texte-faible); }
+#vueEnsemble .bj-s10 .ve-phrase { background: var(--fond-carte); }
+#vueEnsemble .bj-s10 .ve-phrase:not([data-etat="alerte"]):not([data-etat="critique"]) { border-color: var(--bord); }
+#vueEnsemble .bj-s10 .ve-perso-bt:not(:hover):not([aria-pressed="true"]) { background: var(--fond-carte); border-color: var(--bord); }
+.bj-s10 .bj-salut { font-weight: 600; }
+.bj-s10 .bj-nom { background: linear-gradient(90deg, var(--bj-n1), var(--bj-n2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* les couleurs de l'heure : orange et rose à l'aube, bleu ciel et violet le jour, orange et rouge le soir, indigo la nuit */
+.bj-s10 { --bj-l1: rgba(56, 189, 248, .13); --bj-l2: rgba(168, 85, 247, .1); --bj-o1: #38bdf8; --bj-o2: #6366f1; --bj-o3: #a855f7; --bj-n1: #0284c7; --bj-n2: #7c3aed; }
+.bj-s10[data-phase="aube"] { --bj-l1: rgba(251, 146, 60, .14); --bj-l2: rgba(244, 114, 182, .1); --bj-o1: #fb923c; --bj-o2: #f472b6; --bj-o3: #8b5cf6; --bj-n1: #ea580c; --bj-n2: #db2777; }
+.bj-s10[data-phase="soir"] { --bj-l1: rgba(249, 115, 22, .14); --bj-l2: rgba(124, 58, 237, .12); --bj-o1: #f97316; --bj-o2: #e11d48; --bj-o3: #7c3aed; --bj-n1: #ea580c; --bj-n2: #be185d; }
+.bj-s10[data-phase="nuit"] { --bj-l1: rgba(99, 102, 241, .14); --bj-l2: rgba(49, 46, 129, .12); --bj-o1: #818cf8; --bj-o2: #4f46e5; --bj-o3: #312e81; --bj-n1: #4f46e5; --bj-n2: #312e81; }
+.bj-s10[data-sombre="1"] { --bj-l1: rgba(56, 189, 248, .14); --bj-l2: rgba(192, 132, 252, .14); --bj-o1: #7dd3fc; --bj-o2: #818cf8; --bj-o3: #c084fc; --bj-n1: #7dd3fc; --bj-n2: #c4b5fd; }
+.bj-s10[data-sombre="1"][data-phase="aube"] { --bj-l1: rgba(251, 146, 60, .14); --bj-l2: rgba(244, 114, 182, .12); --bj-o1: #fdba74; --bj-o2: #f9a8d4; --bj-o3: #a78bfa; --bj-n1: #fdba74; --bj-n2: #f9a8d4; }
+.bj-s10[data-sombre="1"][data-phase="soir"] { --bj-l1: rgba(249, 115, 22, .14); --bj-l2: rgba(167, 139, 250, .14); --bj-o1: #fb923c; --bj-o2: #fb7185; --bj-o3: #a78bfa; --bj-n1: #fdba74; --bj-n2: #fda4af; }
+.bj-s10[data-sombre="1"][data-phase="nuit"] { --bj-l1: rgba(129, 140, 248, .16); --bj-l2: rgba(99, 102, 241, .12); --bj-o1: #a5b4fc; --bj-o2: #818cf8; --bj-o3: #6366f1; --bj-n1: #c7d2fe; --bj-n2: #a5b4fc; }
+/* l'icône du moment (soleil, aube, lune, ou le temps qu'il fait), pleine, au dégradé de l'heure, avec un reflet */
+.bj-gauche { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.bj-badge {
+  flex: none; width: 60px; height: 60px; border-radius: 18px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #5563f0, #8b5cf6); box-shadow: 0 8px 18px -6px rgba(85, 99, 240, .55);
+}
+.bj-badge svg { width: 34px; height: 34px; fill: none; stroke: #fff; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.bj-badge .bj-b-rayons { transform-box: fill-box; transform-origin: center; animation: bj-tourne 24s linear infinite; }
+.bj-badge .bj-b-plein { fill: #fff; stroke: none; }
+.bj-s10 .bj-badge {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, 0) 52%), linear-gradient(135deg, var(--bj-o1), var(--bj-o2) 55%, var(--bj-o3));
+  box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--bj-o2) 70%, transparent);
+}
+.bj-s10 .bj-scint path { fill: var(--bj-o3); }
+/* chaque onde tissée sur son calque, un peu plus large que l'encart pour onduler sans montrer de bord */
+.bj-s10 .bj-decor > svg.bj-onde-t { left: -24px; width: calc(100% + 48px); will-change: transform; animation: bj-ondule 16s ease-in-out infinite alternate; }
+.bj-s10 .bj-decor > svg.bj-ot2 { animation-duration: 19s; animation-delay: -7s; }
+.bj-s10 .bj-decor > svg.bj-ot3 { animation-duration: 13s; animation-delay: -3s; }
+@media (max-width: 700px) {
+  #vueEnsemble .bj-s10 .ac-titre h1 { font-size: 25px; }
+  .bj-s10 .bj-badge { width: 48px; height: 48px; border-radius: 15px; }
+}

@@ -54,7 +54,8 @@ function Read-SessionsPhare {
             if ($p.Name -notmatch '^[0-9a-f]{64}$') { continue }
             $exp = $null; try { $exp = [datetime]$p.Value.expire } catch {}
             if ($null -eq $exp -or $exp -lt (Get-Date)) { continue }
-            $t[$p.Name] = @{ nom = [string]$p.Value.nom; identifiant = [string]$p.Value.identifiant; expire = $exp; depuis = [string]$p.Value.depuis }
+            # (lot 281) prenom : le givenName lu à la connexion (absent des sessions ouvertes avant : vide)
+            $t[$p.Name] = @{ nom = [string]$p.Value.nom; identifiant = [string]$p.Value.identifiant; expire = $exp; depuis = [string]$p.Value.depuis; prenom = [string]$p.Value.prenom }
         }
     } catch {}
     return $t
@@ -63,7 +64,7 @@ function Save-SessionsPhare {
     param($Sessions, [string]$Chemin)
     try {
         $o = [ordered]@{}
-        foreach ($k in @($Sessions.Keys)) { $s = $Sessions[$k]; if ($s -and $s.expire -gt (Get-Date)) { $o[$k] = [ordered]@{ nom = $s.nom; identifiant = $s.identifiant; expire = $s.expire.ToString('o'); depuis = $s.depuis } } }
+        foreach ($k in @($Sessions.Keys)) { $s = $Sessions[$k]; if ($s -and $s.expire -gt (Get-Date)) { $o[$k] = [ordered]@{ nom = $s.nom; identifiant = $s.identifiant; expire = $s.expire.ToString('o'); depuis = $s.depuis; prenom = [string]$s.prenom } } }
         [IO.File]::WriteAllText("$Chemin.tmp", ($o | ConvertTo-Json -Depth 3)); [IO.File]::Move("$Chemin.tmp", $Chemin, $true)
     } catch {}
 }
@@ -248,7 +249,8 @@ function Set-PreferencesChiffres {
 
 # (lot 178) la PRÉSENTATION choisie pour une page (« taches » : « machine » groupée par machine, ou « tableau ») —
 # les clés et valeurs permises seulement
-$script:PREF_VUES = @{ taches = @('machine', 'tableau'); plan = @('plan', 'branchements') }   # (lot 183) le plan d'un site : la vue d'origine ou « Branchements »
+$script:PREF_VUES = @{ taches = @('machine', 'tableau'); plan = @('plan', 'branchements')   # (lot 183) le plan d'un site : la vue d'origine ou « Branchements »
+    accueil = @('littoral', 'epure') }   # (lot 281) l'encart « Bonjour » de la vue d'ensemble : le littoral (6) ou l'épuré aux ondes tissées (10)
 function Get-VuesPropres {
     param($Vues)
     Set-StrictMode -Off
@@ -259,13 +261,45 @@ function Get-VuesPropres {
     return $propre
 }
 
+# (lot 281) le PRÉNOM choisi pour le « Bonjour » de l'accueil, quand celui de l'annuaire manque (un compte d'administration
+# n'en a souvent pas) ou ne convient pas : des lettres (accents compris), puis lettres, espaces, tirets, points et
+# apostrophes (droite \x27 ou typographique \p{Pf}, cf. plus haut), 30 au plus. Vide = revenir à celui de l'annuaire.
+$script:PREF_MAX_PRENOM = 30
+function Get-PrenomPropre {
+    param($Prenom)
+    if ($Prenom -isnot [string]) { return '' }
+    $p = ($Prenom -replace '\s+', ' ').Trim()
+    if ($p.Length -gt $script:PREF_MAX_PRENOM) { $p = $p.Substring(0, $script:PREF_MAX_PRENOM).Trim() }
+    if ($p -cnotmatch '^[\p{L}\p{M}][\p{L}\p{M} \x27\p{Pf}.-]*$') { return '' }
+    return $p
+}
+function Get-PreferencesPrenom {
+    param([hashtable]$Comptes, [string]$Identifiant)
+    $c = Get-ClePreferences $Identifiant
+    if ($c -and $Comptes.ContainsKey($c) -and $Comptes[$c].Contains('prenom')) { return [string]$Comptes[$c]['prenom'] }
+    return ''
+}
+# rend $false (rien ne change) pour un prénom illisible ; une chaîne vide efface le choix
+function Set-PreferencesPrenom {
+    param([hashtable]$Comptes, [string]$Identifiant, $Prenom)
+    $c = Get-ClePreferences $Identifiant
+    if (-not $c) { return $false }
+    $brut = if ($Prenom -is [string]) { $Prenom.Trim() } else { '' }
+    $p = Get-PrenomPropre $brut
+    if ($brut -and -not $p) { return $false }
+    if (-not $Comptes.ContainsKey($c)) { $Comptes[$c] = [ordered]@{ graphes = [ordered]@{}; ronds = [string[]]@(); vues = [ordered]@{} } }
+    if ($p) { $Comptes[$c]['prenom'] = $p } elseif ($Comptes[$c].Contains('prenom')) { $Comptes[$c].Remove('prenom') }
+    Remove-CompteSansPreferences -Comptes $Comptes -Cle $c
+    return $true
+}
+
 # un compte qui n'a plus rien de choisi est oublié
 function Remove-CompteSansPreferences {
     param([hashtable]$Comptes, [string]$Cle)
     if (-not $Comptes.ContainsKey($Cle)) { return }
     $p = $Comptes[$Cle]
     if (-not $p['graphes'].Count -and -not @($p['ronds'] | Where-Object { $_ }).Count -and -not ($p.Contains('vues') -and $p['vues'].Count) -and
-        -not ($p.Contains('chiffres') -and @($p['chiffres'] | Where-Object { $_ }).Count)) { $Comptes.Remove($Cle) }
+        -not ($p.Contains('chiffres') -and @($p['chiffres'] | Where-Object { $_ }).Count) -and -not ($p.Contains('prenom') -and [string]$p['prenom'])) { $Comptes.Remove($Cle) }
 }
 
 function Get-PreferencesVues {
@@ -316,6 +350,8 @@ function Read-PreferencesComptes {
             $c = Get-ClePreferences $p[0]; if (-not $c) { continue }
             $t[$c] = [ordered]@{ graphes = (Get-GraphesPropres (Get-ValeurConfig $p[1] 'graphes' $null)); ronds = (Get-RondsPropres (Get-ValeurConfig $p[1] 'ronds' $null)); vues = (Get-VuesPropres (Get-ValeurConfig $p[1] 'vues' $null))
                 chiffres = (Get-ChiffresPropres (Get-ValeurConfig $p[1] 'chiffres' $null)) }   # (lot 188)
+            $prL = Get-PrenomPropre (Get-ValeurConfig $p[1] 'prenom' '')   # (lot 281) seulement s'il y en a un
+            if ($prL) { $t[$c]['prenom'] = $prL }
         }
     } catch {}
     return $t

@@ -525,7 +525,8 @@ function Test-IdentifiantsAnnuaire {
             # nom court (sAMAccountName = alice). Si l'adresse de connexion (UPN) d'un compte X commence comme le nom court d'un
             # compte Y, X entrait sous le nom de Y, avec les groupes de Y. On suit l'ordre de l'annuaire : l'UPN exact d'abord ;
             # à défaut, l'UPN implicite (nom court @ domaine de l'annuaire) ; « DOMAINE\nom » : le nom court.
-            $attrsU = @('displayName', 'distinguishedName', 'sAMAccountName', 'userPrincipalName')
+            # (lot 281) givenName : le prénom, pour le « Bonjour » de l'accueil (lu avec le compte de la personne, comme le reste)
+            $attrsU = @('displayName', 'distinguishedName', 'sAMAccountName', 'userPrincipalName', 'givenName')
             $u = @()
             if ($ident -match '^(.+)@([^@]+)$') {
                 $prefU = $Matches[1]; $suffU = $Matches[2].ToLowerInvariant()
@@ -546,6 +547,10 @@ function Test-IdentifiantsAnnuaire {
             $samU = Get-AttributLdap $u[0] 'sAMAccountName'
             $idU = if ($samU) { $samU } else { $court }
             if (-not $nom) { $nom = $idU }
+            # (lot 281) le prénom tel que l'annuaire le donne, sans caractère de contrôle, 40 au plus ; vide s'il n'y en a pas
+            # (un compte d'administration n'en a souvent pas : la page dit alors « Bonjour » tout court, ou le prénom choisi)
+            $prenomU = (([string](Get-AttributLdap $u[0] 'givenName')) -replace '[\x00-\x1f\x7f]', '').Trim()
+            if ($prenomU.Length -gt 40) { $prenomU = $prenomU.Substring(0, 40).Trim() }
             if ($Groupe) {
                 $escG = $Groupe -replace '\\', '\5c' -replace '\(', '\28' -replace '\)', '\29' -replace '\*', '\2a'
                 $g = @(Find-Ldap $cx -Base $base -Filtre "(&(objectCategory=group)(cn=$escG))" -Attributs @('cn'))
@@ -559,7 +564,7 @@ function Test-IdentifiantsAnnuaire {
             # retenue, personne authentifiée et du bon groupe) — la collecte n'a pas de compte de service en production. Sans effet
             # sur la connexion elle-même, qui est acquise.
             if ($Empreintes -and $confU -and -not (Test-AutoritesAJour $Empreintes)) { try { Set-AutoritesLues -Empreintes $Empreintes -Liste (Read-AutoritesLdap -Cx $cx -Configuration $confU) } catch {} }
-            return @{ ok = $true; nom = $nom; identifiant = $idU }
+            return @{ ok = $true; nom = $nom; identifiant = $idU; prenom = $prenomU }
         }
         catch { $derniere = $_.Exception.Message }
         finally { Close-Ldap $cx }

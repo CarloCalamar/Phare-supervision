@@ -45,8 +45,13 @@
     const d = etat.genere ? new Date(etat.genere) : new Date();
     const jour = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
     const org = etat.organisation && etat.organisation.nom;
-    $a('#acDate').textContent = jour.charAt(0).toUpperCase() + jour.slice(1) + ' · ' +
+    const base = jour.charAt(0).toUpperCase() + jour.slice(1) + ' · ' +
       d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + (org ? ' · ' + org : '');
+    // (lot 281) au bout, le temps qu'il fait (« · Quimper 8 °C, bruine légère ») : bonjour.js, d'après etat.meteo ; la date
+    // seule reste dans data-base, pour qu'un essai de l'encart puisse la récrire
+    const el = $a('#acDate');
+    el.dataset.base = base;
+    el.textContent = base + (window.PhareBonjour ? window.PhareBonjour.texteTemps(etat) : '');
   }
 
   /* L'état de chaque site : le pire de ses alertes en attente. */
@@ -1823,7 +1828,8 @@
     btRonds.textContent = '';
     const ic = svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false' });
     ic.append(svgEl('path', { d: enEdition ? 'M5 12.5l4.5 4.5L19 7.5' : 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4' }));
-    btRonds.append(ic, document.createTextNode(enEdition ? 'Terminé' : 'Personnaliser les ronds'));
+    // (lot 281) « Personnaliser l'accueil » : les ronds, et dans l'en-tête l'encart « Bonjour » (son décor, le prénom)
+    btRonds.append(ic, document.createTextNode(enEdition ? 'Terminé' : 'Personnaliser l’accueil'));
     btRonds.setAttribute('aria-pressed', String(enEdition));
   }
   function basculerEdition(oui) {
@@ -1833,7 +1839,8 @@
     libelleBtRonds();
     aideRonds.hidden = !enEdition;
     aideRonds.textContent = appel('prefsDuCompte') ? 'retenu pour votre compte' : 'retenu dans ce navigateur';
-    btRonds.title = enEdition ? 'Cliquez le titre d’un rond pour le remplacer, ✕ pour le retirer, ⠿ pour le déplacer' : '';
+    btRonds.title = enEdition ? 'Cliquez le titre d’un rond pour le remplacer, ✕ pour le retirer, ⠿ pour le déplacer ; l’encart et le prénom se règlent sous la date' : '';
+    if (window.PhareBonjour) window.PhareBonjour.edition(enEdition);   // (lot 281) la rangée « Encart · Prénom » de l'en-tête
     majEdition();
   }
   /* (lot 145, « une animation où on voit vraiment la carte avec le petit rond se déplacer pour changer l'ordre ») chaque
@@ -2090,6 +2097,7 @@
       rendreBilanConteneurs(etat);
       rendreRondsPerso(etat);   // (lot 143) les ronds choisis, dans leur ordre
       rendrePhrase(etat);
+      if (window.PhareBonjour) window.PhareBonjour.rendre(etat);   // (lot 281) l'encart « Bonjour » (rien n'est redessiné si rien ne change)
       rendreEcheances(etat);
       rendreTendance();
       rendreReseau(etat);
@@ -2097,9 +2105,9 @@
       chargerDispo();
       if (!$a('#vueEnsemble').hidden) majCarte(false);
     },
-    // (lot 143) le compte a changé, ou ses choix sont arrivés : les ronds réappliqués
-    ronds() { rendreRondsPerso(dernier); }
+    // (lot 143) le compte a changé, ou ses choix sont arrivés : les ronds réappliqués (lot 281 : et l'encart, son prénom, son décor)
+    ronds() { rendreRondsPerso(dernier); if (window.PhareBonjour) window.PhareBonjour.rendre(dernier); }
   };
-  // (lot 143) les choix du compte, lus dès l'ouverture : les ronds se rangent dès qu'ils arrivent
-  Promise.resolve(appel('chargerPrefsCompte')).then(() => { rendreRondsPerso(dernier); }, () => {});
+  // (lot 143) les choix du compte, lus dès l'ouverture : les ronds se rangent dès qu'ils arrivent (lot 281 : l'encart aussi)
+  Promise.resolve(appel('chargerPrefsCompte')).then(() => { rendreRondsPerso(dernier); if (window.PhareBonjour) window.PhareBonjour.rendre(dernier); }, () => {});
 })();
