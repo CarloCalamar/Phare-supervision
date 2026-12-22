@@ -122,20 +122,38 @@
   // le compte connecté (le « let compte » d'app.js, lu sur /api/moi) ; sans connexion, rien
   const lireCompte = () => { try { return compte; } catch (e) { return null; } };   // eslint-disable-line no-undef
   const PRENOM_OK = /^[\p{L}\p{M}][\p{L}\p{M} '’.-]*$/u;   // la même règle que le serveur (Auth.ps1, Get-PrenomPropre)
-  // un prénom tiré du nom affiché : « Dylan MALHOMME » ou « MALHOMME Dylan » → Dylan ; « Dylan Malhomme » → Dylan ; un nom de
-  // compte (« admin.dm ») n'en donne pas
+  // (22/12, « mon collègue y a marqué Bonjour Admin, alors que c'est admin.ar ») des mots qui ne sont pas des prénoms : un
+  // compte d'administration, de service ou partagé en porte souvent un dans le champ « Prénom » de l'annuaire ou dans son nom
+  // affiché (« Admin AR ») — on ne dit alors que « Bonjour », et chacun tape le sien dans « Personnaliser l'accueil »
+  const PAS_PRENOM = new Set(['admin', 'admins', 'administrateur', 'administratrice', 'administrator', 'adm', 'adm1', 'compte', 'service',
+    'support', 'test', 'tests', 'essai', 'utilisateur', 'user', 'informatique', 'info', 'dsi', 'si', 'technicien', 'technicienne', 'tech',
+    'invite', 'guest', 'root', 'system', 'systeme', 'helpdesk', 'hotline', 'assistance', 'prestataire', 'stagiaire', 'accueil', 'secretariat',
+    'direction', 'sauvegarde', 'backup', 'scan', 'scanner', 'imprimante', 'generique', 'partage', 'commun', 'reseau', 'exploitation', 'local']);
+  const mot = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  // un prénom venu de l'annuaire, s'il en a l'air : des lettres (règle PRENOM_OK), pas de point, aucun mot de la liste
+  const prenomPlausible = (p) => {
+    const v = String(p || '').trim();
+    if (!v || !PRENOM_OK.test(v) || v.includes('.')) return '';
+    return mot(v).split(/[\s-]+/).some(m => PAS_PRENOM.has(m)) ? '' : v;
+  };
+  // un prénom tiré du nom affiché : « Dylan MALHOMME » ou « MALHOMME Dylan » → Dylan ; « Dylan Malhomme » → Dylan ;
+  // « Admin Arnaud ROBERT » → Arnaud (les mots de la liste sont écartés) ; un nom de compte (« admin.dm ») n'en donne pas
   function prenomDuNom(nom) {
-    const mots = String(nom || '').trim().split(/\s+/).filter(Boolean);
-    if (mots.length < 2 || mots.length > 4 || mots.some(m => !PRENOM_OK.test(m) || m.includes('.'))) return '';
+    const brut = String(nom || '').replace(/[()[\]{},;:/|]/g, ' ').trim();
+    if (!brut || /[@\\_\d]/.test(brut)) return '';
+    const mots = brut.split(/\s+/).filter(m => m && /\p{L}/u.test(m));
+    if (mots.length < 2 || mots.length > 5 || mots.some(m => !PRENOM_OK.test(m) || m.includes('.'))) return '';
+    const vrais = mots.filter(m => !PAS_PRENOM.has(mot(m)));
+    if (vrais.length < 2) return '';                     // il ne reste qu'un mot (« Admin AR » → AR) : rien de sûr
     const capitales = (m) => m.length > 1 && m === m.toLocaleUpperCase('fr-FR') && m !== m.toLocaleLowerCase('fr-FR');
-    const autres = mots.filter(m => !capitales(m));
+    const autres = vrais.filter(m => !capitales(m));
     if (!autres.length) return '';                       // tout en capitales : impossible de dire lequel est le prénom
-    return autres.length < mots.length ? autres[0] : mots[0];
+    return autres.length < vrais.length ? autres[0] : vrais[0];
   }
   function prenomAnnuaire() {
     const c = lireCompte();
     if (!c || !c.connecte) return '';
-    return String(c.prenom || '').trim() || prenomDuNom(c.nom);
+    return prenomPlausible(c.prenom) || prenomPlausible(prenomDuNom(c.nom));
   }
   // le prénom de l'encart : celui choisi (« Personnaliser l'accueil »), sinon celui de l'annuaire ; sinon « Bonjour » tout court
   function prenom() {
