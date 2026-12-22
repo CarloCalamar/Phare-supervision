@@ -592,6 +592,11 @@ function rendreParc(liste, titre) {
 }
 
 const NOM_TYPE = { datacenter: 'Datacenter', dmz: 'DMZ', serveurs: 'Serveurs', vpn: 'VPN', wifi: 'Wi-Fi', site: 'Site' };
+// (lot 289-290) « pas un site physique », ou « fait partie de … » s'il est rattaché à un site
+function libelleNonPhysique(s, sites) {
+  const c = s.partieDe && (sites || []).find(x => x.cidr === s.partieDe);
+  return c ? 'fait partie de « ' + c.nom + ' »' : 'pas un site physique';
+}
 function rendreSites(sites, lieux) {
   const ls = lieux || {};
   if (!aChange('sites', [sites, ls])) return;
@@ -612,7 +617,7 @@ function rendreSites(sites, lieux) {
     const nm = document.createElement('span'); nm.className = 'site-nom'; nm.textContent = s.nom;
     const sous = document.createElement('span'); sous.className = 'site-sous';
     // (lot 289) un réseau qui n'est pas un site physique reste dans la liste (pour le rouvrir), signalé comme tel
-    sous.textContent = [s.code, s.cidr, s.nonPhysique ? 'pas un site physique' : ''].filter(Boolean).join(' · ');
+    sous.textContent = [s.code, s.cidr, s.nonPhysique ? libelleNonPhysique(s, sites) : ''].filter(Boolean).join(' · ');
     c1.append(nm);
     // (carte étroite : la colonne « Type » s'efface, le type — sauf un simple site — suit le nom ; accueil.css)
     if (s.type && s.type !== 'site') { const tm = document.createElement('span'); tm.className = 'etiquette site-type-mini t-' + s.type; tm.textContent = NOM_TYPE[s.type] || s.type; nm.append(' ', tm); }
@@ -4322,6 +4327,14 @@ function ouvrirDialogueSite(site) {
   $('#dlgSiteErreur').hidden = true;
   $('#dlgSiteAuto').hidden = !site.nomManuel;
   $('#dlgSiteNonPhysique').checked = !!site.nonPhysique;   // (lot 289)
+  // (lot 290) le site physique dont il fait partie : les sites physiques, sauf lui
+  const selP = $('#dlgSitePartieDe'); selP.textContent = '';
+  const oAucun = document.createElement('option'); oAucun.value = ''; oAucun.textContent = '— aucun, il reste à part —'; selP.append(oAucun);
+  for (const x of sitesInventaire().filter(x => x && x.cidr && x.cidr !== site.cidr && !x.nonPhysique).slice().sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'))) {
+    const o = document.createElement('option'); o.value = x.cidr; o.textContent = x.nom + ' (' + x.cidr + ')'; selP.append(o);
+  }
+  selP.value = site.partieDe || '';
+  $('#dlgSitePartie').hidden = !site.nonPhysique;
   $('#voile').hidden = false;
   $('#dlgSite').hidden = false;
   setTimeout(() => { $('#dlgSite').classList.add('ouvert'); $('#voile').classList.add('ouvert'); $('#dlgSiteNom').focus(); $('#dlgSiteNom').select(); }, 10);
@@ -4344,8 +4357,12 @@ function envoyerRenommage(nom) {
     if (nom) { s.nom = nom; s.nomManuel = true; sitesRenommes.set(s.cidr, { nom, le: Date.now() }); } else { s.nomManuel = false; sitesRenommes.delete(s.cidr); }
   }
   // (lot 289) « ce n'est pas un site physique » : envoyé seulement s'il change
-  const np = $('#dlgSiteNonPhysique').checked;
-  if (np !== !!s.nonPhysique) { envoyerCommande({ type: 'site-physique', cidr: s.cidr, physique: !np, par: operateurMemorise() }); s.nonPhysique = np; }
+  // (lot 290) et le site dont il fait partie
+  const np = $('#dlgSiteNonPhysique').checked, pd = np ? $('#dlgSitePartieDe').value : '';
+  if (np !== !!s.nonPhysique || pd !== (s.partieDe || '')) {
+    envoyerCommande({ type: 'site-physique', cidr: s.cidr, physique: !np, partieDe: pd, par: operateurMemorise() });
+    s.nonPhysique = np; if (pd) s.partieDe = pd; else delete s.partieDe;
+  }
   fermerDialogueSite();
   if (sitePlanCourant && sitePlanCourant.cidr === s.cidr) { sitePlanCourant = s; rendrePlanSite(); }
   empreintes['sites'] = null;   // forcer le redessin du tableau des sites
@@ -4362,13 +4379,14 @@ if ($('#dlgSiteForm')) {
     envoyerRenommage(nom === siteARenommer.nom ? null : nom);
   });
   $('#dlgSiteAuto').onclick = () => envoyerRenommage('');
+  $('#dlgSiteNonPhysique').onchange = () => { $('#dlgSitePartie').hidden = !$('#dlgSiteNonPhysique').checked; };   // (lot 290)
   $('#dlgSiteAnnuler').onclick = fermerDialogueSite;
   $('#dlgSiteFermer').onclick = fermerDialogueSite;
   document.addEventListener('keydown', (ev) => {
     if ($('#dlgSite').hidden) return;
     if (ev.key === 'Escape') { ev.preventDefault(); fermerDialogueSite(); return; }
     if (ev.key !== 'Tab') return;
-    const f = [...$('#dlgSite').querySelectorAll('button, input')].filter(x => !x.disabled && x.offsetParent !== null);
+    const f = [...$('#dlgSite').querySelectorAll('button, input, select')].filter(x => !x.disabled && x.offsetParent !== null);
     if (!f.length) return;
     const premier = f[0], dernier = f[f.length - 1];
     if (ev.shiftKey && document.activeElement === premier) { ev.preventDefault(); dernier.focus(); }
@@ -6243,7 +6261,7 @@ function rendrePlanSite() {
   // la ligne sous le nom : sous-réseau(x), nature, adresse
   const reseaux = [...new Set(eqs.map(m => m.cidr).filter(c => c && !cidrs.has(c)))];
   $('#planMeta').textContent = [(s.dc ? 'routeur Orange ' + String(s.cidr).replace(/\/32$/, '') : (planBatiment ? membres.length + ' réseaux · ' + membres.map(x => x.cidr).join(' · ') : s.cidr) + (reseaux.length ? ' + ' + reseaux.join(', ') : '')),
-    s.dc ? 'Datacenter ' + ((dcI && dcI.role) || '') : (NOM_TYPE[s.type] || s.type), s.pole || '', ou ? (ou.exact ? '⌖ ' + ou.texte : ou.texte) : '', s.nonPhysique ? 'pas compté parmi les sites physiques' : ''].filter(Boolean).join(' · ');   // (lot 289)
+    s.dc ? 'Datacenter ' + ((dcI && dcI.role) || '') : (NOM_TYPE[s.type] || s.type), s.pole || '', ou ? (ou.exact ? '⌖ ' + ou.texte : ou.texte) : '', s.nonPhysique ? libelleNonPhysique(s, sitesInventaire()) : ''].filter(Boolean).join(' · ');   // (lot 289)
   // un bâtiment entier : on le relève et on le place d'un coup ; renommer ou
   // oublier se fait réseau par réseau (son onglet)
   $('#planRenommer').hidden = planBatiment; $('#planOublier').hidden = planBatiment;

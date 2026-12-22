@@ -58,18 +58,29 @@
      l'inventaire, sans les réseaux qui n'en sont pas (routeurs 4G de secours, VPN mobile, stockage, téléphonie… :
      nonPhysique, posé par le serveur) — ils restent surveillés, mais hors de l'anneau, de la carte et des liaisons */
   const sitesPhysiques = (etat) => ((etat && etat.inventaire && etat.inventaire.sites) || []).filter(s => s && !s.nonPhysique);
-  const nomsNonPhysiques = (etat) => new Set(((etat && etat.inventaire && etat.inventaire.sites) || []).filter(s => s && s.nonPhysique).map(s => s.nom));
+  /* (lot 290) le nom de site sous lequel compter une alerte : celui du site physique dont le réseau fait partie
+     (partieDe : la téléphonie de la DG compte sur la DG), sinon le sien ; '' pour un réseau à part, hors des sites */
+  const versSitePhysique = (etat) => {
+    const tous = (etat && etat.inventaire && etat.inventaire.sites) || [], m = new Map();
+    for (const s of tous) {
+      if (!s || !s.nonPhysique) continue;
+      const c = s.partieDe && tous.find(x => x && x.cidr === s.partieDe && !x.nonPhysique);
+      m.set(s.nom, c ? c.nom : '');
+    }
+    return (nom) => (m.has(nom) ? m.get(nom) : nom);
+  };
 
   /* L'état de chaque site : le pire de ses alertes en attente. */
   function etatsSites(etat) {
-    const parNom = new Map();
+    const parNom = new Map(), vers = versSitePhysique(etat);
     for (const a of vives(etat)) {
-      if (!a.cibleSite) continue;
+      const nomS = vers(a.cibleSite);
+      if (!nomS) continue;
       const g = a.gravite === 'critique' ? 'critique' : 'alerte';
-      const p = parNom.get(a.cibleSite) || { etat: 'ok', alertes: [] };
+      const p = parNom.get(nomS) || { etat: 'ok', alertes: [] };
       if (RANG[g] > RANG[p.etat]) p.etat = g;
       p.alertes.push(a);
-      parNom.set(a.cibleSite, p);
+      parNom.set(nomS, p);
     }
     return sitesPhysiques(etat).map(s => {
       const p = parNom.get(s.nom);
@@ -166,17 +177,19 @@
      site répond, mais une partie ne passe plus. */
   function rendreBilanSites(etat) {
     const carte = $a('#bilanSites'); if (!carte) return;
-    const sites = sitesPhysiques(etat), horsSites = nomsNonPhysiques(etat);
+    const sites = sitesPhysiques(etat), vers = versSitePhysique(etat);
     const parSite = new Map();
     for (const a of (etat.alertes || [])) {
       if (a.silence) continue;
-      if (horsSites.has(a.site || a.cibleSite)) continue;   // (lot 289) un routeur 4G de secours n'est pas un site coupé
+      // (lots 289-290) un routeur 4G de secours n'est pas un site coupé ; la téléphonie de la DG compte sur la DG
+      const nomV = a.site || a.cibleSite;
+      if (nomV && !vers(nomV)) continue;
       const routeur = a.cibleType === 'Routeur';
       const coupe = (a.type === 'injoignable' && routeur) || /^Site .+ coupé/.test(String(a.raison || ''));
       const muet = !coupe && a.important && a.type === 'injoignable';
       const degrade = routeur && /^(lien-|instable)/.test(String(a.type || ''));
       if (!coupe && !muet && !degrade) continue;
-      const nom = a.site || a.cibleSite || a.cibleNom || a.cible;
+      const nom = (nomV && vers(nomV)) || a.cibleNom || a.cible;
       const e = parSite.get(nom) || { coupe: false, muets: 0, degrade: false, prise: true, alertes: [] };
       if (coupe) e.coupe = true; else if (muet) e.muets++; else e.degrade = true;
       if (!a.acquitte) e.prise = false;
@@ -1431,7 +1444,7 @@
      internet, on se contente de la commune, choisie dans la liste de la carte.
      Le choix part au serveur comme tout réglage d'exploitation. */
   const PRECISION = { housenumber: 'numéro', street: 'rue', locality: 'lieu-dit', municipality: 'commune' };
-  let dlg = null, choix = null, tempoAdr = null, rechercheN = 0, fermer = () => {}, focusAvant = null;
+  let dlg = null, choix = null, tempoAdr = null, rechercheN = 0, fermer = () => {}, focusAvant = null, siteSitue = null;
   // autres : les autres réseaux du même bâtiment, qui prennent la même adresse
   function situer(site, autres) {
     if (!geo) { chargerGeo().then(() => { if (geo) situer(site, autres); }); return; }
@@ -1460,7 +1473,13 @@
       for (const n of geo.noms) { const o = el('option'); o.value = n; liste.append(o); }
       det.append(som, lab, champ, liste);
       const err = el('p', 'dl-erreur'); err.id = 'dlgCommuneErreur'; err.hidden = true; err.setAttribute('role', 'alert');
-      corps.append(nom, labA, adr, aide, sug, choisie, det, err);
+      // (lot 290, « je peux rien faire sur les sites ») un site sans adresse n'ouvrait que ce dialogue : de quoi gagner sa
+      // page, où il se renomme, se rattache à un autre site, ne compte plus comme site ou s'oublie
+      const versPage = el('p', 'dl-note dl-vers-page');
+      const bPage = el('button', 'bouton-lien', 'Ouvrir la page du site'); bPage.type = 'button'; bPage.id = 'dlgCommunePage';
+      versPage.append(bPage, ' — pour le renommer, le rattacher à un autre site, ne plus le compter comme site ou l’oublier.');
+      bPage.onclick = () => { const s = siteSitue; fermer(); if (s && window.ouvrirPlanSite) window.ouvrirPlanSite(s); };
+      corps.append(nom, versPage, labA, adr, aide, sug, choisie, det, err);
       const pied = el('footer', 'dl-pied');
       const retirer = el('button', 'btn-secondaire', 'Retirer de la carte'); retirer.type = 'button'; retirer.id = 'dlgCommuneRetirer';
       const ann = el('button', 'btn-secondaire', 'Annuler'); ann.type = 'button';
@@ -1555,7 +1574,7 @@
       };
       retirer.onclick = () => envoyer({}, null);
     }
-    dlg.dataset.cidr = site.cidr;
+    dlg.dataset.cidr = site.cidr; siteSitue = site;
     dlg.dataset.autres = (autres || []).map(s => s.cidr).join(',');
     choix = null; clearTimeout(tempoAdr); rechercheN++;
     $a('#dlgCommuneSite').textContent = '« ' + site.nom + ' » (' + site.cidr + ')' + ((autres || []).length

@@ -468,6 +468,10 @@
   background: linear-gradient(90deg, var(--bj-tamis) 0%, var(--bj-tamis-mi) 34%, transparent 58%), var(--bj-gris, linear-gradient(transparent, transparent)), var(--bj-ciel); }
 /* (immobile au mur : la télé n'a pas de carte graphique, chaque mouvement redessinerait tout le paysage ; il suit l'heure et le temps) */
 .tl-c-bande *, .tl-c-bande *::before, .tl-c-bande *::after { animation: none !important; transition: none !important; }
+/* (lot 290, « fais tourner le moulin et mesure ») sauf les ailes du moulin, au vent réel (bonjour.js : --bj-ailes-duree),
+   PAR CRANS de 5° (steps(72), ~8 images/s) : mesuré sans carte graphique, médianes de 3 × 40 s, décor figé 8,3 % d'un cœur,
+   ailes fluides 15,9 %, par crans 10,4 % (le décor tout animé : 53 %) */
+.tl-c-bande .bj-ailes { animation: bj-tourne var(--bj-ailes-duree, 16s) steps(72) infinite !important; }
 .tl-c-txt { position: absolute; left: 3.2vw; top: 4.4vh; right: 40vw; display: flex; flex-direction: column; gap: 1.8vh; }
 .tl-c-etat { margin: 0; display: flex; align-items: center; gap: 2vh; font-size: 8.4vh; font-weight: 800; letter-spacing: -.03em; line-height: 1; white-space: nowrap; }
 .tl-c-g { flex: none; width: 9vh; height: 9vh; border-radius: 50%; display: grid; place-items: center; font-size: 5.6vh; color: #fff; background: var(--etat-ok);

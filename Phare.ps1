@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.87'
+$script:VERSION_PHARE = '2.88'
 $script:DATE_VERSION = '2026-12-22'
 $Racine = $PSScriptRoot
 
@@ -1158,9 +1158,14 @@ if ($muettes.Count) {
             # (lot 289) les réseaux qui ne sont pas des sites physiques : marqués (une boucle à part, la précédente saute les sites sans nom choisi)
             foreach ($s in @($inventaire.sites)) {
                 if (-not $s) { continue }
-                $np = if ($s.cidr -and $sitesNonPhysiques.Contains([string]$s.cidr)) { [bool]$sitesNonPhysiques[[string]$s.cidr].nonPhysique } else { [string]$s.type -eq 'vpn' }
+                $choixNp = if ($s.cidr -and $sitesNonPhysiques.Contains([string]$s.cidr)) { $sitesNonPhysiques[[string]$s.cidr] } else { $null }
+                $np = if ($choixNp) { [bool]$choixNp.nonPhysique } else { [string]$s.type -eq 'vpn' }
                 if ($np) { $s | Add-Member -NotePropertyName nonPhysique -NotePropertyValue $true -Force }
                 elseif ($s.PSObject.Properties['nonPhysique']) { $s.PSObject.Properties.Remove('nonPhysique') }
+                # (lot 290, « le VLAN 100 téléphonie de la direction générale : le site physique, c'est la DG ») le site dont il fait partie
+                $pd = if ($np -and $choixNp -and $choixNp.PSObject.Properties['partieDe']) { [string]$choixNp.partieDe } elseif ($np -and $choixNp -and $choixNp -is [System.Collections.IDictionary] -and $choixNp.Contains('partieDe')) { [string]$choixNp['partieDe'] } else { '' }
+                if ($pd) { $s | Add-Member -NotePropertyName partieDe -NotePropertyValue $pd -Force }
+                elseif ($s.PSObject.Properties['partieDe']) { $s.PSObject.Properties.Remove('partieDe') }
             }
             # (lot 102) l'inventaire, puis les noms choisis à la main pour un sous-réseau qui n'y est pas (10.10.254.0/24)
             $parCidr = Get-NomsSitesParCidr -Sites $inventaire.sites -Renommages $renommages
@@ -3103,12 +3108,20 @@ if ($muettes.Count) {
                             if ($sv) {
                                 $nonP = -not [bool]$cmd.physique
                                 $avantP = [bool]($sv.PSObject.Properties['nonPhysique'] -and $sv.nonPhysique)
-                                $sitesNonPhysiques[$cd] = [ordered]@{ cidr = $cd; nom = [string]$sv.nom; nonPhysique = $nonP; par = [string]$cmd.par; le = (Get-Date).ToString('o') }
+                                $avantPd = if ($sv.PSObject.Properties['partieDe']) { [string]$sv.partieDe } else { '' }
+                                # (lot 290) le site physique dont il fait partie : un site de l'inventaire, physique, autre que lui
+                                $pdC = if ($nonP -and $cmd.PSObject.Properties['partieDe'] -and $cmd.partieDe) { [string]$cmd.partieDe } else { '' }
+                                $svPd = if ($pdC -and $pdC -ne $cd) { @($inventaire.sites | Where-Object { [string]$_.cidr -eq $pdC -and -not ($_.PSObject.Properties['nonPhysique'] -and $_.nonPhysique) }) | Select-Object -First 1 } else { $null }
+                                if (-not $svPd) { $pdC = '' }
+                                $sitesNonPhysiques[$cd] = [ordered]@{ cidr = $cd; nom = [string]$sv.nom; nonPhysique = $nonP; partieDe = $pdC; par = [string]$cmd.par; le = (Get-Date).ToString('o') }
                                 & $sauverSitesNonPhysiques
                                 $null = & $appliquerNomsSites
-                                if ($avantP -ne $nonP) {
+                                if ($avantP -ne $nonP -or $avantPd -ne $pdC) {
+                                    $quoiNp = if (-not $nonP) { 'compté de nouveau parmi les sites physiques' }
+                                              elseif ($svPd) { "rattaché au site « $([string]$svPd.nom) » : il n'est plus compté comme un site à part (réseau toujours surveillé)" }
+                                              else { "n'est plus compté parmi les sites physiques (réseau toujours surveillé)" }
                                     & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Site'; cible = $cd; de = $null; vers = 'info'
-                                            libelle = "Site « $([string]$sv.nom) » ($cd) $(if ($nonP) { "n'est plus compté parmi les sites physiques (réseau toujours surveillé)" } else { 'compté de nouveau parmi les sites physiques' })$(if ($cmd.par) { " par $($cmd.par)" })" })
+                                            libelle = "Site « $([string]$sv.nom) » ($cd) $quoiNp$(if ($cmd.par) { " par $($cmd.par)" })" })
                                 }
                             }
                         }

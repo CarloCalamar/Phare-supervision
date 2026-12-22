@@ -260,7 +260,8 @@
   const MX = 884, MY = n2(RA.haut(884) + .6), MH = n2(MY - 9.2);
   const MOULIN = `<path d="M${MX - 2.6} ${MY}L${MX - 1.5} ${n2(MY - 8.8)}H${MX + 1.5}L${MX + 2.6} ${MY}Z" style="fill:var(--bj-moulin)"/>`
     + `<path d="M${MX - 2.1} ${n2(MY - 8.6)}Q${MX} ${n2(MY - 11.6)} ${MX + 2.1} ${n2(MY - 8.6)}ZM${MX - .6} ${MY}V${n2(MY - 2.2)}H${MX + .6}V${MY}Z" style="fill:var(--bj-moulin-toit)"/>`;
-  const AILES = (duree) => `<g class="bj-ailes" style="transform-origin:${MX}px ${MH}px${duree ? `;animation-duration:${duree}s` : ''}"><g transform="translate(${MX} ${MH})">`
+  // (lot 290) la durée aussi en variable : au mur, où tout est figé, seules les ailes reprennent leur rotation (tele.css)
+  const AILES = (duree) => `<g class="bj-ailes" style="transform-origin:${MX}px ${MH}px${duree ? `;animation-duration:${duree}s;--bj-ailes-duree:${duree}s` : ''}"><g transform="translate(${MX} ${MH})">`
     + [0, 90, 180, 270].map((a) => `<g transform="rotate(${a})">`
       + '<path d="M0 0V-9.4" fill="none" stroke-width=".8" style="stroke:var(--bj-moulin-toit)"/><path d="M.5 -2.6h2.2v-6.6h-2.2Z" style="fill:var(--bj-moulin)"/></g>').join('')
     + '<circle r="1" style="fill:var(--bj-moulin-toit)"/></g></g>';

@@ -1422,12 +1422,12 @@ html[data-mouvement="reduit"] *, html[data-mouvement="reduit"] *::before, html[d
 .dl-case-site input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .dl-oblig { font-weight: 400; color: var(--etat-alerte); }
 .dl-fac { font-weight: 400; color: var(--texte-doux); }
-.dialogue input[type="text"], .dialogue input[type="password"], .dialogue textarea {
+.dialogue input[type="text"], .dialogue input[type="password"], .dialogue textarea, .dialogue select.dl-select {
   font: inherit; font-size: 13.5px; width: 100%; margin-top: 5px; padding: 8px 10px;
   border: 1px solid var(--bord-fort); border-radius: 8px;
   background: var(--fond); color: var(--texte); resize: vertical;
 }
-.dialogue input[type="text"]:focus, .dialogue input[type="password"]:focus, .dialogue textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.dialogue input[type="text"]:focus, .dialogue input[type="password"]:focus, .dialogue textarea:focus, .dialogue select.dl-select:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
 .dl-erreur { margin: 9px 0 0; font-size: 12.5px; color: var(--etat-critique); font-weight: 600; }
 .dl-pied { display: flex; justify-content: flex-end; gap: 9px; padding: 14px 16px 16px; }
 

@@ -1156,6 +1156,12 @@
         <label class="m-check dl-case-site" for="dlgSiteNonPhysique"><input type="checkbox" id="dlgSiteNonPhysique" /> Ce n’est pas un site physique</label>
         <p class="dl-note">Routeur 4G de secours, VPN mobile, stockage, téléphonie, second réseau d’un même bâtiment :
           le réseau reste relevé et surveillé, mais il n’est plus compté parmi les sites (accueil, carte, télé).</p>
+        <!-- (lot 290) le site physique dont il fait partie : ses alertes comptent sur ce site (carte, anneau) -->
+        <div id="dlgSitePartie" hidden>
+          <label class="dl-champ" for="dlgSitePartieDe">Il fait partie du site</label>
+          <select id="dlgSitePartieDe" class="dl-select"></select>
+          <p class="dl-note">Par exemple la téléphonie (VLAN 100) de la Direction générale : ses alertes paraissent sur ce site.</p>
+        </div>
       </div>
       <footer class="dl-pied">
         <button type="button" class="btn-secondaire" id="dlgSiteAuto" hidden>Revenir au nom automatique</button>
