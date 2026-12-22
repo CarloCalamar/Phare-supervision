@@ -2,7 +2,8 @@
 
    Sa demande du 18/12 : « un encart Bonjour Prénom sur l'accueil, avec un petit fond sympa, un petit soleil… ». Sur quatre
    planches de maquettes, il a retenu le 22/12 le 6 et le 10 :
-     6 « Littoral » : le texte posé sur le paysage — trois collines nues et le moulin (ses ailes tournent au vent réel), la
+     6 « Littoral » : le texte posé sur le paysage — trois collines en bocage (lot 284 : champs, haies, arbres, le petit
+       village et sa ferme, fenêtres allumées le soir) et le moulin (ses ailes tournent au vent réel), la
        baie, la falaise du phare ; le soleil et la lune à leur vraie place, la lune dans sa vraie phase ; le phare ne
        s'allume qu'entre le coucher et le lever ; le temps qu'il fait : ciel couvert, brume, bruine, pluie qui tombe et
        ruisselle sur la vitre, averses, orage, neige ;
@@ -210,9 +211,51 @@
     [[814, 90], [838, 98], [858, 105]], [[868, 108], [876, 110], [884, 112]]]);
   const RF = relief([1258, 139], [[[1285, 128], [1312, 116], [1345, 108]], [[1378, 100], [1410, 96], [1440, 95]], [[1480, 94], [1520, 95], [1556, 100]],
     [[1580, 104], [1610, 108], [1640, 110]]], 160);                                                                         // la falaise
+  // (lot 284, « un peu de texture sur les collines, avec les champs, le petit village et les arbres » : le bocage de la 3e planche)
+  const RH = haute([500, 100], [[[590, 97], [690, 95], [770, 98]], [[830, 100], [870, 104], [905, 109]]]);                 // le bas des champs de C
+  const RBH = haute([880, 104], [[[930, 99.5], [980, 97.5], [1030, 98]], [[1080, 98.5], [1130, 101.5], [1180, 108]]]);   // la haie de B
   // des ronds (touffes, fleurs) et des ellipses, en un seul tracé
   const ronds = (pts, r) => pts.map(([x, y]) => `M${n2(x - r)} ${n2(y)}a${r} ${r} 0 1 0 ${n2(2 * r)} 0a${r} ${r} 0 1 0 ${n2(-2 * r)} 0`).join('');
   const ellipse = (cx, cy, rx, ry) => `M${n2(cx - rx)} ${n2(cy)}a${n2(rx)} ${n2(ry)} 0 1 0 ${n2(2 * rx)} 0a${n2(rx)} ${n2(ry)} 0 1 0 ${n2(-2 * rx)} 0`;
+  // une haie : des touffes le long d'un trait (droit, ou qui suit une courbe), seulement sous le bord du relief qui la porte
+  function haieDroite(x1, y1, x2, y2, R, pas) {
+    const n = Math.floor(Math.hypot(x2 - x1, y2 - y1) / pas), pts = [];
+    for (let i = 0; i <= n; i++) { const x = x1 + (x2 - x1) * i / n, y = y1 + (y2 - y1) * i / n; if (y > R.haut(x) + 1.5 && y < 111) pts.push([x, y]); }
+    return pts;
+  }
+  function haieCourbe(Cb, R, x0, x1, pas) {
+    const pts = []; for (let x = x0; x <= x1; x += pas) { const y = Cb.haut(x); if (y > R.haut(x) + 1.5 && y < 111) pts.push([x, y]); }
+    return pts;
+  }
+  // des arbres ronds plantés sur un relief : un fût, un houppier
+  const arbres = (R, liste) => liste.map(([x, r]) => { const y = R.haut(x), cy = y - r - 1.6;
+    return `M${n2(x - .6)} ${n2(y + .6)}V${n2(cy)}h1.2V${n2(y + .6)}Z` + ronds([[x, cy]], r); }).join('');
+  // les champs de C : des bandes un peu penchées (vers nous), un pré plus clair en bas, des sillons sur le labour ; sur A, au loin,
+  // quelques parcelles à peine marquées
+  const BANDES = [[520, 613, 585, 520, 2], [613, 674, 652, 585, 1], [674, 734.5, 726, 652, 3], [734.5, 792.5, 807, 726, 2], [792.5, 900, 900, 807, 1]]
+    .map(([a, b, c, e, k]) => `<path d="M${a} 56H${b}L${c} 114H${e}Z" style="fill:var(--bj-champ-${k})"/>`).join('');
+  const SILLONS = [.2, .4, .6, .8].map((f) => `M${n2(674 + 60.5 * f)} 56L${n2(652 + 74 * f)} 114`).join('');
+  const PARCELLES_A = [[352, 430, 418, 336, 1], [470, 548, 540, 458, 3], [628, 700, 708, 632, 1], [940, 1010, 1024, 948, 3], [1060, 1124, 1140, 1072, 1]]
+    .map(([a, b, c, e, k]) => `<path d="M${a} 70H${b}L${c} 112H${e}Z" style="fill:var(--bj-champ-${k})"/>`).join('');
+  const HAIES_C = ronds([...haieDroite(613, 56, 585, 114, RC, 3.4), ...haieDroite(674, 56, 652, 114, RC, 3.4), ...haieDroite(734.5, 56, 726, 114, RC, 3.4),
+    ...haieDroite(792.5, 56, 807, 114, RC, 3.4), ...haieCourbe(RH, RC, 524, 900, 3.4)], 1.8);
+  const HAIES_B = ronds([...haieCourbe(RBH, RB, 884, 1180, 2.8), ...haieDroite(952, 80, 946, 110, RB, 2.8), ...haieDroite(1104, 82, 1110, 110, RB, 2.8)], 1.3);
+  const ARBRES_A = ronds([[402, RA.haut(402) + 2.6], [418, RA.haut(418) + 3], [586, RA.haut(586) + 2.4], [604, RA.haut(604) + 2.8], [1000, RA.haut(1000) + 2.6], [1150, RA.haut(1150) + 2.4]], 1.6);
+  const ARBRES_C = arbres(RC, [[548, 3.8], [574, 4.6], [636, 3.6], [650, 4.4], [764, 3.8], [778, 4.6], [840, 3.4]]);
+  const ARBRES_B = arbres(RB, [[902, 3], [914, 3.6], [948, 3.2], [1072, 3], [1084, 3.6], [1126, 3.2], [1140, 2.8]]);
+  // le village de B (maisons blanches, toits d'ardoise, l'église et son clocher) et la ferme de C ; fenêtres allumées la nuit
+  const fenetres = (d0, allume) => `<path d="${d0}" style="fill:${allume ? '#ffd98a' : 'var(--bj-moulin-toit)'}" opacity="${allume ? 1 : .5}"/>`;
+  // (la lueur du bourg, le soir : un dégradé qui s'efface, pas un ovale aux bords nets)
+  const village = (allume, lueur) => '<g transform="translate(0 -6.5)">' + (allume ? `<ellipse cx="1030" cy="86.5" rx="52" ry="9" fill="${lueur}"/>` : '')
+    + '<path d="M998 87.6h8v3.6h-8ZM1009 86.8h9v4.2h-9ZM1022 84.2h13v5.6h-13ZM1035 77.5h4.6v12.2h-4.6ZM1043 86.4h9v4.2h-9ZM1055 87.4h7.5v3.4h-7.5Z" style="fill:var(--bj-moulin)"/>'
+    + '<path d="M997.2 87.8L999.8 85.4H1004.8L1007 87.8ZM1008.2 87L1011 84.4H1016L1018.8 87ZM1021.4 84.4L1024 81.8H1035V84.4ZM1034.6 77.8L1037.3 66.5L1040 77.8ZM1042.2 86.6L1045 84H1050L1052.8 86.6ZM1054.4 87.6L1056.8 85.4H1060.6L1062.9 87.6Z" style="fill:var(--bj-moulin-toit)"/>'
+    + '<path d="M1037.3 66.6V63.6M1036.3 64.6H1038.3" fill="none" stroke-width=".6" style="stroke:var(--bj-moulin-toit)"/>'
+    + fenetres('M1001 88.6h1.3v1.3h-1.3ZM1012 88h1.3v1.3h-1.3ZM1015 88h1.3v1.3h-1.3ZM1026.6 86h1.2v1.6h-1.2ZM1030 86h1.2v1.6h-1.2ZM1036.7 80.6h1.2v1.8h-1.2ZM1046 87.6h1.3v1.3h-1.3ZM1058 88.4h1.3v1.3h-1.3Z', allume) + '</g>';
+  const ferme = (allume) => '<g transform="translate(0 -7.2)"><path d="M738 86.4h11v5.2h-11ZM751 88h8.4v3.6h-8.4Z" style="fill:var(--bj-moulin)"/>'
+    + '<path d="M737 86.8L740 83.8H747L750 86.8ZM750.2 88.2L752.4 86H757.8L760.2 88.2Z" style="fill:var(--bj-moulin-toit)"/>'
+    + fenetres('M741 88.2h1.4v1.6h-1.4ZM744.6 88.2h1.4v1.6h-1.4Z', allume)
+    + '<path d="M754 91.8C757 99 749 106 755 115" fill="none" stroke-width="1" stroke-linecap="round" style="stroke:var(--bj-chemin)"/>'
+    + `<path d="M732.4 91.6V86h1.2v5.6Z${ronds([[733, 85]], 3.2)}" style="fill:var(--bj-haie)"/></g>`;
   // le moulin, sur le sommet de A ; ses ailes tournent sur l'autre calque, au rythme du vent
   const MX = 884, MY = n2(RA.haut(884) + .6), MH = n2(MY - 9.2);
   const MOULIN = `<path d="M${MX - 2.6} ${MY}L${MX - 1.5} ${n2(MY - 8.8)}H${MX + 1.5}L${MX + 2.6} ${MY}Z" style="fill:var(--bj-moulin)"/>`
@@ -366,16 +409,23 @@
       + `<linearGradient id="${id}-modele" x1="0" y1="0" x2="0" y2="1"><stop offset=".2" stop-color="#0b1236" stop-opacity="0"/><stop offset="1" stop-color="#0b1236" stop-opacity=".2"/></linearGradient>`
       + `<linearGradient id="${id}-gris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--bj-g1)"/><stop offset="1" style="stop-color:var(--bj-g2)"/></linearGradient>`
       + `<linearGradient id="${id}-voile-d" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--bj-g2);stop-opacity:0"/><stop offset=".32" style="stop-color:var(--bj-g2)"/></linearGradient>`
+      + `<clipPath id="${id}-a"><path d="${RA.forme}"/></clipPath><clipPath id="${id}-b"><path d="${RB.forme}"/></clipPath><clipPath id="${id}-c"><path d="${RC.forme}"/></clipPath>`
+      + `<radialGradient id="${id}-bourg"><stop offset="0" stop-color="#ffd98a" stop-opacity=".24"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient>`
       + '</defs>';
-    // le lointain : la lueur et l'astre, les trois collines nues (un modelé léger) et le moulin, un voile si le temps est gris
+    // le lointain : la lueur et l'astre, les trois collines en bocage (lot 284 : des parcelles au loin sur A, sous le moulin ; la
+    // haie, les arbres et le village de B ; les champs, le pré, la ferme et les arbres de C), un modelé léger, un voile si le temps est gris
     let loin = '';
     if (!nuit) loin += `<ellipse cx="${sx}" cy="${sy}" rx="460" ry="175" fill="${u('lumiere')}"${gris ? ' opacity=".3"' : ''}/>`;
     if (leve && !gris) loin += `<circle cx="${sx}" cy="${sy}" r="${n2(r * 3.6)}" fill="${u('astre')}"/><circle cx="${sx}" cy="${sy}" r="${r}" style="fill:var(--bj-astre)"/>`;
     if (lv) loin += `<ellipse cx="${mx}" cy="${my}" rx="300" ry="120" fill="${u('lumiere')}" opacity="${n2((.3 + .7 * L.frac) * (gris ? .3 : 1))}"/>`
       + (gris ? '' : `<circle cx="${mx}" cy="${my}" r="${n2(mr * 3.4)}" fill="${u('astre')}" opacity="${n2(.35 + .65 * L.frac)}"/>` + disqueLune(mx, my, mr, L, id));
-    loin += `<path d="${RA.forme}" style="fill:var(--bj-colline-a)"/><path d="${RA.forme}" fill="${u('modele')}"/>` + MOULIN
-      + `<path d="${RB.forme}" style="fill:var(--bj-colline-b)"/><path d="${RB.forme}" fill="${u('modele')}"/>`
-      + `<path d="${RC.forme}" style="fill:var(--bj-colline-c)"/><path d="${RC.forme}" fill="${u('modele')}"/>`;
+    loin += `<path d="${RA.forme}" style="fill:var(--bj-colline-a)"/><g clip-path="${u('a')}" opacity=".32">${PARCELLES_A}</g>`
+      + `<path d="${ARBRES_A}" style="fill:var(--bj-haie-loin)" opacity=".45"/><path d="${RA.forme}" fill="${u('modele')}"/>` + MOULIN
+      + `<path d="${RB.forme}" style="fill:var(--bj-colline-b)"/><g clip-path="${u('b')}"><path d="${RBH.forme}" style="fill:var(--bj-champ-1)" opacity=".45"/></g>`
+      + `<path d="${RB.forme}" fill="${u('modele')}"/><path d="${HAIES_B}${ARBRES_B}" style="fill:var(--bj-haie-loin)"/>` + village(allume, u('bourg'))
+      + `<path d="${RC.forme}" style="fill:var(--bj-colline-c)"/><g clip-path="${u('c')}">${BANDES}<path d="${SILLONS}" fill="none" stroke-width=".6" opacity=".3" style="stroke:var(--bj-haie)"/>`
+      + `<path d="${RH.forme}" style="fill:var(--bj-pre)" opacity=".55"/></g><path d="${RC.forme}" fill="${u('modele')}"/>`
+      + `<path d="${HAIES_C}" style="fill:var(--bj-haie)"/>` + ferme(allume) + `<path d="${ARBRES_C}" style="fill:var(--bj-haie)"/>`;
     const voile = { couvert: .16, brouillard: .58, bruine: .2, pluie: .26, averse: .12, orage: .3, neige: .22 }[typ] || 0;
     if (voile) loin += `<rect x="0" y="0" width="1600" height="111" fill="${u('gris')}" opacity="${voile}"/>`;
     loin += `<rect x="-20" y="110" width="1680" height="50" fill="${u('mer')}"/><path class="bj-horizon6" d="M-20 110.4H1660" fill="none"/>`
@@ -637,6 +687,20 @@
     rendre(etat) { try { rendre(etat, false); } catch (e) { /* un décor raté ne gêne pas l'accueil */ } },
     texteTemps(etat) { try { return texteTemps(etat || dernier); } catch (e) { return ''; } },
     edition(oui) { try { edition(oui); } catch (e) { /* idem */ } },
+    /* (lot 284) l'écran calme de la télé (tele.js) prend le décor du littoral, à l'heure et au temps qu'il fait : la scène en
+       calques (rendue par la télé seulement quand « cle » change, au plus tous les quarts d'heure), l'icône du temps, le soleil */
+    decor(etat, id) {
+      try {
+        const m = meteoDe(etat || dernier), K = cielDe(m);
+        if (m && isFinite(+m.lat) && isFinite(+m.lon) && m.lat !== null && m.lon !== null) { LAT = +m.lat; LON = +m.lon; }
+        SOLEIL = soleilJour(jourDe(), LAT, LON);
+        const h = heure(), p = phaseDe(h), sb = sombre();
+        const cle = [p, Math.round(h * 4), lampe(h) ? 'phare' : '', sb ? 'sombre' : '', jourDe().toDateString(), LAT, LON,
+          K ? [K.code, Math.round(K.vent / 5), Math.round(K.dir / 30), K.temp === null ? '' : Math.round(K.temp)].join(',') : ''].join('|');
+        return { cle, p, h, K, sombre: sb, lieu: String((m && m.lieu) || 'Quimper'), soleil: { lever: SOLEIL.lever, coucher: SOLEIL.coucher },
+          icone: badge(p, K), couches: () => sceneLittoral(p, h, id || 'tlbj', K) };
+      } catch (e) { return null; }
+    },
     // (bancs d'essai) une heure, un jour (aaaa-mm-jj), un temps ({ code, temp, vent, ventDir } ; null = beau temps), un
     // décor (6, 10), un prénom imposés — fusionnés avec les précédents ; null efface tout. Rend le cadre de l'encart.
     essai(r) {

@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.84'
+$script:VERSION_PHARE = '2.85'
 $script:DATE_VERSION = '2026-12-22'
 $Racine = $PSScriptRoot
 
@@ -7357,8 +7357,9 @@ $calculIncidents = {
                                 $d0 = [datetime]::MinValue; $d1 = [datetime]::MinValue
                                 $_.enCours -or ([datetime]::TryParse([string]$_.debut, [ref]$d0) -and $d0 -ge $borne) -or ($_.fin -and [datetime]::TryParse([string]$_.fin, [ref]$d1) -and $d1 -ge $borne)
                             } | Select-Object -First 60 | ForEach-Object {
+                                # (lot 284) et le type : la frise des coupures de la télé (injoignable, service arrêté, conteneur…)
                                 [ordered]@{ nom = [string]$_.nom; ip = [string]$_.ip; site = [string]$_.site; raison = [string]$_.raison; gravite = [string]$_.gravite
-                                    debut = [string]$_.debut; fin = $_.fin; dureeSec = $_.dureeSec; enCours = [bool]$_.enCours; acquittePar = $_.acquittePar }
+                                    type = [string]$_.type; debut = [string]$_.debut; fin = $_.fin; dureeSec = $_.dureeSec; enCours = [bool]$_.enCours; acquittePar = $_.acquittePar }
                             })
                         $rap = [ordered]@{ heures = $hL; depuis = $borne.ToString('o'); incidents = $liste }
                     }

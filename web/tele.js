@@ -43,6 +43,7 @@
       '    <div class="tl-etat" data-etat="inconnu"><span class="tl-g" aria-hidden="true">…</span><span class="tl-lib">Connexion…</span></div>' +
       '    <p class="tl-pourquoi" hidden></p>' +
       '  </div>' +
+      '  <div class="tl-meteo" hidden></div>' +   // (lot 284) le temps à Quimper et le soleil, à côté de l'heure
       '  <div class="tl-heure"><span class="tl-date"></span><strong class="tl-horloge">--:--</strong></div>' +
       '  <div class="tl-boutons">' +
       '    <button type="button" class="tl-plein" title="Passer en plein écran">Plein écran</button>' +
@@ -55,9 +56,20 @@
       '<div class="tl-gauche"><div class="tl-zoom accueil">' +
       '  <div class="tl-bilans"></div><div class="tl-alertes"></div>' +
       '  <div class="tl-focus" aria-live="polite"></div>' +
-      '</div></div>' +
+      '</div><div class="tl-vpanne" aria-live="polite"></div></div>' +   // (lot 284) le visage « panne » : la panne en grand
       '<div class="tl-carte">' +
       '  <div class="tl-scene" hidden><span class="tl-scene-lib"></span><span class="tl-scene-pos"></span><i class="tl-scene-barre"></i></div>' +
+      '</div>' +
+      // (lot 284) le visage « calme » : le bandeau du littoral, le grand état et l'heure, les chiffres du parc, trois cartes, la frise du jour
+      '<div class="tl-calme">' +
+      '  <section class="tl-c-bande bj bj-s6" data-phase="jour"><div class="tl-c-decor bj-decor" aria-hidden="true"></div>' +
+      '    <div class="tl-c-txt"><p class="tl-c-etat"><span class="tl-c-g" aria-hidden="true">✓</span><span class="tl-c-lib">Tout fonctionne</span></p>' +
+      '      <div class="tl-c-notes" hidden></div>' +
+      '      <div class="tl-c-ligne"><strong class="tl-c-heure">--:--</strong><div class="tl-c-droite"><p class="tl-c-date"></p><div class="tl-c-meteo"></div></div></div>' +
+      '  </div></section>' +
+      '  <div class="tl-c-tuiles"></div>' +
+      '  <div class="tl-c-bas"><section class="tl-c-carte tl-c-atraiter"></section><section class="tl-c-carte tl-c-retablis"></section><section class="tl-c-carte tl-c-liaisons"></section></div>' +
+      '  <section class="tl-c-frise"></section>' +
       '</div>' +
       // la nuit : l'horloge et l'état, rien d'autre
       '<div class="tl-nuit" aria-hidden="true"><div class="tl-nuit-bloc">' +
@@ -128,6 +140,8 @@
     if (b) { b.textContent = t === 'light' ? 'Thème sombre' : 'Thème clair'; b.title = 'Passer le mode télé en ' + (t === 'light' ? 'sombre' : 'clair'); }
     // le fond de carte se redessine dans les couleurs du thème
     if (window.PhareCarteGeo) window.PhareCarteGeo.redessiner();
+    // (lot 284) et le paysage de l'écran calme (sa palette de nuit diffère d'un thème à l'autre)
+    if (actif) { meteoSig = ''; majBande(true); majMeteoTete(visageEtat || etatCourant()); }
   }
 
   /* Pourquoi l'état est ce qu'il est, à côté du gros message : les alertes en
@@ -152,56 +166,37 @@
     const c = CAUSE_CONTENEUR.find(([re]) => re.test(r[2]));
     return { cause: c ? c[1] : 'Conteneur en défaut', nom: r[1], liste: false };
   }
-  function cause(a) {
-    const dk = conteneurDe(a); if (dk) return dk.cause;
-    let r = String(a.raison || '');
-    const site = r.match(/^Site (.+?) coupé/);
-    if (site) return 'Site coupé';
-    r = r.replace(/\s+depuis le \d{2}\/\d{2}\/\d{4}.*$/i, '').replace(/\s*\(.*$/, '').replace(/\s+—.*$/, '').replace(/\s*:.*$/, '');
-    return r.trim() || String(a.type || 'Alerte');
-  }
-  function cible(a) {
-    const dk = conteneurDe(a); if (dk) return dk.nom;
-    const site = String(a.raison || '').match(/^Site (.+?) coupé/);
-    if (site) return site[1];
-    const n = String(a.cibleNom || a.cible || '').split(' · ')[0].replace(/\.FMT\.local$/i, '').replace(/\.fmt\.local$/i, '');
-    const s = a.cibleSite || '';
-    return n + (s && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(s) && !n.includes(s) ? ' (' + s + ')' : '');
-  }
-  function pourquoi(etat, g) {
-    if (g !== 'critique' && g !== 'alerte') return '';
-    // (lot 67) une panne mondiale se dit toujours, et en premier, même sous un incident critique
-    const mondiale = (a) => /^infra-SVC-/.test(String(a.type || '')) ? 1 : 0;
-    const v = (etat.alertes || []).filter(a => !a.acquitte && !a.silence && (g === 'critique' ? a.gravite === 'critique' || mondiale(a) : true))
-      .sort((x, y) => mondiale(y) - mondiale(x));
-    if (!v.length) return '';
-    const groupes = new Map();
-    for (const a of v) {
-      const c = cause(a);
-      const e = groupes.get(c) || []; const n = cible(a);
-      if (n && !e.includes(n)) e.push(n);
-      groupes.set(c, e);
-    }
-    const parts = [...groupes].slice(0, 3).map(([c, noms]) => c + (noms.length ? ' : ' + noms.slice(0, 3).join(', ') + (noms.length > 3 ? ' et ' + (noms.length - 3) + ' autre' + (noms.length > 4 ? 's' : '') : '') : ''));
-    if (groupes.size > 3) parts.push('et ' + (groupes.size - 3) + ' autre' + (groupes.size > 4 ? 's causes' : ' cause'));
-    return parts.join(' · ');
-  }
-
+  /* (lot 284) L'en-tête dit la vérité : rouge pour une panne (ce qui ouvre la grande fenêtre, prise en charge ou non), vert
+     sinon, avec ce qui reste à traiter dessous — deux avis PHP critiques faisaient « Incident en cours » des semaines durant. */
   function majTete(etat) {
     if (!cadre || !etat) return;
     // plus de nouvelles du serveur depuis une minute : la télé le dit, au lieu
     // de montrer un état figé comme s'il était frais
     const perdu = !!cadre.dataset.perdu;
-    const g = perdu ? 'inconnu' : (etat.global || 'inconnu');
+    let g = 'inconnu', lib = perdu ? 'Connexion perdue' : TXT_ETAT.inconnu, l1 = '', l2 = perdu ? 'Données de ' + heureDe(dernierRecu) + ' : Phare ne répond plus à la télé' : '';
+    if (!perdu && ['ok', 'alerte', 'critique'].includes(etat.global)) {
+      const v = lireVisage(etat);
+      if (v.pannes.length) {
+        const d = direPanne(v.pannes[0]), n = v.pannes.length - 1;
+        g = 'critique'; lib = 'Panne en cours';
+        l1 = d.nom + (n ? ' et ' + n + ' ' + selon(n, 'autre', 'autres') : '');
+        l2 = [d.site, depuisCourt(v.pannes[0].a.depuis)].filter(Boolean).join(' · ');
+      } else {
+        const n = v.aTraiter.length, crit = v.aTraiter.filter(a => a.gravite === 'critique').length, note = notesCalme(v)[0];
+        g = 'ok'; lib = v.muets.length ? 'L’essentiel fonctionne' : 'Tout fonctionne';
+        l2 = note ? note.t : (n ? n + ' à traiter' + (crit ? ', dont ' + crit + ' ' + selon(crit, 'critique', 'critiques') : ', sans urgence') : 'Rien à traiter');
+      }
+    }
     const e = cadre.querySelector('.tl-etat');
     e.dataset.etat = g;
     e.querySelector('.tl-g').textContent = GLYPHE[g] || '…';
-    e.querySelector('.tl-lib').textContent = perdu ? 'Connexion perdue' : (TXT_ETAT[g] || TXT_ETAT.inconnu);
+    e.querySelector('.tl-lib').textContent = lib;
     const p = cadre.querySelector('.tl-pourquoi');
-    const txt = perdu ? 'Données de ' + heureDe(dernierRecu) + ' : Phare ne répond plus à la télé' : pourquoi(etat, g);
-    p.hidden = !txt; p.textContent = txt; p.dataset.etat = g;
+    p.hidden = !(l1 || l2); p.dataset.etat = g; p.classList.toggle('tl-deux', !!l1);
+    if (l1) p.replaceChildren(noeud('b', null, l1), noeud('span', null, l2)); else p.textContent = l2;
     const org = etat.organisation && etat.organisation.nom;
     cadre.querySelector('.tl-org').textContent = org || '';
+    majMeteoTete(etat);
   }
   // l'horloge : le DOM ne change qu'à la minute (la date, qu'au changement de
   // jour) — le formatage de chaque seconde coûtait sans rien montrer de neuf
@@ -215,13 +210,16 @@
     const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
     cadre.querySelector('.tl-horloge').textContent = hm;
     cadre.querySelector('.tl-nuit-heure').textContent = hm;
+    cadre.querySelector('.tl-c-heure').textContent = hm;   // (lot 284) l'écran calme
     if (d.getDate() !== dernierJour) {
       dernierJour = d.getDate();
       const j = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
       const jj = j.charAt(0).toUpperCase() + j.slice(1);
-      cadre.querySelector('.tl-date').textContent = jj; cadre.querySelector('.tl-nuit-date').textContent = jj;
+      cadre.querySelector('.tl-date').textContent = jj; cadre.querySelector('.tl-nuit-date').textContent = jj; cadre.querySelector('.tl-c-date').textContent = jj;
     }
     majNuit(d); majChrono();
+    // (lot 284) l'écran calme glisse de quelques pixels, le paysage suit l'heure, la frise avance
+    deriverCalme(d); majBande(false); if (visageEtat) majVisages(visageEtat);
   }
 
   /* ---- au mur, l'actualité seule (03/11) : un système hors support, un
@@ -250,7 +248,7 @@
     if (perdu && cadre.dataset.perdu) sonderCoupure();   // (lot 162) toutes les 15 s tant que ça dure : la cause peut changer
     if (perdu === !!cadre.dataset.perdu) return;
     if (perdu) cadre.dataset.perdu = '1'; else delete cadre.dataset.perdu;
-    majTete(etatCourant());
+    majTete(pourLeMur(etatCourant()));   // (lot 284 : l'état du mur, comme partout ailleurs)
     if (perdu && cadre.dataset.nuit) {
       const e = cadre.querySelector('.tl-nuit-etat'); e.dataset.etat = 'inconnu';
       e.textContent = '… Connexion perdue depuis ' + heureDe(dernierRecu);
@@ -427,6 +425,10 @@
     delete cadre.dataset.scene; delete cadre.dataset.nuit; delete cadre.dataset.perdu; dernierRecu = 0;
     cadre.classList.remove('tl-bascule-carte', 'tl-bascule-gauche', 'tl-pause');
     vivesAvant = null; derniereMinute = -1; dernierJour = -1;
+    // (lot 284) les deux visages repartent de zéro à la prochaine entrée
+    delete cadre.dataset.visage; for (const k of Object.keys(sigs)) delete sigs[k]; bandeCle = ''; visageEtat = null; meteoSig = '';
+    retours.pret = false; retours.connus.clear(); retours.liste = [];
+    const cm = cadre.querySelector('.tl-calme'); if (cm) cm.style.transform = '';
     clearTimeout(panneMinuteur); panneMinuteur = 0; panneSig = '';
     const fp = cadre.querySelector('.tl-panne'); if (fp) { fp.hidden = true; fp.textContent = ''; }
     clearTimeout(hsMinuteur); hsMinuteur = 0; hsSig = ''; clearInterval(hsPages); hsPages = 0;
@@ -522,6 +524,9 @@
       const c = parCible.get(a.cible);
       if (!c || (a.gravite === 'critique' && c.a.gravite !== 'critique')) parCible.set(a.cible, { a, s });
     }
+    // (lot 284) toutes les machines en défaut, même celles qui n'ont pas de place parmi les huit : une panne qui se termine en fait
+    // entrer une neuvième, qui n'est pas un nouvel incident (la télé quittait l'écran calme et son « Rétabli à… » pour elle)
+    res.focusTous = new Set([...parCible.keys()].map(ip => 'focus:' + ip));
     [...parCible.values()]
       .sort((x, y) => (y.a.gravite === 'critique') - (x.a.gravite === 'critique') || String(y.a.depuis || '').localeCompare(String(x.a.depuis || '')))
       .slice(0, 8)
@@ -541,6 +546,7 @@
   // visite, un nouveau passe aussitôt à l'écran)
   function majVisite(etat) {
     if (!actif || !window.PhareAccueil || !window.PhareAccueil.lieux) return;
+    majVisages(etat);   // (lot 284) le visage d'abord : l'en-tête, la nuit et la visite le lisent
     surveillerNouveaux(etat); majEcranNuit(etat); majPanne(etat); majHs(etat); majMini(etat);
     window.PhareAccueil.lieux(etat).then(ls => {
       if (!actif || !ls) return;
@@ -553,6 +559,7 @@
         if (s.type !== 'focus' && s.type !== 'docker') return false;
         const x = avant.find(y => y.cle === s.cle);
         if (x) return s.etat === 'critique' && x.etat !== 'critique';
+        if (avant.focusTous && avant.focusTous.has(s.cle)) return false;   // (lot 284) déjà là, hors des huit
         return !(s.alerte && s.alerte.retours >= 3 && !s.alerte.important);
       });
       premiereVisite = false;
@@ -593,6 +600,7 @@
     if (n !== jeton || !actif) return;
     montree = sc;
     cadre.dataset.scene = sc.type;
+    replacerFrise();   // (lot 284)
     if (plan) cadrerFocus();   // (le plan vient d'être affiché : la colonne de l'équipement visé défile jusqu'à lui)
     if (geo) {
       // les épingles visées, puis un seul dessin : celui du cadrage (un
@@ -739,7 +747,7 @@
     const quand = (Date.now() - debut < 86400000 && d.getDate() === new Date().getDate()) ? heureDe(debut) : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' + heureDe(debut);
     return 'depuis ' + quand + ' · ' + dureeTexte(s);
   }
-  function majChrono() { if (!cadre) return; for (const c of cadre.querySelectorAll('.tl-f-depuis[data-debut], .tl-p-depuis[data-debut]')) c.textContent = (c.dataset.avant || '') + texteDepuis(+c.dataset.debut); }
+  function majChrono() { if (!cadre) return; for (const c of cadre.querySelectorAll('.tl-f-depuis[data-debut], .tl-p-depuis[data-debut], .tl-vp-depuis[data-debut]')) c.textContent = (c.dataset.avant || '') + texteDepuis(+c.dataset.debut); }
 
   /* ---- le point du matin (02/11) : de 8 h à 10 h en semaine, une scène dit
      ce qui s'est passé depuis la veille à 19 h (le lundi : depuis vendredi) —
@@ -884,15 +892,20 @@
     const k = d.getHours() * 60 + d.getMinutes(), b = cadre.querySelector('.tl-nuit-bloc');
     if (b) b.style.transform = 'translate(' + ((k * 37) % 81 - 40) + 'px,' + ((k * 53) % 61 - 30) + 'px)';
   }
+  // (lot 284) la même vérité que l'en-tête : une panne se dit en rouge, en toutes lettres ; sinon « Tout fonctionne » et ce qui attend
   function majEcranNuit(etat) {
     if (!cadre || !etat) return;
-    const g = etat.global || 'inconnu', v = vivesTele(etat);
-    const e = cadre.querySelector('.tl-nuit-etat'); e.dataset.etat = g;
-    e.textContent = (GLYPHE[g] || '…') + ' ' + (TXT_ETAT[g] || TXT_ETAT.inconnu) + (v.length ? ' · ' + v.length + ' alerte' + (v.length > 1 ? 's' : '') + ' en attente' : '');
-    // la nuit aussi, un incident critique se dit en toutes lettres
-    const c = v.filter(a => a.gravite === 'critique').sort((x, y) => String(y.depuis || '').localeCompare(String(x.depuis || '')))[0];
-    const l = cadre.querySelector('.tl-nuit-alerte');
-    l.textContent = c ? '✕ ' + nomMachine(c) + (c.cibleSite ? ' (' + c.cibleSite + ')' : '') + ' — ' + String(c.raison || '').replace(/\s*\(.*$/, '') + (c.depuis ? ' · ' + texteDepuis(Date.parse(c.depuis)) : '') : '';
+    const e = cadre.querySelector('.tl-nuit-etat'), l = cadre.querySelector('.tl-nuit-alerte');
+    if (!['ok', 'alerte', 'critique'].includes(etat.global)) { e.dataset.etat = 'inconnu'; e.textContent = GLYPHE.inconnu + ' ' + TXT_ETAT.inconnu; l.textContent = ''; return; }
+    const v = lireVisage(etat), n = v.aTraiter.length;
+    if (v.pannes.length) {
+      const x = v.pannes[0], d = direPanne(x), k = v.pannes.length - 1;
+      e.dataset.etat = 'critique'; e.textContent = '✕ Panne en cours' + (k ? ' · ' + (k + 1) + ' équipements' : '');
+      l.textContent = '✕ ' + d.nom + (d.site ? ' (' + d.site + ')' : '') + ' — ' + d.etat + (x.a.depuis ? ' · ' + texteDepuis(Date.parse(x.a.depuis)) : '');
+    } else {
+      e.dataset.etat = 'ok'; e.textContent = '✓ ' + (v.muets.length ? 'L’essentiel fonctionne' : 'Tout fonctionne') + (n ? ' · ' + n + ' à traiter' : '');
+      l.textContent = '';
+    }
   }
 
   /* ---- « À traiter » qui défile (02/11) : au mur, sous les deux bilans, la
@@ -915,6 +928,7 @@
   function defilerAlertes() {
     const l = listeAlertes();
     if (!l || !l.offsetParent || cadre.dataset.nuit) return;   // une scène qui la cache, la nuit
+    if (calmeVisible() || (cadre.dataset.visage === 'panne' && cadre.dataset.scene === 'ensemble')) return;   // (lot 284) un visage qui la cache
     marquerFondu(l, l.scrollTop);
     if (enPause || l.matches(':hover') || ++tic < PAS_ALERTES) return;
     tic = 0;
@@ -1246,13 +1260,15 @@
     for (const [k, v] of Object.entries(ch)) if (v && !l.some(x => x.cle === k)) l.push({ cle: k, lib: /^disque-/.test(k) ? 'Disque ' + k.slice(7) + (k.length === 8 ? ':' : '') + ' presque plein' : (POPUP_TITRE[k] || (k === 'service' ? 'Un service s’arrête' : k)), auto: false, actif: true });
     return l;
   }
-  function equipementsHs(etat) {
+  // (lot 284) avecPrises : les alertes prises en charge comptent aussi — le visage « panne » de la télé (une panne prise en
+  // charge reste une panne ; seule la fenêtre se ferme)
+  function equipementsHs(etat, avecPrises) {
     const enZone = zoneDesServeurs(etat);
     // (lot 260) le choix de la fiche passe avant tout : décoché, cela n'ouvre rien ; coché, cela ouvre quel que soit le type de la
     // machine. Un routeur a deux adresses : le refus de l'une vaut pour lui.
     const refus = new Set();
     const par = new Map();
-    for (const a of vivesTele(etat)) {
+    for (const a of (avecPrises ? (etat.alertes || []).filter(x => !x.silence) : vivesTele(etat))) {
       if (!a.cible) continue;
       let dit = popupDit(etat, a.cible, popupCle(a));
       // (lot 270) une boucle entre switchs ne s'inscrit que sur l'un d'eux : la case « Boucle » cochée sur n'importe lequel la montre
@@ -1596,6 +1612,434 @@
     if (nouvelle && !calme) boite.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }
 
+  /* ---- (lot 284, 22/12, « j'aime bien le A avec les ajouts et tout ») LES DEUX VISAGES DE LA TÉLÉ.
+     Au repos — rien de coupé —, la vue d'ensemble devient un tableau d'ambiance : le bandeau du littoral de l'accueil (bonjour.js :
+     l'heure, le temps qu'il fait), un grand « Tout fonctionne », l'heure, les chiffres du parc, ce qui reste à traiter (résumé par
+     famille), ce qui a été rétabli depuis 24 h, la disponibilité des liaisons sur 30 jours et la frise des coupures du jour. Dès
+     qu'un équipement est coupé — ce qui ouvre la grande fenêtre (equipementsHs, prises en charge comprises : une panne prise en
+     charge reste une panne) —, la colonne de gauche montre la panne en grand, avec une liste courte, à côté de la carte.
+     L'en-tête dit enfin la vérité : rouge pour une panne, vert sinon (deux avis PHP critiques faisaient « Incident en cours »
+     des semaines durant). Une panne qui se termine : les bords de l'écran passent au vert, « Rétabli à… » un quart d'heure.
+     La visite des sites, l'écran de nuit, les grandes fenêtres : inchangés. */
+  const GENRES_PANNE = new Set(['serveur', 'routeur', 'pare-feu', 'switch', 'equipement', 'service', 'conteneur', 'web', 'boucle']);
+  const noeud = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const selon = (k, s, p) => (k > 1 ? p : s);
+  const majuscule = (s) => { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); };
+  // (des espaces insécables : « 16 h 24 » ne se coupe pas en fin de ligne)
+  const hFr = (t) => { const d = new Date(t); return d.getHours() + '\u00a0h\u00a0' + deux(d.getMinutes()); };
+  const hDec = (h) => { let H = Math.floor(h), m = Math.round((h - H) * 60); if (m === 60) { H++; m = 0; } return H + '\u00a0h\u00a0' + deux(m); };
+  // « 9 s », « 7 min », « 3 h 05 », « 4 jours »
+  const dureeCourte = (s) => {
+    s = Math.max(0, Math.round(s)); if (s < 60) return s + '\u00a0s';
+    const m = Math.round(s / 60); if (m < 60) return m + '\u00a0min';
+    const h = Math.floor(m / 60); return h < 48 ? h + '\u00a0h' + (m % 60 ? '\u00a0' + deux(m % 60) : '') : Math.floor(h / 24) + '\u00a0jours';
+  };
+  // « aujourd'hui à 11 h 34 », « hier à 16 h 24 », « le 20 décembre à 9 h 05 »
+  const quandFr = (t) => {
+    const x = new Date(t), j0 = new Date(), ecart = Math.round((new Date(j0.getFullYear(), j0.getMonth(), j0.getDate()) - new Date(x.getFullYear(), x.getMonth(), x.getDate())) / 864e5);
+    return (ecart === 0 ? 'aujourd’hui' : ecart === 1 ? 'hier' : 'le ' + x.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })) + ' à ' + hFr(x);
+  };
+  const depuisCourt = (t) => { const d = Date.parse(t || ''); if (!d) return ''; const s = (Date.now() - d) / 1000; return s > 2 * 86400 ? 'depuis le ' + new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : 'depuis ' + dureeCourte(s); };
+  const pctFr = (p) => (p >= 99.995 ? '100' : (Math.floor(p * 100) / 100).toFixed(2).replace('.', ',')) + ' %';
+  const raisonCourte = (a) => {
+    const r = typeof problemeCourt === 'function' ? problemeCourt(a.raison) : String(a.raison || '').replace(/\s*→.*$/, '').replace(/\s*\([^)]*\)/g, '');   // eslint-disable-line no-undef
+    return String(r || a.type || 'Alerte').trim();
+  };
+  const ouEst = (a) => [nomMachine(a), nomDeSite(a.cibleSite)].filter(Boolean).join(' · ');
+
+  // ce que la télé dit d'une panne (la même lecture que la grande fenêtre, montrerHs) : le nom, le site, ce qui se passe, ce que cela touche
+  function direPanne(x) {
+    const a = x.a, routeur = x.genre === 'routeur' || x.genre === 'pare-feu', docker = x.genre === 'conteneur';
+    const service = x.genre === 'service' ? (SERVICES_HS[x.svc] || { nom: String(a.raison || '').replace(/^Service arrêté : /, '').replace(/\s*\([^()]*\)\s*$/, '') || x.svc, effet: '' }) : null;
+    const web = x.genre === 'web' ? pageDe(a) : null;
+    const nom = web ? web.nom : (service ? service.nom : (docker ? x.dk : (routeur && x.site ? x.site : nomMachine(a))));
+    const site = routeur ? '' : (x.site || nomDeSite(a.cibleSite));
+    const etat = web ? 'page injoignable' + (web.cause ? ' : ' + web.cause : '') : x.genre === 'boucle' ? 'boucle : ' + boucleDite(a)
+      : service ? 'arrêté sur ' + nomMachine(a) : docker ? (x.boucle ? 'redémarre en boucle' : 'arrêté') + ' sur ' + HOTE_DOCKER
+        : routeur ? (a.cibleType === 'Pare-feu' ? 'le pare-feu' : 'le routeur') + ' ne répond plus'
+          : /^Déconnecté du contrôleur/i.test(String(a.raison || '')) ? 'déconnecté du contrôleur UniFi' : 'ne répond plus';
+    const roles = (a.cibleRoles || []).slice(0, 3).join(' · ');
+    const [lib, plus] = x.genre === 'serveur' && roles ? ['Il porte', roles]
+      : routeur && a.impacts ? ['Conséquence', 'site coupé, ' + a.impacts + ' ' + selon(a.impacts, 'équipement injoignable', 'équipements injoignables')]
+        : service && service.effet ? ['Conséquence', service.effet]
+          : docker && x.projet ? ['Application', x.projet]
+            : x.genre === 'switch' ? (a.importance ? ['Il compte', a.importance] : ['Conséquence', 'les appareils branchés derrière lui sont sans réseau']) : ['', ''];
+    return { nom, site, etat, lib, plus };
+  }
+  // ce qui est en panne, ce qui ne répond plus sans être une panne (une imprimante), ce qui reste à traiter
+  function lireVisage(etat) {
+    const pannes = equipementsHs(etat, true).filter(x => GENRES_PANNE.has(x.genre))
+      .sort((x, y) => (Date.parse(y.a.depuis || '') || 0) - (Date.parse(x.a.depuis || '') || 0));
+    const dePanne = new Set(pannes.map(x => cleAlerte(x.a))), ipsPanne = new Set([].concat(...pannes.map(x => x.ips.map(String))));
+    // (un routeur a deux adresses, deux alertes : la panne n'en garde qu'une, l'autre ne va pas dans « à traiter »)
+    const aTraiter = vivesTele(etat).filter(a => !dePanne.has(cleAlerte(a)) && !(a.type === 'injoignable' && ipsPanne.has(String(a.cible))));
+    const muets = aTraiter.filter(a => a.gravite === 'critique' && a.type === 'injoignable');
+    const mondiales = pannesDe(etat).map(x => x.s.nom).filter((v, i, l) => v && l.indexOf(v) === i);
+    return { pannes, muets, mondiales, aTraiter };
+  }
+  // les familles de « à traiter », dans l'ordre où la télé les dit
+  const FAMILLES = [
+    ['muet', (t) => t === 'injoignable', 'appareil qui ne répond plus', 'appareils qui ne répondent plus'],
+    ['disque', (t) => /^(disque|compteur-Occupation)/.test(t), 'disque presque plein', 'disques presque pleins'],
+    ['securite', (t) => /^(infra-VERSION|infra-CERT|suspect|hors-support|certificat)/.test(t), 'avis de sécurité', 'avis de sécurité'],
+    ['reseau', (t) => /^(unifi-|ports?-|lien-|instable|wifi-|poe|infra-TEL-|infra-RESEAU)/.test(t), 'liaison ou port à surveiller', 'liaisons ou ports à surveiller'],
+    ['impr', (t) => /^(impr-|conso-)/.test(t), 'imprimante à recharger', 'imprimantes à recharger'],
+    ['autre', () => true, 'autre point', 'autres points']
+  ];
+  const familleDe = (a) => FAMILLES.find(f => f[1](String(a.type || '')))[0];
+  function parFamille(l) { const p = {}; for (const a of l) (p[familleDe(a)] = p[familleDe(a)] || []).push(a); return p; }
+  // la liste courte : ce qui ne répond plus et les disques un par un, une ligne par famille pour la sécurité et le réseau, le reste
+  function lignesATraiter(v, max) {
+    const p = parFamille(v.aTraiter), L = [];
+    const crit = (l) => (l || []).slice().sort((x, y) => (y.gravite === 'critique') - (x.gravite === 'critique'));
+    const une = (a) => ({ g: a.gravite === 'critique' ? 'critique' : 'alerte', titre: raisonCourte(a), sous: ouEst(a), droite: depuisCourt(a.depuis) });
+    for (const a of crit(p.muet).concat(crit(p.disque))) L.push(une(a));
+    for (const [f, mot, un, pluriel] of [['securite', 'Sécurité', 'avis à corriger', 'avis à corriger'], ['reseau', 'Réseau', 'liaison ou port à surveiller', 'liaisons ou ports à surveiller']]) {
+      const l = p[f]; if (!l) continue;
+      const noms = [...new Set(l.map(nomMachine))];
+      L.push({ g: l.some(a => a.gravite === 'critique') ? 'critique-doux' : 'alerte', titre: mot + ' · ' + l.length + ' ' + selon(l.length, un, pluriel), sous: noms.slice(0, 3).join(', ') + (noms.length > 3 ? '…' : ''), droite: '' });
+    }
+    for (const a of crit((p.impr || []).concat(p.autre || []))) L.push(une(a));
+    return { liste: L.slice(0, max), reste: Math.max(0, L.length - max) };
+  }
+  function listeCourte(v, max, titre) {
+    const s = noeud('section', 'tl-l');
+    const h = noeud('h2', 'tl-l-titre'); h.append(noeud('span', null, titre), noeud('small', null, String(v.aTraiter.length))); s.append(h);
+    const { liste, reste } = lignesATraiter(v, max);
+    if (!liste.length) s.append(noeud('p', 'tl-l-vide', '✓ Rien d’autre à traiter'));
+    for (const x of liste) {
+      const li = noeud('div', 'tl-l-ligne'); li.dataset.g = x.g;
+      li.append(noeud('span', 'tl-l-puce', x.g === 'critique' ? '✕' : '!'));
+      const t = noeud('div', 'tl-l-txt'); t.append(noeud('b', null, x.titre), noeud('span', null, x.sous)); li.append(t);
+      if (x.droite) li.append(noeud('span', 'tl-l-droite', x.droite));
+      s.append(li);
+    }
+    if (reste) s.append(noeud('p', 'tl-l-reste', '+ ' + reste + ' ' + selon(reste, 'autre', 'autres') + ' dans Phare'));
+    return s;
+  }
+
+  /* les données du jour, lues à part (le serveur les met en cache ; la télé y a accès sans connexion) : les incidents des dernières
+     24 heures (frise, rétablis), toutes les cinq minutes ; le résumé sur 30 jours (liaisons des sites), tous les quarts d'heure */
+  const journee = { t: 0, d: null, enCours: false }, dispo30 = { t: 0, d: null, enCours: false };
+  async function lireDonnees(o, url, age) {
+    // (un échec se retente au bout d'une minute, pas à chaque état)
+    if (o.enCours || Date.now() - o.t < (o.d ? age : 60000) || (cadre && cadre.dataset.nuit)) return;
+    o.enCours = true; o.t = Date.now();
+    try { const r = await fetch(url, { cache: 'no-store', credentials: 'same-origin' }); if (r.ok) { const j = await r.json(); if (j && !j.erreur) o.d = j; } } catch (e) { /* la dernière lecture reste */ }
+    o.enCours = false;
+    if (o.d && actif && visageEtat) majVisages(visageEtat);
+  }
+  // une coupure : ne plus répondre, un service ou un conteneur arrêté, une page web muette — critiques (le type, depuis le lot 284 ;
+  // un serveur plus ancien ne le donne pas : la raison suffit)
+  const RE_COUPURE = /^(Injoignable|Site .+ coupé|Service arrêté|Conteneur « .+ » (arrêté|mort)|Ne répond plus|Déconnecté du contrôleur|Page web injoignable)/;
+  const estCoupure = (i) => i.gravite === 'critique' && (i.type ? (i.type === 'injoignable' || i.type === 'page-web' || /^service-(?!imprevu)/.test(i.type) || /^infra-DOCKER(?!liste)/.test(i.type) || /^infra-(TEL|REF)-/.test(i.type)) : RE_COUPURE.test(String(i.raison || '')));
+  const nomIncident = (i) => court(String(i.nom || '').replace(/\s+\d+\.\d+\.\d+\.\d+$/, '')) || String(i.ip || '');
+  // les coupures des dernières 24 h (et celles encore en cours), plus les pannes que l'état montre et que la liste n'a pas encore
+  function coupuresJour(v) {
+    const t0 = Date.now() - 864e5, l = [];
+    for (const i of ((journee.d && journee.d.incidents) || [])) {
+      if (!estCoupure(i)) continue;
+      const deb = Date.parse(i.debut || ''), fin = i.enCours ? null : Date.parse(i.fin || '');
+      if (!deb || (fin !== null && (!fin || fin < t0))) continue;
+      // (un appareil oublié, muet depuis des semaines, n'est pas une coupure du jour : en cours depuis plus de 24 h, il n'y entre
+      // que s'il est une panne que l'état montre — ajoutée plus bas)
+      if (fin === null && deb < t0) continue;
+      l.push({ deb, fin, nom: nomIncident(i), site: nomDeSite(i.site), ip: String(i.ip || '') });
+    }
+    for (const x of v.pannes) {
+      if (l.some(e => e.fin === null && x.ips.includes(e.ip))) continue;
+      const d = direPanne(x), deb = Date.parse(x.a.depuis || '') || Date.now();
+      l.push({ deb, fin: null, nom: d.nom, site: d.site, ip: x.ips[0] });
+    }
+    return l.sort((a, b) => a.deb - b.deb);
+  }
+  // une ligne par appareil : ses coupures regroupées
+  function regrouper(evts) {
+    const g = [];
+    for (const e of evts) {
+      const cle = e.nom + '|' + e.site, x = g.find(y => y.cle === cle && (y.fin !== null || e.fin !== null));
+      if (x) { x.evts.push(e); if (e.fin === null) x.fin = null; } else g.push({ cle, nom: e.nom, site: e.site, ip: e.ip, fin: e.fin, evts: [e] });
+    }
+    return g;
+  }
+
+  /* ---- les rétablis : une panne qui sort de la liste, son alerte disparue (pas seulement mise en silence) */
+  const RETOUR_MS = 900000;
+  const retours = { connus: new Map(), liste: [], pret: false };
+  function suivreRetours(etat, v) {
+    const now = Date.now(), vus = new Map(v.pannes.map(x => [x.cle, x]));
+    let nouveau = false;
+    if (retours.pret && !cadre.dataset.perdu) {
+      for (const [cle, y] of retours.connus) {
+        if (vus.has(cle) || (etat.alertes || []).some(a => cleAlerte(a) === y.cleA)) continue;
+        retours.liste.unshift({ nom: y.nom, site: y.site, debut: y.debut, fin: now }); nouveau = true;
+      }
+    }
+    retours.connus = new Map([...vus].map(([cle, x]) => { const d = direPanne(x); return [cle, { nom: d.nom, site: d.site, debut: Date.parse(x.a.depuis || '') || now, cleA: cleAlerte(x.a) }]; }));
+    retours.pret = true;
+    retours.liste = retours.liste.filter(r => now - r.fin < RETOUR_MS).slice(0, 3);
+    if (nouveau) { signalerRetour(); journee.t = 0; }   // (et la liste du jour relue : la coupure refermée y entre)
+  }
+  // les bords de l'écran, en vert, quatre battements (pas de son : une bonne nouvelle n'a pas à faire sursauter)
+  function signalerRetour() {
+    const s = cadre && cadre.querySelector('.tl-signal'); if (!s || cadre.dataset.nuit) return;
+    s.dataset.etat = 'ok';
+    const reduit = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (const b of s.children) {
+      if (b._a) b._a.cancel();
+      b._a = b.animate(reduit ? [{ opacity: 0.8 }, { opacity: 0 }] : [{ opacity: 0.1 }, { opacity: 0.9 }], { duration: reduit ? 3000 : 900, iterations: reduit ? 1 : 4, direction: 'alternate', easing: 'ease-in-out' });
+    }
+  }
+  // ce qui se dit sous « Tout fonctionne » : un retour récent, une panne chez un éditeur, un appareil qui ne répond plus
+  function notesCalme(v) {
+    const n = [], r = retours.liste[0];
+    if (r) n.push({ e: 'ok', t: 'Rétabli à ' + heureDe(r.fin) + ' : ' + r.nom + (r.site ? ' (' + r.site + ')' : '') + ', après ' + dureeCourte((r.fin - r.debut) / 1000) + ' de coupure' });
+    if (v.mondiales.length) n.push({ e: 'alerte', t: 'Panne chez ' + v.mondiales.slice(0, 2).join(' et ') + ' : l’éditeur, pas notre réseau' });
+    if (v.muets.length) {
+      const m = v.muets[0], noms = [...new Set(v.muets.map(nomMachine))];
+      n.push({ e: 'alerte', t: v.muets.length === 1 ? ouEst(m) + ' ne répond plus' : v.muets.length + ' appareils ne répondent plus : ' + noms.slice(0, 2).join(', ') + (noms.length > 2 ? '…' : '') });
+    }
+    return n.slice(0, 2);
+  }
+
+  /* ---- l'en-tête : la météo de Quimper et le soleil, à côté de l'heure (le même relevé que l'encart de l'accueil) */
+  function blocMeteo(m, cls) {
+    const b = noeud('div', cls);
+    const ic = noeud('span', 'tl-me-ic'); ic.setAttribute('aria-hidden', 'true'); ic.innerHTML = m.icone; b.append(ic);   // (SVG fixe de bonjour.js, sans donnée)
+    const t = noeud('div', 'tl-me-txt');
+    t.append(noeud('b', null, m.K ? m.lieu + (m.K.temp === null ? '' : ' ' + Math.round(m.K.temp) + ' °C') + ' · ' + m.K.mot : m.lieu));
+    t.append(noeud('span', null, 'soleil ' + hDec(m.soleil.lever) + ' → ' + hDec(m.soleil.coucher)));
+    b.append(t);
+    return b;
+  }
+  let meteoSig = '';
+  function majMeteoTete(etat) {
+    const box = cadre && cadre.querySelector('.tl-meteo'); if (!box) return;
+    const m = window.PhareBonjour && window.PhareBonjour.decor ? window.PhareBonjour.decor(etat) : null;
+    if (!m) { box.hidden = true; meteoSig = ''; return; }
+    const sig = [m.p, m.K ? [m.K.code, m.K.temp === null ? '' : Math.round(m.K.temp)].join(',') : '', hDec(m.soleil.lever), hDec(m.soleil.coucher)].join('|');
+    if (sig !== meteoSig) { meteoSig = sig; box.replaceChildren(...blocMeteo(m, 'tl-me').childNodes); }
+    box.hidden = false;
+  }
+
+  /* ---- l'écran calme */
+  let visageEtat = null;
+  const sigs = {};
+  // une partie ne se refait que si ce qu'elle montre a changé (la télé dessine sans carte graphique : pas de repeinture pour rien)
+  function poser(cle, box, donnees, faire) { const s = JSON.stringify(donnees); if (sigs[cle] === s || !box) return; sigs[cle] = s; faire(box); }
+  let bandeCle = '', bandeNum = 0;
+  function majBande(force) {
+    const b = cadre && cadre.querySelector('.tl-c-bande'); if (!b) return;
+    const m = window.PhareBonjour && window.PhareBonjour.decor ? window.PhareBonjour.decor(visageEtat, 'tlbj' + (bandeNum + 1)) : null;
+    if (!m) { if (bandeCle !== 'aucun') { bandeCle = 'aucun'; b.querySelector('.tl-c-decor').replaceChildren(); b.dataset.phase = 'jour'; } return; }
+    if (!force && m.cle === bandeCle) return;
+    bandeCle = m.cle; bandeNum++;
+    b.dataset.phase = m.p; if (m.sombre) b.dataset.sombre = '1'; else delete b.dataset.sombre;
+    if (m.K) b.dataset.ciel = m.K.type; else delete b.dataset.ciel;
+    // le paysage entier, posé au bas du bandeau (le ciel au-dessus garde la place du texte) ; la vitre et ses gouttes partout
+    b.querySelector('.tl-c-decor').innerHTML = m.couches().map(([cls, c]) => cls === '#html' ? c
+      : cls === 'bj-vitre' ? `<svg class="bj-vitre" viewBox="0 0 1600 150" preserveAspectRatio="xMidYMid slice" focusable="false">${c}</svg>`
+        : `<svg${cls ? ` class="${cls}"` : ''} viewBox="300 0 1300 150" preserveAspectRatio="xMidYMax meet" focusable="false">${c}</svg>`).join('') + '<div class="bj-grain"></div>';
+    b.querySelector('.tl-c-meteo').replaceChildren(...blocMeteo(m, 'tl-me').childNodes);
+  }
+  function tuilesTele(etat, v) {
+    const u = etat.unifi || {}, m = etat.machines || {}, sites = (etat.inventaire && etat.inventaire.sites) || [];
+    const conts = (etat.conteneurs && Array.isArray(etat.conteneurs.liste)) ? etat.conteneurs.liste : [];
+    const de = (g) => v.pannes.filter(x => x.genre === g);
+    const coupes = new Set(v.pannes.filter(x => x.genre === 'routeur' || x.genre === 'pare-feu').map(x => x.site || x.ips[0])).size;
+    const disques = v.aTraiter.filter(a => /^disque-/.test(String(a.type || '')) && TYPES_SERVEUR_TELE.has(a.cibleType)).length;
+    // (lot 284, « des petits ronds verts pour les chiffres, comme sur la vue d'ensemble ») l'anneau de la tuile de l'accueil, recopié :
+    // le même calcul, donc toujours le même chiffre (sa clé entre dans la signature : il se recopie quand il change)
+    const rond = (sel) => { const b = document.querySelector(sel + ' .bi-anneau'); return b && b.querySelector('svg') ? String(b._cle || b.innerHTML.length) : ''; };
+    const T = [];
+    T.push(['Sites', String(sites.length), coupes ? coupes + ' ' + selon(coupes, 'coupé', 'coupés') : 'tous reliés', coupes ? 'critique' : 'ok', '#bilanSites']);
+    const hs = de('serveur').length;
+    T.push(['Serveurs', String(m.serveursSurveilles || 0), hs ? hs + ' HS' : (disques ? disques + ' ' + selon(disques, 'disque presque plein', 'disques presque pleins') : 'en ordre'), hs ? 'critique' : (disques ? 'alerte' : 'ok'), '#bilanServeurs']);
+    if (u.actif && u.ok && u.bornesTotal) {
+      const hl = Math.max(0, u.bornesTotal - (u.bornesEnLigne || 0));
+      T.push(['Bornes Wi-Fi', (u.bornesEnLigne || 0) + '/' + u.bornesTotal, hl ? hl + ' hors ligne' : 'toutes en ligne', hl ? 'alerte' : 'ok', '#bilanBornes']);
+    }
+    if (u.actif && u.ok && u.switchsTotal) {
+      const sw = de('switch'), hl = Math.max(0, u.switchsTotal - (u.switchsEnLigne || 0));
+      T.push(['Switchs', (u.switchsEnLigne || 0) + '/' + u.switchsTotal, sw.length ? sw.length + ' ' + selon(sw.length, 'coupé', 'coupés') + (sw[0].site ? ' · ' + sw[0].site : '') : (hl ? hl + ' hors ligne' : 'tous en ligne'), sw.length ? 'critique' : (hl ? 'alerte' : 'ok'), '#bilanSwitchs']);
+    }
+    if (conts.length) {
+      const dk = de('conteneur').length;
+      T.push(['Conteneurs', String(conts.filter(c => c.etat === 'running').length), dk ? dk + ' ' + selon(dk, 'arrêté', 'arrêtés') : 'en marche', dk ? 'critique' : 'ok', '#bilanConteneurs']);
+    }
+    return T.map(x => x.concat([rond(x[4])]));
+  }
+  function rendreTuiles(box, T) {
+    box.replaceChildren(...T.map(([lib, n, sous, e, sel, cle]) => {
+      const t = noeud('div', 'tl-t'); t.dataset.etat = e;
+      const b = cle && document.querySelector(sel + ' .bi-anneau');
+      if (b) { const k = b.cloneNode(true); k.removeAttribute('id'); k.classList.add('tl-t-rond'); k.setAttribute('aria-hidden', 'true'); t.append(k); }
+      else t.append(noeud('strong', 'tl-t-n', n));   // (l'accueil n'a pas encore dessiné son anneau : le chiffre seul)
+      t.append(noeud('span', 'tl-t-lib', lib), noeud('span', 'tl-t-sous', sous));
+      return t;
+    }));
+  }
+  function rendreCalme(v, etat) {
+    const c = cadre.querySelector('.tl-calme'); if (!c) return;
+    majBande(false);
+    // le grand état, et ce qui se dit dessous
+    const notes = notesCalme(v);
+    poser('etatCalme', c.querySelector('.tl-c-txt'), [v.muets.length > 0, notes], (box) => {
+      box.querySelector('.tl-c-lib').textContent = v.muets.length ? 'L’essentiel fonctionne' : 'Tout fonctionne';
+      const nb = box.querySelector('.tl-c-notes');
+      nb.replaceChildren(...notes.map(x => { const p = noeud('p', 'tl-c-note', x.t); p.dataset.etat = x.e; return p; }));
+      nb.hidden = !notes.length;
+    });
+    const T = tuilesTele(etat, v);
+    poser('tuiles', c.querySelector('.tl-c-tuiles'), T, (box) => rendreTuiles(box, T));
+    // ce qui reste à traiter, par famille
+    const p = parFamille(v.aTraiter), crit = v.aTraiter.filter(a => a.gravite === 'critique').length;
+    // (quatre familles au plus, en mots courts : la carte n'a la hauteur que de deux rangées à 1080 px)
+    const COURT = { muet: ['appareil injoignable', 'appareils injoignables'], disque: ['disque presque plein', 'disques presque pleins'], securite: ['avis de sécurité', 'avis de sécurité'],
+      reseau: ['liaison ou port', 'liaisons ou ports'], impr: ['imprimante à voir', 'imprimantes à voir'], autre: ['autre point', 'autres points'] };
+    let fams = FAMILLES.filter(f => p[f[0]]).map(f => [f[0], p[f[0]]]);
+    if (fams.length > 4) fams = fams.slice(0, 3).concat([['autre', [].concat(...fams.slice(3).map(x => x[1]))]]);
+    fams = fams.map(([k, l]) => [l.length, COURT[k][l.length > 1 ? 1 : 0], l.some(a => a.gravite === 'critique') ? 'critique' : 'alerte']);
+    poser('atraiter', c.querySelector('.tl-c-atraiter'), [v.aTraiter.length, crit, fams], (box) => {
+      const n = v.aTraiter.length;
+      box.replaceChildren(noeud('h3', null, n ? n + ' ' + selon(n, 'point à traiter', 'points à traiter') + (crit ? ', dont ' + crit + ' ' + selon(crit, 'critique', 'critiques') : ', sans urgence') : 'Rien à traiter'));
+      const g = noeud('div', 'tl-c-fams');
+      for (const [k, mot, e] of fams) { const q = noeud('p', 'tl-c-fam'); q.dataset.etat = e; q.append(noeud('b', null, String(k)), noeud('span', null, mot)); g.append(q); }
+      box.append(g, noeud('p', 'tl-c-pied', n ? 'Le détail est dans Phare, sur l’ordinateur.' : '✓ Aucune alerte en attente.'));
+    });
+    // rétabli depuis 24 h : une ligne par appareil
+    const ret = regrouper(coupuresJour(v).filter(e => e.fin !== null)).sort((a, b) => Math.max(...b.evts.map(e => e.fin)) - Math.max(...a.evts.map(e => e.fin)));
+    poser('retablis', c.querySelector('.tl-c-retablis'), [!!journee.d, ret.map(g => [g.cle, g.evts.map(e => [e.deb, e.fin])])], (box) => {
+      box.replaceChildren(noeud('h3', null, 'Rétabli depuis 24 h'));
+      if (!journee.d) { box.append(noeud('p', 'tl-c-doux', 'Lecture du journal…')); return; }
+      if (!ret.length) { const q = noeud('p', 'tl-c-ret'); q.append(noeud('span', 'tl-c-coche', '✓'), noeud('span', 'tl-c-doux', 'Rien n’a été coupé depuis hier.')); box.append(q); return; }
+      for (const g of ret.slice(0, 3)) {
+        const q = noeud('p', 'tl-c-ret'), t = noeud('span', null), der = g.evts[g.evts.length - 1];
+        const tot = g.evts.reduce((s, e) => s + (e.fin - e.deb), 0) / 1000;
+        t.append(noeud('b', null, g.nom + (g.site ? ' · ' + g.site : '')),
+          noeud('span', 'tl-c-doux', g.evts.length === 1 ? dureeCourte(tot) + ' de coupure, ' + quandFr(der.deb) : g.evts.length + ' coupures, ' + dureeCourte(tot) + ' en tout · la dernière ' + quandFr(der.deb)));
+        q.append(noeud('span', 'tl-c-coche', '✓'), t); box.append(q);
+      }
+      if (ret.length > 3) box.append(noeud('p', 'tl-c-doux', '+ ' + (ret.length - 3) + ' ' + selon(ret.length - 3, 'autre', 'autres')));
+    });
+    // les liaisons des sites, sur 30 jours (la même moyenne que la carte « Sites et liaisons » de l'accueil)
+    const dd = dispo30.d, li = dd && dd.liaisons, inv = new Set(((etat.inventaire && etat.inventaire.sites) || []).map(s => s.cidr));
+    let ls = li ? [].concat(li.sites || []).filter(s => inv.has(s.cle)) : []; if (li && !ls.length) ls = [].concat(li.sites || []);
+    const moy = ls.length ? ls.reduce((s, x) => s + (+x.disponibilite || 0), 0) / ls.length : null;
+    const pire = ls.slice().sort((a, b) => a.disponibilite - b.disponibilite)[0], coup = ls.reduce((s, x) => s + (+x.coupures || 0), 0);
+    const seuils = (dd && dd.seuils) || {}, niv = moy == null ? 'ok' : (moy >= (seuils.ok || 99.9) ? 'ok' : (moy >= (seuils.alerte || 99) ? 'alerte' : 'critique'));
+    poser('liaisons', c.querySelector('.tl-c-liaisons'), [ls.length, moy, coup, pire && [pire.nom, pire.disponibilite, pire.coupures], dd && dd.jours], (box) => {
+      box.replaceChildren(noeud('h3', null, ls.length ? 'Liaisons des ' + ls.length + ' sites' : 'Liaisons des sites'));
+      if (moy == null) { box.append(noeud('p', 'tl-c-doux', dd ? 'Pas encore assez d’historique.' : 'Calcul en cours…')); return; }
+      const g = noeud('strong', 'tl-c-grand', pctFr(moy)); g.dataset.etat = niv; box.append(g);
+      box.append(noeud('p', 'tl-c-doux', 'disponibles sur ' + (dd.jours || 30) + ' jours · ' + coup + ' ' + selon(coup, 'coupure', 'coupures')));
+      if (pire && pire.disponibilite < 99.995) box.append(noeud('p', null, 'La plus fragile : ' + pire.nom + ', ' + pctFr(pire.disponibilite) + (pire.coupures ? ' (' + pire.coupures + ' ' + selon(pire.coupures, 'coupure', 'coupures') + ')' : '')));
+    });
+    rendreFrise(c.querySelector('.tl-c-frise'), v);
+  }
+
+  /* ---- la frise des coupures des dernières 24 h : une piste verte, les coupures posées dessus, une étiquette par appareil */
+  function rendreFrise(box, v) {
+    if (!box) return;
+    const now = Date.now(), t0 = now - 864e5, pct = (t) => Math.max(0, Math.min(100, (t - t0) / 864e5 * 100));
+    const evts = coupuresJour(v), groupes = regrouper(evts);
+    // la frise avance d'elle-même : refaite toutes les cinq minutes, ou quand ses coupures changent
+    poser('frise', box, [!!journee.d, Math.floor(now / 300000), evts.map(e => [e.deb, e.fin, e.nom])], () => {
+      const total = evts.reduce((s, e) => s + ((e.fin || now) - Math.max(e.deb, t0)), 0) / 1000, enCours = evts.filter(e => e.fin === null).length;
+      const tete = noeud('div', 'tl-fr-tete');
+      tete.append(noeud('h3', null, 'Coupures des dernières 24 h'),
+        noeud('span', 'tl-fr-resume', !journee.d && !evts.length ? 'lecture du journal…' : evts.length ? evts.length + ' ' + selon(evts.length, 'coupure', 'coupures') + ' · ' + dureeCourte(total) + ' en tout' + (enCours ? ' · ' + (enCours > 1 ? enCours + ' en cours' : 'une en cours') : '') : '✓ aucune coupure'));
+      const piste = noeud('div', 'tl-fr-piste');
+      const premiere = new Date(t0); premiere.setMinutes(0, 0, 0); premiere.setHours(premiere.getHours() + 1);
+      for (let t = premiere.getTime(); t < now; t += 3600e3) {
+        const x = new Date(t); if (x.getHours() % 3) continue;
+        const g = noeud('span', 'tl-fr-grad' + (x.getHours() === 0 ? ' tl-fr-minuit' : '')); g.style.left = pct(t) + '%';
+        g.append(noeud('i', null, x.getHours() === 0 ? 'minuit' : x.getHours() + ' h')); piste.append(g);
+      }
+      for (const e of evts) {
+        const a = pct(e.deb), b = e.fin === null ? 100 : pct(e.fin);
+        const s = noeud('span', 'tl-fr-seg' + (e.fin === null ? ' tl-fr-encours' : '')); s.style.left = a + '%'; s.style.width = Math.max(0.45, b - a) + '%'; piste.append(s);
+      }
+      // les étiquettes : la coupure en cours d'abord, puis les plus longues ; une qui en chevauche une autre se tait (le résumé compte tout)
+      const prio = groupes.map(g => ({ g, a: pct(g.evts[0].deb), tot: g.evts.reduce((s, e) => s + ((e.fin || now) - e.deb), 0) }))
+        .sort((x, y) => (y.g.fin === null) - (x.g.fin === null) || y.tot - x.tot);
+      for (const { g, a } of prio) {
+        const e = g.evts[0];
+        const detail = g.fin === null ? 'en cours depuis ' + dureeCourte((now - g.evts[g.evts.length - 1].deb) / 1000)
+          : g.evts.length === 1 ? dureeCourte((e.fin - e.deb) / 1000) + ', à ' + hFr(e.deb)
+            : g.evts.length + ' coupures : ' + g.evts.slice(0, 3).map(x => dureeCourte((x.fin - x.deb) / 1000) + ' à ' + hFr(x.deb)).join(', ') + (g.evts.length > 3 ? '…' : '');
+        const lb = noeud('span', 'tl-fr-etiq' + (a > 62 ? ' tl-fr-a-gauche' : '')); lb.style.left = a + '%';
+        lb.append(noeud('b', null, g.nom), noeud('span', null, (g.site ? ' · ' + g.site : '') + ' · ' + detail));
+        piste.append(lb);
+      }
+      const n = noeud('span', 'tl-fr-now'); n.append(noeud('i', null, 'maintenant')); piste.append(n);
+      box.replaceChildren(tete, piste);
+      piste.dataset.aPlacer = '1';
+      requestAnimationFrame(() => placerEtiquettes(piste));
+    });
+  }
+  // (mesurées à l'écran : une frise refaite quand l'écran calme est caché attend d'être visible — replacerFrise)
+  function placerEtiquettes(piste) {
+    if (!piste || !piste.isConnected || !piste.offsetWidth) return;
+    delete piste.dataset.aPlacer;
+    const pr = piste.getBoundingClientRect(), large = piste.parentNode ? piste.parentNode.clientWidth : pr.width, poses = [];
+    for (const lb of piste.querySelectorAll('.tl-fr-etiq')) {
+      lb.classList.remove('tl-fr-tue');
+      const r = lb.getBoundingClientRect();
+      const dehors = r.left < pr.left - 40 || r.right > pr.right + large * 0.08;
+      if (dehors || poses.some(q => r.left < q.right + 14 && r.right > q.left - 14)) lb.classList.add('tl-fr-tue'); else poses.push(r);
+    }
+  }
+  const replacerFrise = () => { const p = cadre && cadre.querySelector('.tl-fr-piste[data-a-placer]'); if (p) placerEtiquettes(p); };
+
+  /* ---- le visage « panne » : la panne en grand, les autres dessous, puis la liste courte */
+  function rendrePanne(v) {
+    const box = cadre.querySelector('.tl-vpanne'); if (!box) return;
+    const x = v.pannes[0], d = direPanne(x), autres = v.pannes.slice(1);
+    poser('panne', box, [x.cle, d, x.a.depuis, !!x.a.acquitte, x.a.acquittePar || '', autres.map(y => [y.cle, y.a.depuis]), lignesATraiter(v, 4)], () => {
+      const carte = noeud('section', 'tl-vp-carte');
+      const sur = noeud('p', 'tl-vp-sur'); sur.append(noeud('span', 'tl-vp-g', '✕'), noeud('span', null, 'Panne en cours'));
+      const debut = Date.parse(x.a.depuis || '') || 0;
+      if (debut) { const s = noeud('span', 'tl-vp-depuis', '· ' + texteDepuis(debut)); s.dataset.debut = debut; s.dataset.avant = '· '; sur.append(s); }
+      carte.append(sur, noeud('strong', 'tl-vp-nom', d.nom), noeud('p', 'tl-vp-lieu', majuscule([d.site, d.etat].filter(Boolean).join(' — '))));
+      if (d.plus) { const e = noeud('p', 'tl-vp-effet'); e.append(noeud('span', 'tl-vp-lib', d.lib + ' : '), d.plus); carte.append(e); }
+      if (x.a.acquitte) carte.append(noeud('p', 'tl-vp-prise', '✓ Pris en charge' + (x.a.acquittePar ? ' par ' + x.a.acquittePar : '')));
+      const kids = [carte];
+      if (autres.length) {
+        const s = noeud('section', 'tl-vp-autres');
+        s.append(noeud('h3', null, 'Aussi en panne'));
+        for (const y of autres.slice(0, 3)) { const dy = direPanne(y), q = noeud('p', 'tl-vp-autre'); q.append(noeud('b', null, '✕ ' + dy.nom), noeud('span', null, [dy.site, dy.etat, depuisCourt(y.a.depuis)].filter(Boolean).join(' · '))); s.append(q); }
+        if (autres.length > 3) s.append(noeud('p', 'tl-c-doux', '+ ' + (autres.length - 3) + ' ' + selon(autres.length - 3, 'autre', 'autres')));
+        kids.push(s);
+      }
+      kids.push(listeCourte(v, autres.length ? Math.max(2, 4 - Math.min(2, autres.length)) : 4, 'À traiter'));
+      box.replaceChildren(...kids);
+    });
+  }
+
+  // chaque état : quel visage, puis ce qu'il montre (l'autre se met à jour aussi, à peu de frais : il peut venir à tout moment)
+  function majVisages(etat) {
+    if (!cadre || !actif || !etat) return;
+    visageEtat = etat;
+    const v = lireVisage(etat);
+    suivreRetours(etat, v);
+    const vis = v.pannes.length ? 'panne' : 'calme';
+    if (cadre.dataset.visage !== vis) cadre.dataset.visage = vis;
+    lireDonnees(journee, '/api/incidents?resume=liste&heures=24', 300000);
+    lireDonnees(dispo30, '/api/incidents?jours=30&resume=1', 900000);
+    if (vis === 'panne') rendrePanne(v);
+    rendreCalme(v, etat);
+    replacerFrise();
+    return v;
+  }
+  // l'écran calme glisse de quelques pixels chaque minute (pas d'image figée des heures durant sur la dalle)
+  function deriverCalme(d) {
+    const c = cadre && cadre.querySelector('.tl-calme'); if (!c) return;
+    const k = d.getHours() * 60 + d.getMinutes();
+    c.style.transform = 'translate(' + ((k * 37) % 7 - 3) + 'px,' + ((k * 53) % 5 - 2) + 'px)';
+  }
+  const calmeVisible = () => !!(cadre && cadre.dataset.visage === 'calme' && cadre.dataset.scene === 'ensemble' && !cadre.dataset.perdu && !cadre.dataset.nuit);
+
   // (lot 83) la touche H rouvre la fenêtre pour les serveurs encore HS (fermée par un clic, ou par un geste malheureux) :
   // dix minutes neuves, comme à l'arrivée
   function rouvrirHs() {
@@ -1647,6 +2091,8 @@
     // la fenêtre « serveur HS », pour les bancs d'essai : oublier ou poser la mémoire, et la recalculer ; ou la jouer sur un état donné
     hs: (oublier, poser, etat) => { if (oublier || poser) { hsVus = poser || {}; garderHs(); } majHs(etat || pourLeMur(etatCourant())); return hsVus; },
     popupListe,   // (lot 267) ce que la fiche propose de cocher
+    // (lot 284, bancs d'essai) le visage d'un état : pannes, muets, à traiter, et ce que l'en-tête en dit
+    visage: (etat) => { const v = lireVisage(etat || pourLeMur(etatCourant()) || {}); return { visage: v.pannes.length ? 'panne' : 'calme', pannes: v.pannes.map(x => x.cle), muets: v.muets.length, aTraiter: v.aTraiter.length, mondiales: v.mondiales, rendu: cadre ? cadre.dataset.visage || '' : '' }; },
     mini: (etat, oublier) => { if (oublier) { mini.t = 0; mini.connus.clear(); mini.ferme = false; } if (etat) majMini(etat); return petites(etat || etatCourant() || {}).map(x => nomMachine(x.a) + ' ' + x.cle); },   // (bancs d'essai)
     tourHs: () => ({ cle: tour.cle, rang: tour.rang, plans: tour.plans.length, montre: !!(cadre && cadre.querySelector('.tl-hs-plan.tl-hp-montre')) }), passerTour: () => { clearTimeout(tour.minuteur); return passer(tour.jeton); },   // (lot 261, bancs d'essai)
     serveursHs: (etat) => equipementsHs(etat).map(x => x.cle), equipementsHs: (etat) => equipementsHs(etat).map(x => ({ cle: x.cle, genre: x.genre, ips: x.ips, site: x.site, svc: x.svc || '', dk: x.dk || '', projet: x.projet || '', boucle: !!x.boucle })), rouvrirHs, armer: armerPleinEcran };

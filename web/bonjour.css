@@ -103,13 +103,18 @@
 @keyframes bj-lueur { 0%, 40%, 60%, 100% { opacity: var(--bj-lu); transform: scale(1); } 50% { opacity: 1; transform: scale(1.35); } }
 @keyframes bj-flot { to { stroke-dashoffset: calc(var(--bj-pas) * -1px); } }
 
-/* ------------------------------------------------------------ 6 · littoral : trois collines nues et le moulin, la baie, la falaise du phare ; le soleil et la lune réels, la météo réelle */
+/* ------------------------------------------------------------ 6 · littoral : trois collines en bocage (champs, haies, arbres, le village, la ferme) et le moulin, la baie, la falaise du phare ; le soleil et la lune réels, la météo réelle */
 /* encre : sombre sur le ciel clair du jour, blanche sinon ; --bj-tamis = le voile léger sous le texte (aucun bord) ;
    --bj-g1, --bj-g2 = le gris du ciel quand le temps se couvre ; --bj-pluie, --bj-brume, --bj-g-* = la pluie, la brume, les gouttes sur la vitre */
 .bj-s6 {
   --bj-tour: #ffffff; --bj-bande: #5563f0; --bj-fer: #1f2547; --bj-coque: #2a335a; --bj-voile: #ffffff; --bj-fa: 0; --bj-lu: 0;
   --bj-pluie: rgba(240, 245, 255, .95); --bj-neige: #ffffff; --bj-brume: rgba(236, 240, 246, .82);
   --bj-g-coeur: rgba(255, 255, 255, .2); --bj-g-bord: rgba(14, 24, 50, .44); --bj-g-eclat: .9;
+  /* (lot 284) le bocage, tiré des collines de l'heure (résolu sur l'élément même, donc juste à chaque phase et dans les deux thèmes) :
+     trois champs, le pré, les haies et les arbres proches, les haies lointaines */
+  --bj-champ-1: color-mix(in srgb, var(--bj-colline-c) 88%, #fff); --bj-champ-2: color-mix(in srgb, var(--bj-colline-c) 86%, #000);
+  --bj-champ-3: color-mix(in srgb, var(--bj-colline-c) 62%, var(--bj-sable)); --bj-pre: color-mix(in srgb, var(--bj-colline-c) 78%, #fff);
+  --bj-haie: color-mix(in srgb, var(--bj-colline-c) 55%, #0b2a1a); --bj-haie-loin: color-mix(in srgb, var(--bj-colline-b) 70%, #0b2a1a);
 }
 .bj-s6[data-phase="jour"] {
   --bj-ciel: linear-gradient(180deg, #6fb2f2 0%, #a2cff8 50%, #d9eeff 100%);

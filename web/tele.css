@@ -420,3 +420,173 @@
 .tl-m-jauge { grid-column: 1 / -1; height: 1vh; border-radius: 1vh; overflow: hidden; background: color-mix(in srgb, var(--tl-m-c) 20%, var(--fond-carte)); }
 .tl-m-jauge i { display: block; height: 100%; border-radius: 1vh; background: var(--tl-m-c); }
 .tl-m-sous { grid-column: 1 / -1; margin: 0; font-size: 2vh; color: var(--texte-doux); }
+
+/* ======================================================================================================================
+   (lot 284, 22/12, « j'aime bien le A avec les ajouts et tout ») LES DEUX VISAGES DE LA TÉLÉ (tele.js, majVisages).
+   Au repos, la vue d'ensemble devient l'écran calme : le bandeau du littoral (bonjour.js), le grand état et l'heure, les
+   chiffres du parc, trois cartes, la frise des coupures du jour. Un équipement coupé : la colonne de gauche montre la panne
+   en grand. Tailles en vh : lisibles de loin, quelle que soit la télé. Aplats, pas de flou, rien qui tourne en continu.
+   ====================================================================================================================== */
+
+/* ---- l'en-tête : la cause sur deux lignes (le nom, puis le site et depuis quand) ; la météo à côté de l'heure ---- */
+.tl-etat { position: relative; }
+/* une onde autour de la pastille rouge à l'arrivée d'une panne (huit battements, puis plus rien : la télé dessine sans carte graphique) */
+.tl-etat::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 3px solid var(--etat-critique); opacity: 0; pointer-events: none; }
+.tl-etat[data-etat="critique"]::after { animation: tl-onde 2s ease-out 8; }
+@keyframes tl-onde { from { transform: scale(1); opacity: .7; } to { transform: scale(1.1, 1.35); opacity: 0; } }
+.tl-pourquoi[data-etat="ok"] { border-left-color: color-mix(in srgb, var(--etat-ok) 60%, transparent); color: var(--texte-doux); }
+.tl-pourquoi.tl-deux { display: flex; flex-direction: column; gap: .2vh; line-height: 1.15; white-space: nowrap; }
+.tl-pourquoi.tl-deux b { font-size: 3vh; font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
+.tl-pourquoi.tl-deux span { font-size: 2.1vh; font-weight: 600; color: var(--texte-doux); overflow: hidden; text-overflow: ellipsis; }
+.tl-meteo { flex: none; display: flex; align-items: center; gap: 1.2vh; margin-right: .4vw; }
+.tl-meteo[hidden] { display: none; }
+.tl-me-ic { flex: none; width: 5.6vh; height: 5.6vh; border-radius: 1.7vh; display: grid; place-items: center; background: linear-gradient(135deg, #38bdf8, #6366f1 55%, #a855f7); }
+.tl-me-ic svg { width: 3.4vh; height: 3.4vh; fill: none; stroke: #fff; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.tl-me-ic .bj-b-plein { fill: #fff; stroke: none; }
+.tl-me-txt { display: flex; flex-direction: column; line-height: 1.25; white-space: nowrap; }
+.tl-me-txt b { font-size: 2.3vh; }
+.tl-me-txt span { font-size: 1.9vh; color: var(--texte-faible); }
+/* (l'icône du temps ne tourne pas au mur) */
+.tele .tl-me-ic * { animation: none !important; }
+
+/* ---- l'écran calme : seulement dans la vue d'ensemble, le jour, quand Phare répond ---- */
+.tl-calme { display: none; }
+.tele[data-visage="calme"][data-scene="ensemble"]:not([data-perdu]) > .tl-calme {
+  position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: 38vh auto minmax(0, 1fr) 16vh; gap: 1.6vh;
+  padding: 0 1.4vw 1.8vh; background: var(--fond); transition: transform 2s ease; animation: tl-c-entre .4s ease-out;
+}
+@keyframes tl-c-entre { from { opacity: 0; } }
+/* ce qu'il couvre reste en place (la carte garde sa taille, rien ne se remet en page au retour), sans se peindre */
+.tele[data-visage="calme"][data-scene="ensemble"]:not([data-perdu]) > :is(.tl-tete, .tl-gauche, .tl-carte) { visibility: hidden; }
+/* les boutons (thème, son, quitter) restent à portée de souris, par-dessus */
+.tele[data-visage="calme"][data-scene="ensemble"]:not([data-perdu]) .tl-boutons { visibility: visible; z-index: 11; }
+
+/* le bandeau du littoral, bord à bord ; le texte posé sur le ciel, à gauche */
+.tl-c-bande { position: relative; isolation: isolate; overflow: hidden; margin: 0 -1.4vw; color: var(--bj-encre);
+  background: linear-gradient(90deg, var(--bj-tamis) 0%, var(--bj-tamis-mi) 34%, transparent 58%), var(--bj-gris, linear-gradient(transparent, transparent)), var(--bj-ciel); }
+/* (immobile au mur : la télé n'a pas de carte graphique, chaque mouvement redessinerait tout le paysage ; il suit l'heure et le temps) */
+.tl-c-bande *, .tl-c-bande *::before, .tl-c-bande *::after { animation: none !important; transition: none !important; }
+.tl-c-txt { position: absolute; left: 3.2vw; top: 4.4vh; right: 40vw; display: flex; flex-direction: column; gap: 1.8vh; }
+.tl-c-etat { margin: 0; display: flex; align-items: center; gap: 2vh; font-size: 8.4vh; font-weight: 800; letter-spacing: -.03em; line-height: 1; white-space: nowrap; }
+.tl-c-g { flex: none; width: 9vh; height: 9vh; border-radius: 50%; display: grid; place-items: center; font-size: 5.6vh; color: #fff; background: var(--etat-ok);
+  box-shadow: 0 0 0 1vh color-mix(in srgb, var(--etat-ok) 28%, transparent); }
+.tl-c-notes { display: flex; flex-direction: column; gap: .6vh; margin-top: -.4vh; }
+.tl-c-notes[hidden] { display: none; }
+.tl-c-note { margin: 0; display: flex; align-items: baseline; gap: 1.2vh; font-size: 2.6vh; font-weight: 650; line-height: 1.25; color: var(--bj-encre); }
+.tl-c-note::before { content: ''; flex: none; width: 1.5vh; height: 1.5vh; border-radius: 50%; transform: translateY(-.15vh); background: var(--etat-ok); box-shadow: 0 0 0 .4vh color-mix(in srgb, var(--etat-ok) 30%, transparent); }
+.tl-c-note[data-etat="alerte"]::before { background: var(--etat-alerte); box-shadow: 0 0 0 .4vh color-mix(in srgb, var(--etat-alerte) 30%, transparent); }
+.tl-c-ligne { display: flex; align-items: center; gap: 2.6vh; }
+/* une note sous l'état (un retour, une panne chez un éditeur) : le texte se resserre, l'heure et le temps restent sur le ciel, au-dessus des collines */
+.tl-c-txt:has(.tl-c-notes:not([hidden])) { top: 3vh; gap: 1.2vh; }
+.tl-c-txt:has(.tl-c-notes:not([hidden])) .tl-c-etat { font-size: 7.2vh; }
+.tl-c-txt:has(.tl-c-notes:not([hidden])) .tl-c-g { width: 7.6vh; height: 7.6vh; font-size: 4.8vh; }
+.tl-c-txt:has(.tl-c-notes:not([hidden])) .tl-c-heure { font-size: 6.4vh; }
+.tl-c-heure { font-size: 7.6vh; font-weight: 700; letter-spacing: .02em; line-height: 1; color: var(--bj-encre); font-variant-numeric: tabular-nums; }
+.tl-c-droite { display: flex; flex-direction: column; gap: 1vh; padding-left: 2.6vh; border-left: 2px solid color-mix(in srgb, var(--bj-encre) 35%, transparent); }
+.tl-c-date { margin: 0; font-size: 2.7vh; font-weight: 600; color: var(--bj-encre-douce); }
+.tl-c-meteo { display: flex; align-items: center; gap: 1.2vh; }
+.tl-c-meteo:empty { display: none; }
+.tl-c-meteo .tl-me-txt b { color: var(--bj-encre); }
+.tl-c-meteo .tl-me-txt span { color: var(--bj-encre-douce); }
+
+/* les chiffres du parc : une tuile par famille, autant qu'il y en a */
+.tl-c-tuiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1.3vh; }
+.tl-t { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: .5vh; padding: 1.7vh 2vh 1.5vh 2.8vh; border-radius: 16px; background: var(--fond-carte); border: 1px solid var(--bord); }
+.tl-t::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: .7vh; background: var(--etat-ok); }
+.tl-t[data-etat="alerte"]::before { background: var(--etat-alerte); }
+.tl-t[data-etat="critique"]::before { background: var(--etat-critique); }
+.tl-t[data-etat="critique"] { box-shadow: inset 0 0 0 2px var(--etat-critique); }
+.tl-t-lib { font-size: 1.8vh; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-faible); }
+.tl-t-n { font-size: 6.4vh; line-height: 1; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.tl-t-sous { font-size: 1.9vh; color: var(--texte-doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-t[data-etat="alerte"] .tl-t-sous { color: var(--puce-alerte-encre, var(--etat-alerte)); }
+.tl-t[data-etat="critique"] .tl-t-sous { color: var(--etat-critique); font-weight: 700; }
+/* (lot 284, « des petits ronds verts pour les chiffres, comme sur la vue d'ensemble ») l'anneau de la tuile de l'accueil, à gauche :
+   ce qui est en ordre en gros, sur le total ; le nom et ce qu'il veut dire à droite. L'anneau porte la couleur : plus de liseré. */
+.tl-t:has(.tl-t-rond) { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; align-content: center; column-gap: 2vh; row-gap: .6vh; padding: 1.3vh 2vh; }
+.tl-t:has(.tl-t-rond)::before { display: none; }
+.tl-t .tl-t-rond, .tl-t .tl-t-rond svg { width: 11vh; height: 11vh; }
+.tl-t .tl-t-rond { grid-row: 1 / -1; align-self: center; }
+.tl-t:has(.tl-t-rond) .tl-t-lib { grid-column: 2; grid-row: 1; align-self: end; }
+.tl-t:has(.tl-t-rond) .tl-t-sous { grid-column: 2; grid-row: 2; align-self: start; font-size: 2vh; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tl-t .tl-t-rond .ba-n, .tl-t .tl-t-rond .ba-l { display: none; }
+.tl-t .tl-t-rond .ba-bon { display: block; font-family: var(--police-titre); font-size: 3.6vh; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.tl-t .tl-t-rond .ba-sur { display: block; margin-top: .3vh; font-size: 1.6vh; font-weight: 600; color: var(--texte-faible); font-variant-numeric: tabular-nums; }
+
+/* trois cartes : à traiter, rétabli depuis 24 h, liaisons sur 30 jours */
+.tl-c-bas { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 1.4vw; min-height: 0; }
+.tl-c-carte { min-height: 0; overflow: hidden; padding: 1.8vh 2.4vh; border-radius: 18px; background: var(--fond-carte); border: 1px solid var(--bord); }
+.tl-c-carte h3 { margin: 0 0 .9vh; font-size: 2.5vh; line-height: 1.2; }
+.tl-c-carte p { margin: .4vh 0 0; font-size: 2.1vh; line-height: 1.3; }
+.tl-c-doux { color: var(--texte-faible); }
+.tl-c-grand { display: block; font-size: 6.2vh; font-weight: 800; line-height: 1.05; letter-spacing: -.02em; color: var(--etat-ok); font-variant-numeric: tabular-nums; }
+.tl-c-grand[data-etat="alerte"] { color: var(--etat-alerte); }
+.tl-c-grand[data-etat="critique"] { color: var(--etat-critique); }
+.tl-c-fams { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2vh; }
+.tl-c-carte .tl-c-fam { display: grid; grid-template-columns: 3.8vh minmax(0, 1fr); align-items: baseline; margin: .5vh 0; font-size: 2.2vh; line-height: 1.2; }
+.tl-c-fam b { font-size: 3vh; color: var(--etat-alerte); font-variant-numeric: tabular-nums; }
+.tl-c-fam[data-etat="critique"] b { color: var(--etat-critique); }
+.tl-c-carte .tl-c-pied { margin-top: 1.4vh; font-size: 1.9vh; color: var(--texte-faible); }
+.tl-c-carte .tl-c-ret { display: flex; gap: 1.3vh; align-items: flex-start; margin: 0 0 1vh; }
+.tl-c-ret > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.tl-c-ret b { font-size: 2.3vh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-c-ret .tl-c-doux { font-size: 2vh; }
+.tl-c-coche { flex: none; width: 3.8vh; height: 3.8vh; border-radius: 50%; display: grid; place-items: center; font-weight: 900; color: var(--etat-ok); background: color-mix(in srgb, var(--etat-ok) 20%, transparent); }
+
+/* la frise des coupures des dernières 24 h : une piste verte, les coupures posées dessus, une étiquette par appareil */
+.tl-c-frise { display: flex; flex-direction: column; gap: .8vh; padding: 1.6vh 2.4vh 1.4vh; border-radius: 18px; background: var(--fond-carte); border: 1px solid var(--bord); min-height: 0; }
+.tl-fr-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 2vw; }
+.tl-fr-tete h3 { margin: 0; font-size: 2.4vh; }
+.tl-fr-resume { font-size: 2.1vh; color: var(--texte-faible); }
+.tl-fr-piste { position: relative; flex: 1 1 auto; min-height: 8vh; margin: 0 7vw 0 1.2vw; }
+.tl-fr-piste::before { content: ''; position: absolute; left: 0; right: 0; top: 52%; height: 1vh; margin-top: -.5vh; border-radius: 99px; background: color-mix(in srgb, var(--etat-ok) 40%, transparent); }
+.tl-fr-grad { position: absolute; top: 52%; height: 2.4vh; margin-top: -1.2vh; border-left: 1px solid color-mix(in srgb, var(--texte) 28%, transparent); }
+.tl-fr-grad i { position: absolute; top: 2.6vh; left: 0; transform: translateX(-50%); font-style: normal; font-size: 1.7vh; color: var(--texte-faible); white-space: nowrap; }
+.tl-fr-minuit { border-left-style: dashed; }
+.tl-fr-seg { position: absolute; top: 52%; height: 2.6vh; margin-top: -1.3vh; min-width: 1.2vh; border-radius: 99px; background: var(--etat-critique); box-shadow: 0 0 0 .4vh var(--fond-carte); }
+/* (en cours : rayée, pas clignotante — rien ne bat en continu sur l'écran calme) */
+.tl-fr-seg.tl-fr-encours { background: repeating-linear-gradient(135deg, var(--etat-critique) 0 .7vh, color-mix(in srgb, var(--etat-critique) 55%, var(--fond-carte)) .7vh 1.4vh); }
+.tl-fr-etiq { position: absolute; bottom: calc(48% + 1.8vh); transform: translateX(-.6vh); font-size: 1.9vh; white-space: nowrap; color: var(--texte-doux); }
+.tl-fr-etiq.tl-fr-a-gauche { transform: translateX(calc(-100% + 1.2vh)); }
+.tl-fr-etiq b { color: var(--texte); }
+.tl-fr-etiq.tl-fr-tue { visibility: hidden; }
+.tl-fr-now { position: absolute; right: 0; top: 52%; height: 4.4vh; margin-top: -2.2vh; border-left: 2px solid var(--texte); }
+.tl-fr-now i { position: absolute; left: .9vh; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 1.8vh; font-weight: 700; white-space: nowrap; }
+
+/* ---- le visage « panne » : à gauche, la panne en grand, les autres dessous, puis la liste courte ---- */
+.tl-vpanne { display: none; }
+.tele[data-visage="panne"][data-scene="ensemble"] .tl-zoom { visibility: hidden; }
+.tele[data-visage="panne"][data-scene="ensemble"] .tl-vpanne { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 1.6vh; }
+.tl-vp-carte { flex: none; padding: 2.6vh 3vh; border-radius: 20px; border: 2px solid var(--etat-critique);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--etat-critique) 32%, var(--fond-carte)), var(--fond-carte) 78%); }
+.tl-vp-carte > p { margin: 0; }
+.tl-vp-sur { display: flex; align-items: baseline; gap: 1vh; flex-wrap: wrap; font-size: 2.6vh; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; color: var(--etat-critique); }
+.tl-vp-depuis { font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--texte-doux); font-variant-numeric: tabular-nums; }
+.tl-vp-nom { display: block; margin: 1vh 0 .6vh; font-size: 7.4vh; font-weight: 800; line-height: 1.04; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.tl-vp-carte .tl-vp-lieu { font-size: 3.2vh; font-weight: 600; line-height: 1.2; }
+.tl-vp-carte .tl-vp-effet { margin-top: 1.2vh; font-size: 2.4vh; line-height: 1.3; color: var(--texte-doux); }
+.tl-vp-lib { font-weight: 700; color: var(--texte); }
+.tl-vp-carte .tl-vp-prise { margin-top: 1.2vh; font-size: 2.2vh; font-weight: 700; color: var(--etat-ok); }
+.tl-vp-autres { flex: none; display: grid; gap: .9vh; padding: 1.8vh 2.4vh; border-radius: 18px; background: var(--fond-carte); border: 1px solid color-mix(in srgb, var(--etat-critique) 50%, var(--bord)); }
+.tl-vp-autres h3 { margin: 0; font-size: 2.2vh; letter-spacing: .06em; text-transform: uppercase; color: var(--etat-critique); }
+.tl-vp-autre { margin: 0; display: flex; align-items: baseline; gap: 1.4vh; min-width: 0; font-size: 2.2vh; white-space: nowrap; }
+.tl-vp-autre b { font-size: 2.8vh; }
+.tl-vp-autre span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--texte-doux); }
+.tl-vp-autres .tl-c-doux { margin: 0; font-size: 2vh; }
+/* la liste courte « À traiter » */
+.tl-l { flex: 1 1 auto; display: flex; flex-direction: column; gap: 1.1vh; padding: 2.2vh 2.4vh; border-radius: 18px; background: var(--fond-carte); border: 1px solid var(--bord); min-height: 0; overflow: hidden; }
+.tl-l-titre { display: flex; align-items: baseline; gap: 1vh; margin: 0 0 .4vh; font-size: 3vh; }
+.tl-l-titre small { font-size: 2vh; font-weight: 600; color: var(--texte-faible); }
+.tl-l-ligne { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1.6vh; padding: 1.3vh 1.6vh; border-radius: 14px; background: color-mix(in srgb, var(--texte) 4%, transparent); }
+.tl-l-puce { width: 4.6vh; height: 4.6vh; border-radius: 50%; display: grid; place-items: center; font-size: 2.6vh; font-weight: 900; background: color-mix(in srgb, var(--etat-alerte) 22%, transparent); color: var(--etat-alerte); }
+.tl-l-ligne[data-g="critique"] .tl-l-puce { background: var(--etat-critique); color: #fff; }
+.tl-l-txt { display: flex; flex-direction: column; min-width: 0; }
+.tl-l-txt b { font-size: 2.9vh; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-l-txt span { font-size: 2.1vh; color: var(--texte-faible); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-l-droite { font-size: 2vh; color: var(--texte-faible); white-space: nowrap; }
+.tl-l-reste, .tl-l-vide { margin: auto 0 0; font-size: 2vh; color: var(--texte-faible); }
+.tl-l-vide { margin: 0; font-size: 2.4vh; font-weight: 600; color: var(--etat-ok); }
+
+/* un retour : les bords de l'écran en vert (tele.js, signalerRetour) */
+.tl-signal[data-etat="ok"] i { background: var(--etat-ok); }
+@media (prefers-reduced-motion: reduce) { .tl-etat::after { animation: none !important; } .tele > .tl-calme { animation: none !important; transition: none !important; } }

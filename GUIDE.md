@@ -255,7 +255,7 @@ Balayer à la demande un sous-réseau que vous choisissez, sans attendre le rele
 | **Ctrl + K** ou **/** | Rechercher une machine, une adresse, un site, un utilisateur, avec un aperçu. |
 | **?** | Liste de tous les raccourcis clavier. |
 | **Échap** | Ferme ce qui est ouvert : bulle, dialogue, sélection, fiche. |
-| Mode télé (bas du menu) | L'essentiel en plein écran, lisible de loin, qui fait défiler ses écrans. Flèches ← et → pour changer d'écran, Espace pour la pause, Échap pour sortir. |
+| Mode télé (bas du menu) | L'essentiel en plein écran, lisible de loin, qui fait défiler ses écrans. Flèches ← et → pour changer d'écran, Espace pour la pause, Échap pour sortir. Deux visages : **quand tout va**, un écran calme (« Tout fonctionne », l'heure, la météo, les chiffres en anneaux comme sur la vue d'ensemble, ce qui reste à traiter, ce qui est revenu depuis 24 heures, la disponibilité des liaisons sur 30 jours et une frise des coupures de la journée) ; **quand un équipement important tombe**, la panne en grand avec son site et sa durée, puis un bandeau vert « Rétabli » à son retour. |
 | Découverte (bas du menu) | Met en pause le relevé automatique, par exemple pendant une intervention lourde. |
 | Thème (bas du menu) | Clair, sombre, ou automatique. |
 
