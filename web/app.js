@@ -611,7 +611,8 @@ function rendreSites(sites, lieux) {
     const c1 = document.createElement('td'); c1.className = 'site-cel';
     const nm = document.createElement('span'); nm.className = 'site-nom'; nm.textContent = s.nom;
     const sous = document.createElement('span'); sous.className = 'site-sous';
-    sous.textContent = [s.code, s.cidr].filter(Boolean).join(' · ');
+    // (lot 289) un réseau qui n'est pas un site physique reste dans la liste (pour le rouvrir), signalé comme tel
+    sous.textContent = [s.code, s.cidr, s.nonPhysique ? 'pas un site physique' : ''].filter(Boolean).join(' · ');
     c1.append(nm);
     // (carte étroite : la colonne « Type » s'efface, le type — sauf un simple site — suit le nom ; accueil.css)
     if (s.type && s.type !== 'site') { const tm = document.createElement('span'); tm.className = 'etiquette site-type-mini t-' + s.type; tm.textContent = NOM_TYPE[s.type] || s.type; nm.append(' ', tm); }
@@ -640,7 +641,9 @@ function rendreSites(sites, lieux) {
     c6.append(txt, ba);
     tr.append(c1, c4, c5, c6); tb.append(tr);
   }
-  $('#siteCompte').textContent = sites.length ? `(${sites.length})` : '';
+  // (lot 289) le compte : les sites physiques seuls, comme l'anneau de l'accueil et la télé ; les autres réseaux à part
+  const nPhys = sites.filter(s => !s.nonPhysique).length, nAutres = sites.length - nPhys;
+  $('#siteCompte').textContent = sites.length ? '(' + nPhys + (nAutres ? ' + ' + nAutres + ' ' + (nAutres > 1 ? 'réseaux' : 'réseau') : '') + ')' : '';
 }
 
 /* calage des cartes : chaque carte rejoint la colonne la plus courte */
@@ -4318,6 +4321,7 @@ function ouvrirDialogueSite(site) {
   $('#dlgSiteNom').value = site.nom || '';
   $('#dlgSiteErreur').hidden = true;
   $('#dlgSiteAuto').hidden = !site.nomManuel;
+  $('#dlgSiteNonPhysique').checked = !!site.nonPhysique;   // (lot 289)
   $('#voile').hidden = false;
   $('#dlgSite').hidden = false;
   setTimeout(() => { $('#dlgSite').classList.add('ouvert'); $('#voile').classList.add('ouvert'); $('#dlgSiteNom').focus(); $('#dlgSiteNom').select(); }, 10);
@@ -4330,12 +4334,18 @@ function fermerDialogueSite() {
   siteARenommer = null;
   if (renommeFocusAvant && renommeFocusAvant.focus) renommeFocusAvant.focus();
 }
+// nom : le nouveau nom, '' pour revenir au nom automatique, null s'il ne change pas
 function envoyerRenommage(nom) {
   const s = siteARenommer; if (!s) return;
-  envoyerCommande({ type: 'renommer-site', cidr: s.cidr, nom, par: operateurMemorise() });
-  // retour immédiat, sans attendre le prochain cycle du collecteur ; le nouveau
-  // nom tient jusqu'à ce que le serveur le publie (06/11)
-  if (nom) { s.nom = nom; s.nomManuel = true; sitesRenommes.set(s.cidr, { nom, le: Date.now() }); } else { s.nomManuel = false; sitesRenommes.delete(s.cidr); }
+  if (nom !== null) {
+    envoyerCommande({ type: 'renommer-site', cidr: s.cidr, nom, par: operateurMemorise() });
+    // retour immédiat, sans attendre le prochain cycle du collecteur ; le nouveau
+    // nom tient jusqu'à ce que le serveur le publie (06/11)
+    if (nom) { s.nom = nom; s.nomManuel = true; sitesRenommes.set(s.cidr, { nom, le: Date.now() }); } else { s.nomManuel = false; sitesRenommes.delete(s.cidr); }
+  }
+  // (lot 289) « ce n'est pas un site physique » : envoyé seulement s'il change
+  const np = $('#dlgSiteNonPhysique').checked;
+  if (np !== !!s.nonPhysique) { envoyerCommande({ type: 'site-physique', cidr: s.cidr, physique: !np, par: operateurMemorise() }); s.nonPhysique = np; }
   fermerDialogueSite();
   if (sitePlanCourant && sitePlanCourant.cidr === s.cidr) { sitePlanCourant = s; rendrePlanSite(); }
   empreintes['sites'] = null;   // forcer le redessin du tableau des sites
@@ -4349,7 +4359,7 @@ if ($('#dlgSiteForm')) {
       $('#dlgSiteNom').focus();
       return;
     }
-    envoyerRenommage(nom);
+    envoyerRenommage(nom === siteARenommer.nom ? null : nom);
   });
   $('#dlgSiteAuto').onclick = () => envoyerRenommage('');
   $('#dlgSiteAnnuler').onclick = fermerDialogueSite;
@@ -6233,7 +6243,7 @@ function rendrePlanSite() {
   // la ligne sous le nom : sous-réseau(x), nature, adresse
   const reseaux = [...new Set(eqs.map(m => m.cidr).filter(c => c && !cidrs.has(c)))];
   $('#planMeta').textContent = [(s.dc ? 'routeur Orange ' + String(s.cidr).replace(/\/32$/, '') : (planBatiment ? membres.length + ' réseaux · ' + membres.map(x => x.cidr).join(' · ') : s.cidr) + (reseaux.length ? ' + ' + reseaux.join(', ') : '')),
-    s.dc ? 'Datacenter ' + ((dcI && dcI.role) || '') : (NOM_TYPE[s.type] || s.type), s.pole || '', ou ? (ou.exact ? '⌖ ' + ou.texte : ou.texte) : ''].filter(Boolean).join(' · ');
+    s.dc ? 'Datacenter ' + ((dcI && dcI.role) || '') : (NOM_TYPE[s.type] || s.type), s.pole || '', ou ? (ou.exact ? '⌖ ' + ou.texte : ou.texte) : '', s.nonPhysique ? 'pas compté parmi les sites physiques' : ''].filter(Boolean).join(' · ');   // (lot 289)
   // un bâtiment entier : on le relève et on le place d'un coup ; renommer ou
   // oublier se fait réseau par réseau (son onglet)
   $('#planRenommer').hidden = planBatiment; $('#planOublier').hidden = planBatiment;

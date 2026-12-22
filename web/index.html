@@ -1152,11 +1152,15 @@
         <label class="dl-champ" for="dlgSiteNom">Nouveau nom</label>
         <input type="text" id="dlgSiteNom" maxlength="80" autocomplete="off" placeholder="Nom de l’établissement" />
         <p class="dl-erreur" id="dlgSiteErreur" hidden></p>
+        <!-- (lot 289) un réseau qui n'est pas un site physique : hors de l'anneau, de la carte et des liaisons, toujours surveillé -->
+        <label class="m-check dl-case-site" for="dlgSiteNonPhysique"><input type="checkbox" id="dlgSiteNonPhysique" /> Ce n’est pas un site physique</label>
+        <p class="dl-note">Routeur 4G de secours, VPN mobile, stockage, téléphonie, second réseau d’un même bâtiment :
+          le réseau reste relevé et surveillé, mais il n’est plus compté parmi les sites (accueil, carte, télé).</p>
       </div>
       <footer class="dl-pied">
         <button type="button" class="btn-secondaire" id="dlgSiteAuto" hidden>Revenir au nom automatique</button>
         <button type="button" class="btn-secondaire" id="dlgSiteAnnuler">Annuler</button>
-        <button type="submit" class="btn-primaire">Renommer</button>
+        <button type="submit" class="btn-primaire">Enregistrer</button>
       </footer>
     </form>
   </div>

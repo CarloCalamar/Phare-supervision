@@ -1804,7 +1804,7 @@
     b.querySelector('.tl-c-meteo').replaceChildren(...blocMeteo(m, 'tl-me').childNodes);
   }
   function tuilesTele(etat, v) {
-    const u = etat.unifi || {}, m = etat.machines || {}, sites = (etat.inventaire && etat.inventaire.sites) || [];
+    const u = etat.unifi || {}, m = etat.machines || {}, sites = ((etat.inventaire && etat.inventaire.sites) || []).filter(s => s && !s.nonPhysique);   // (lot 289) les sites physiques seuls, comme l'anneau de l'accueil
     const conts = (etat.conteneurs && Array.isArray(etat.conteneurs.liste)) ? etat.conteneurs.liste : [];
     const de = (g) => v.pannes.filter(x => x.genre === g);
     const coupes = new Set(v.pannes.filter(x => x.genre === 'routeur' || x.genre === 'pare-feu').map(x => x.site || x.ips[0])).size;
@@ -1890,7 +1890,7 @@
       if (ret.length > 3) box.append(noeud('p', 'tl-c-doux', '+ ' + (ret.length - 3) + ' ' + selon(ret.length - 3, 'autre', 'autres')));
     });
     // les liaisons des sites, sur 30 jours (la même moyenne que la carte « Sites et liaisons » de l'accueil)
-    const dd = dispo30.d, li = dd && dd.liaisons, inv = new Set(((etat.inventaire && etat.inventaire.sites) || []).map(s => s.cidr));
+    const dd = dispo30.d, li = dd && dd.liaisons, inv = new Set(((etat.inventaire && etat.inventaire.sites) || []).filter(s => s && !s.nonPhysique).map(s => s.cidr));   // (lot 289) hors réseaux qui ne sont pas des sites
     let ls = li ? [].concat(li.sites || []).filter(s => inv.has(s.cle)) : []; if (li && !ls.length) ls = [].concat(li.sites || []);
     const moy = ls.length ? ls.reduce((s, x) => s + (+x.disponibilite || 0), 0) / ls.length : null;
     const pire = ls.slice().sort((a, b) => a.disponibilite - b.disponibilite)[0], coup = ls.reduce((s, x) => s + (+x.coupures || 0), 0);

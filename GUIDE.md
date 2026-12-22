@@ -76,7 +76,9 @@ dans l'ordre du menu.
 - **Les ronds**, en haut : pour chaque famille, le nombre de machines « en ordre / total ». Le bouton
   « Personnaliser l'accueil » permet d'en ajouter, d'en retirer ou de les déplacer, jusqu'à 8, et de choisir le décor
   de l'encart et le prénom. Ces choix sont gardés par compte.
-- **Les sites** : l'état de chaque site.
+- **Les sites** : l'état de chaque site. Le rond « Sites et liaisons », la carte et la télé ne comptent que les sites
+  physiques. Les réseaux qui n'en sont pas (routeurs 4G de secours, VPN mobile, stockage, téléphonie, second réseau
+  d'un même bâtiment) restent dans la liste, marqués « pas un site physique », et sont toujours surveillés.
 - **À traiter** : les alertes qui n'ont pas encore été prises en charge.
 - **Suivi rapproché** : les machines épinglées, chacune avec ses mesures : mémoire, processeur et disque d'un
   serveur ; ports actifs, consommation PoE (sur le budget du switch) et débit de la liaison montante d'un switch
@@ -277,6 +279,7 @@ Les gestes se font dans la fiche d'une machine (barre du haut) ou dans la liste 
 | **Classer** | Corriger à la main la catégorie que Phare a devinée. |
 | **Voir le bâtiment** | Ouvre le plan du site, la machine en évidence. |
 | **Oublier** | Retire une machine qui n'existe plus. Si elle répond encore, elle reviendra au prochain relevé de son sous-réseau. |
+| **Pas un site physique** (plan du site › Renommer) | Cocher « Ce n'est pas un site physique » : le réseau sort du compte des sites (accueil, carte, télé) et reste relevé et surveillé. Un réseau nommé VPN, 4G ou mobile l'est d'office ; décocher le remet parmi les sites. |
 | **Ranger un réseau** (Vue d'ensemble › Réseau) | Un réseau hors des sites devient un site, le Wi-Fi ou un réseau d'un site, un réseau usagers ou la téléphonie ; « Ignorer » le fait taire. Son alerte « nouveau réseau » s'efface aussitôt. |
 
 Pour un silence qui revient chaque semaine (redémarrages du dimanche, sauvegarde de nuit…), mieux vaut une

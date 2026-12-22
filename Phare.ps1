@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.86'
+$script:VERSION_PHARE = '2.87'
 $script:DATE_VERSION = '2026-12-22'
 $Racine = $PSScriptRoot
 
@@ -1101,6 +1101,21 @@ if ($muettes.Count) {
                 [IO.File]::WriteAllText("$cheminSites.tmp", $js); [IO.File]::Move("$cheminSites.tmp", $cheminSites, $true)
             } catch { $Partage.Erreur = "Sauvegarde des noms de sites : $($_.Exception.Message)" }
         }
+        # (lot 289, « que le nombre de sites sur l'accueil et la télé soit le vrai nombre de sites physiques ») un réseau de
+        # l'annuaire qui n'est PAS un site physique : routeurs 4G de secours, VPN mobile (un routeur 4G aussi), stockage,
+        # téléphonie, second réseau d'un même bâtiment. Il reste relevé et surveillé (ses machines, ses alertes) ; il porte
+        # nonPhysique, et l'interface ne le compte plus parmi les sites (anneau, carte, liaisons). Sans choix enregistré, un
+        # réseau de type « vpn » (nom en VPN, 4G, mobile : Get-TypeSousReseau) n'est pas un site ; le choix de l'exploitant
+        # (case du dialogue « Renommer ») prime, dans un sens comme dans l'autre. cidr -> { cidr; nom; nonPhysique; par; le }
+        $cheminSitesNonPhysiques = Join-Path $dossierDonnees 'sites-non-physiques.json'
+        $sitesNonPhysiques = [ordered]@{}
+        if ([IO.File]::Exists($cheminSitesNonPhysiques)) {
+            try { foreach ($pr in ([IO.File]::ReadAllText($cheminSitesNonPhysiques) | ConvertFrom-Json).PSObject.Properties) { $sitesNonPhysiques[$pr.Name] = $pr.Value } } catch {}
+        }
+        $sauverSitesNonPhysiques = {
+            try { [IO.File]::WriteAllText("$cheminSitesNonPhysiques.tmp", ($sitesNonPhysiques | ConvertTo-Json -Depth 3)); [IO.File]::Move("$cheminSitesNonPhysiques.tmp", $cheminSitesNonPhysiques, $true) }
+            catch { $Partage.Erreur = "Sauvegarde des sites non physiques : $($_.Exception.Message)" }
+        }
 
         # --- commune de chaque site, pour la carte de l'accueil ---
         # Le référentiel ne dit pas où sont les établissements. Le nom donne
@@ -1139,6 +1154,13 @@ if ($muettes.Count) {
                 $voulu = [string]$renommages[$cd].nom
                 if ([string]$s.nom -ne $voulu) { $s | Add-Member -NotePropertyName nom -NotePropertyValue $voulu -Force; $changes = $true }
                 $s | Add-Member -NotePropertyName nomManuel -NotePropertyValue $true -Force
+            }
+            # (lot 289) les réseaux qui ne sont pas des sites physiques : marqués (une boucle à part, la précédente saute les sites sans nom choisi)
+            foreach ($s in @($inventaire.sites)) {
+                if (-not $s) { continue }
+                $np = if ($s.cidr -and $sitesNonPhysiques.Contains([string]$s.cidr)) { [bool]$sitesNonPhysiques[[string]$s.cidr].nonPhysique } else { [string]$s.type -eq 'vpn' }
+                if ($np) { $s | Add-Member -NotePropertyName nonPhysique -NotePropertyValue $true -Force }
+                elseif ($s.PSObject.Properties['nonPhysique']) { $s.PSObject.Properties.Remove('nonPhysique') }
             }
             # (lot 102) l'inventaire, puis les noms choisis à la main pour un sous-réseau qui n'y est pas (10.10.254.0/24)
             $parCidr = Get-NomsSitesParCidr -Sites $inventaire.sites -Renommages $renommages
@@ -3073,6 +3095,22 @@ if ($muettes.Count) {
                             }
                             & $sauverRenommages
                             $null = & $appliquerNomsSites
+                        }
+                        elseif ($cmd.type -eq 'site-physique' -and [string]$cmd.cidr -match '^\d{1,3}(\.\d{1,3}){3}/\d{1,2}$' -and $null -ne $cmd.physique) {
+                            # (lot 289) « ce n'est pas un vrai site » : le réseau reste relevé et surveillé, il ne compte plus parmi les sites
+                            $cd = [string]$cmd.cidr
+                            $sv = if ($inventaire -and $inventaire.sites) { @($inventaire.sites | Where-Object { [string]$_.cidr -eq $cd }) | Select-Object -First 1 } else { $null }
+                            if ($sv) {
+                                $nonP = -not [bool]$cmd.physique
+                                $avantP = [bool]($sv.PSObject.Properties['nonPhysique'] -and $sv.nonPhysique)
+                                $sitesNonPhysiques[$cd] = [ordered]@{ cidr = $cd; nom = [string]$sv.nom; nonPhysique = $nonP; par = [string]$cmd.par; le = (Get-Date).ToString('o') }
+                                & $sauverSitesNonPhysiques
+                                $null = & $appliquerNomsSites
+                                if ($avantP -ne $nonP) {
+                                    & $ajouter ([pscustomobject]@{ date = (Get-Date).ToString('o'); categorie = 'Site'; cible = $cd; de = $null; vers = 'info'
+                                            libelle = "Site « $([string]$sv.nom) » ($cd) $(if ($nonP) { "n'est plus compté parmi les sites physiques (réseau toujours surveillé)" } else { 'compté de nouveau parmi les sites physiques' })$(if ($cmd.par) { " par $($cmd.par)" })" })
+                                }
+                            }
                         }
                         elseif ($cmd.type -eq 'localiser-site' -and [string]$cmd.cidr -match '^\d{1,3}(\.\d{1,3}){3}/\d{1,2}$') {
                             $cd = [string]$cmd.cidr

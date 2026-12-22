@@ -54,6 +54,12 @@
     el.textContent = base + (window.PhareBonjour ? window.PhareBonjour.texteTemps(etat) : '');
   }
 
+  /* (lot 289, « que le nombre de sites sur l'accueil et la télé soit le vrai nombre de sites physiques ») les sites de
+     l'inventaire, sans les réseaux qui n'en sont pas (routeurs 4G de secours, VPN mobile, stockage, téléphonie… :
+     nonPhysique, posé par le serveur) — ils restent surveillés, mais hors de l'anneau, de la carte et des liaisons */
+  const sitesPhysiques = (etat) => ((etat && etat.inventaire && etat.inventaire.sites) || []).filter(s => s && !s.nonPhysique);
+  const nomsNonPhysiques = (etat) => new Set(((etat && etat.inventaire && etat.inventaire.sites) || []).filter(s => s && s.nonPhysique).map(s => s.nom));
+
   /* L'état de chaque site : le pire de ses alertes en attente. */
   function etatsSites(etat) {
     const parNom = new Map();
@@ -65,7 +71,7 @@
       p.alertes.push(a);
       parNom.set(a.cibleSite, p);
     }
-    return ((etat.inventaire && etat.inventaire.sites) || []).map(s => {
+    return sitesPhysiques(etat).map(s => {
       const p = parNom.get(s.nom);
       return { site: s, etat: p ? p.etat : 'ok', alertes: p ? p.alertes : [] };
     });
@@ -160,10 +166,11 @@
      site répond, mais une partie ne passe plus. */
   function rendreBilanSites(etat) {
     const carte = $a('#bilanSites'); if (!carte) return;
-    const sites = (etat.inventaire && etat.inventaire.sites) || [];
+    const sites = sitesPhysiques(etat), horsSites = nomsNonPhysiques(etat);
     const parSite = new Map();
     for (const a of (etat.alertes || [])) {
       if (a.silence) continue;
+      if (horsSites.has(a.site || a.cibleSite)) continue;   // (lot 289) un routeur 4G de secours n'est pas un site coupé
       const routeur = a.cibleType === 'Routeur';
       const coupe = (a.type === 'injoignable' && routeur) || /^Site .+ coupé/.test(String(a.raison || ''));
       const muet = !coupe && a.important && a.type === 'injoignable';
@@ -627,7 +634,7 @@
       dl.append(b);
     };
     ligne('Disponibilité du parc surveillé', c.disponibilite, [plur(+c.machinesSurveillees || 0, 'machine'), objectif(c.disponibilite), c.mttrSec ? 'rétablissement moyen ' + duree(c.mttrSec) : ''].filter(Boolean).join(' · '));
-    const sitesInv = new Set((((dernier || {}).inventaire || {}).sites || []).map(x => x.cidr));
+    const sitesInv = new Set(sitesPhysiques(dernier).map(x => x.cidr));
     const lsi = [].concat(li.sites || []).filter(x => sitesInv.has(x.cle));
     if (lsi.length) {
       const moy = lsi.reduce((t, x) => t + x.disponibilite, 0) / lsi.length;
@@ -911,7 +918,7 @@
      sa nature d'abord, puis le site (ou le nom d'un nouveau site), et ce que Phare en fera. */
   function formRangement(r, etat, actuel) {
     const f = el('form', 'ri-form'); f.noValidate = true;
-    const sites = ((etat.inventaire && etat.inventaire.sites) || []).filter(s => s && s.cidr && s.type !== 'datacenter')
+    const sites = sitesPhysiques(etat).filter(s => s.cidr && s.type !== 'datacenter')
       .slice().sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
     const nat = el('select', 'ri-nature'); nat.setAttribute('aria-label', 'Ce réseau est');
     // (un site ajouté se retire et se rajoute : on ne change pas un réseau en site d'ici)
