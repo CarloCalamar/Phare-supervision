@@ -99,7 +99,7 @@
     for (const x of l) rang(corps, [x.nom, nb(x.n), nb(x.w) + ' W', (METHODES[x.mode] || METHODES.forfait)(x)]);
     rang(pied, ['Total', nb(l.reduce((a, x) => a + x.n, 0)), nb(l.reduce((a, x) => a + x.w, 0)) + ' W', ''], 'total');
     if (detail.onduleurs) rang(pied, ['Onduleurs, à part', nb(detail.onduleurs), nb(detail.onduleursW) + ' W', 'mesuré à leur sortie, non ajouté au total']);
-    t.append(tete, corps, pied); h.append(t, elt('p', null, 'Un forfait ne suit pas la charge : un PC compte autant au repos que processeur à fond, et ses écrans sont comptés allumés tant qu’il l’est. Les machines virtuelles sont comprises dans leur hyperviseur.'));
+    t.append(tete, corps, pied); h.append(t, elt('p', null, 'Un forfait ne suit pas la charge : un PC compte autant au repos que processeur à fond' + (detail.ecrans && detail.ecrans.texte ? '. Ses écrans ne sont comptés que ' + detail.ecrans.texte + ', quand il est allumé' : ', et ses écrans sont comptés allumés tant qu’il l’est') + '. Les machines virtuelles sont comprises dans leur hyperviseur.'));
   }
   async function rendre(force, etat) {
     prendrePrix(etat); if (etat) { detail = etat.consoDetail || null; rendreDetail(); }

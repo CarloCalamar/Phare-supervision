@@ -5160,7 +5160,7 @@ if ($muettes.Count) {
                             pertes = $(if ($pert) { [int]$precL.pertes + 1 } else { 0 })
                             vu = $maintenant.ToString('o')
                         }
-                        try { $vP = @{ 13 = $moyL; 14 = $gigL; 15 = $perteL }; $wP = Get-PuissancePoste $rl $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $rl $Config }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
+                        try { $vP = @{ 13 = $moyL; 14 = $gigL; 15 = $perteL }; $wP = Get-PuissancePoste $rl $Config $maintenant; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $rl $Config $maintenant }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
                     }
                     # (lot 288) le ping du parc : historique seul. Latence = MÉDIANE (la boucle travaille pendant qu'il vole) ;
                     # une fenêtre toute perdue ne s'écrit que pour une machine qui a répondu depuis 24 h — un appareil que le
@@ -5177,7 +5177,7 @@ if ($muettes.Count) {
                         }
                         $milieu = [int][math]::Floor($okPa.Count / 2)
                         $medPa = if ($okPa.Count % 2) { $okPa[$milieu] } else { ($okPa[$milieu - 1] + $okPa[$milieu]) / 2 }
-                        try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $hotes[$ipPa] $Config }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
+                        try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config $maintenant; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $hotes[$ipPa] $Config $maintenant }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
                     }
                     try { $consoDetail = Get-DetailConso -Postes $pcConso -Ecrans $pcEcrans -Hotes @($hotes.Values) -Switchs $Partage.Switchs -Config $Config -Identite $identiteServeur -Maintenant $maintenant; $null = Add-PointConso -Dossier $dossierHisto -Detail $consoDetail -Maintenant $maintenant } catch { $Partage.Erreur = "Consommation du parc : $($_.Exception.Message)" }
                     # les réponses de plus de deux jours sont oubliées (des adresses DHCP qui ne reviennent pas)

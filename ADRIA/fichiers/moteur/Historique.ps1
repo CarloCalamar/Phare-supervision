@@ -111,8 +111,9 @@ function Get-PuissanceW {
 # (ADRIA, 23/12) LES PUISSANCES DE RÉFÉRENCE des estimations, réglables dans config.json, section « estimation » (mêmes noms).
 #   fixeW     un PC fixe allumé, sans son écran : un OptiPlex Micro au repos en tire une dizaine
 #   portableW un portable allumé, sa dalle comprise, reconnu à son nom (nomsPortables) ; tout autre PC compte comme un fixe
-#   ecranPcW  un écran de bureau (24 pouces : 20 à 30), autant que l'agent GLPI en a relevé sur le PC (Get-EcransPoste), compté
-#             allumé tant que son PC l'est
+#   ecranPcW  un écran de bureau (24 pouces : 20 à 30), autant que l'agent GLPI en a relevé sur le PC (Get-EcransPoste)
+#   ecranDeH, ecranAH, ecranJours : un écran ne compte qu'aux heures de bureau, PC allumé (de 7 h à 19 h, du lundi au vendredi ;
+#             1 = lundi, 7 = dimanche ; 7.5 = 7 h 30). Toujours : 0, 24 et [1,2,3,4,5,6,7]
 #   serveurW  un serveur physique sans capteur (ceux qui en ont un tirent ici 195 à 260 W) ; nasW : un NAS de bureau à disques
 #   switchW + portW par port + portActifW par port BRANCHÉ : un switch, par boîtier de la pile, sans ce qu'il fournit en PoE (24 ports : 20 à
 #             30 W, 48 ports : 25 à 45 W) — aucun switch du parc ne mesure sa propre puissance ; le PoE qu'il fournit, lui, est mesuré quand il le dit, sinon borneW par borne
@@ -120,7 +121,7 @@ function Get-PuissanceW {
 #   diversW   tout autre appareil allumé (centrale d'alarme, passerelle, automate…)
 #   prixKwh   le prix du kWh, en euros, tant que personne ne l'a réglé dans la page (0,20 est un ordre de grandeur)
 #   resteW    dans un serveur sans capteur : carte mère, mémoire, disques, ventilateurs ; rendement : celui de son alimentation
-$script:ESTIMATION = @{ fixeW = 15; portableW = 20; ecranPcW = 25; resteW = 40; rendement = 0.9; prixKwh = 0.20; nomsPortables = '^PRT'
+$script:ESTIMATION = @{ fixeW = 15; portableW = 20; ecranPcW = 25; ecranDeH = 7; ecranAH = 19; ecranJours = @(1, 2, 3, 4, 5); resteW = 40; rendement = 0.9; prixKwh = 0.20; nomsPortables = '^PRT'
     serveurW = 150; nasW = 40; switchW = 15; portW = 0.2; portActifW = 0.4; routeurW = 35; borneW = 6; copieurW = 30; imprimanteW = 8; ecranW = 80; diversW = 10 }
 function Get-ReglageEstimation {
     param([string]$Nom, $Config)
@@ -150,21 +151,39 @@ function Save-PrixKwh {
     try { [IO.File]::WriteAllText("$Chemin.tmp", ($o | ConvertTo-Json)); [IO.File]::Move("$Chemin.tmp", $Chemin, $true); return $o } catch { return $null }
 }
 # (ADRIA, 23/12, « beaucoup de portables ont plusieurs écrans sur les bureaux, tu as pris en compte ? ») le nombre d'écrans d'un PC,
-# d'après GLPI ; un fixe en a au moins un, un portable que GLPI ne connaît pas n'en a aucun
-function Get-EcransPoste {
-    param($Enreg, $Config)
+# d'après GLPI ; un fixe en a au moins un, un portable que GLPI ne connaît pas n'en a aucun. Aucun hors des heures de bureau (« oui, 7 h
+# à 19 h ») : un PC laissé allumé la nuit a ses écrans en veille.
+function Get-HoraireEcrans {
+    param($Config)
     Set-StrictMode -Off
+    $de = [double](Get-ReglageEstimation 'ecranDeH' $Config); $a = [double](Get-ReglageEstimation 'ecranAH' $Config)
+    $j = @(Get-ReglageEstimation 'ecranJours' $Config | ForEach-Object { [int]$_ } | Where-Object { $_ -ge 1 -and $_ -le 7 } | Sort-Object -Unique)
+    $dire = { param($x) $m = [int][math]::Round(($x - [math]::Floor($x)) * 60); "$([math]::Floor($x)) h$(if ($m) { ' {0:00}' -f $m })" }
+    $noms = 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'
+    $court = if ($de -le 0 -and $a -ge 24) { '' } else { "de $(& $dire $de) à $(& $dire $a)" }
+    $sem = if ($j.Count -eq 7) { '' } elseif ($j.Count -ge 3 -and $j[-1] - $j[0] -eq $j.Count - 1) { "du $($noms[$j[0] - 1]) au $($noms[$j[-1] - 1])" } else { @($j | ForEach-Object { "le $($noms[$_ - 1])" }) -join ', ' }
+    return @{ de = $de; a = $a; jours = $j; court = $court; texte = @($court, $sem | Where-Object { $_ }) -join ', ' }
+}
+function Test-HeureEcrans {
+    param($Config, [datetime]$Maintenant = (Get-Date))
+    $h = Get-HoraireEcrans $Config; $jour = [int]$Maintenant.DayOfWeek; if (-not $jour) { $jour = 7 }
+    return ($h.jours -contains $jour -and $Maintenant.TimeOfDay.TotalHours -ge $h.de -and $Maintenant.TimeOfDay.TotalHours -lt $h.a)
+}
+function Get-EcransPoste {
+    param($Enreg, $Config, [datetime]$Maintenant = (Get-Date))
+    Set-StrictMode -Off
+    if (-not (Test-HeureEcrans $Config $Maintenant)) { return 0 }
     $n = if ($Enreg -and $Enreg.glpi) { @($Enreg.glpi.ecrans | Where-Object { $null -ne $_ }).Count } else { 0 }
     if ([string]$Enreg.nom -notmatch (Get-ReglageEstimation 'nomsPortables' $Config)) { $n = [math]::Max(1, $n) }
     return [int]$n
 }
 # Un PC et ses écrans : ce qu'ils consomment quand il est allumé, d'après son nom ; $null pour une machine virtuelle (comprise dans son hyperviseur)
 function Get-PuissancePoste {
-    param($Enreg, $Config)
+    param($Enreg, $Config, [datetime]$Maintenant = (Get-Date))
     Set-StrictMode -Off
     if (-not $Enreg -or [string]$Enreg.type -notin 'Poste Windows', 'Machine Windows' -or -not (Test-ServeurPhysique $Enreg)) { return $null }
     $seul = Get-ReglageEstimation $(if ([string]$Enreg.nom -match (Get-ReglageEstimation 'nomsPortables' $Config)) { 'portableW' } else { 'fixeW' }) $Config
-    return [int]([double]$seul + (Get-EcransPoste $Enreg $Config) * [double](Get-ReglageEstimation 'ecranPcW' $Config))
+    return [int]([double]$seul + (Get-EcransPoste $Enreg $Config $Maintenant) * [double](Get-ReglageEstimation 'ecranPcW' $Config))
 }
 # Un serveur dont on mesure le processeur et les cartes graphiques : on ajoute le reste, puis les pertes de l'alimentation
 function Get-PuissanceEstimee {
@@ -197,7 +216,7 @@ function Get-PuissanceServeurs {
 # virtuelle (dans son hyperviseur), un iDRAC ou un iLO (dans son serveur). Les onduleurs sont À PART, jamais ajoutés (« je ne sais pas ce
 # qu'ils alimentent »). Rend { le ; lignes : { cle, groupe, nom, n, w, mode } ; onduleurs ; onduleursW ; parIp }. parIp (« pourquoi je n'ai
 # pas le graphique dans les switchs ? ») : la puissance estimée de chaque appareil, à chacune de ses adresses, pour la courbe de sa fiche ;
-# Add-PointConso l'écrit puis la retire (elle n'est pas publiée).
+# Add-PointConso l'écrit puis la retire (elle n'est pas publiée). ecrans : l'horaire des écrans des PC, à dire dans la page.
 $script:LIGNES_CONSO = [ordered]@{
     pcFixe = @('pc', 'PC fixes', 'forfait'); pcPortable = @('pc', 'PC portables', 'forfait'); ecranPc = @('pc', 'Écrans des PC', 'forfait')
     srvMesure = @('serveurs', 'Serveurs avec capteur', 'mesure'); srvForfait = @('serveurs', 'Serveurs sans capteur', 'forfait'); nas = @('serveurs', 'NAS', 'forfait')
@@ -283,7 +302,8 @@ function Get-DetailConso {
     foreach ($k in @($parIp.Keys)) { if ($parIp[$k] -gt 0) { $script:CONSO_VUS[$k] = $true } }
     if ($poeW) { if ($l.ContainsKey('borne')) { $l['borne'].w += $poeW } else { $l['switch'].w += $poeW } }
     $lignes = @(foreach ($k in $script:LIGNES_CONSO.Keys) { if ($l.ContainsKey($k)) { $d = $script:LIGNES_CONSO[$k]; [ordered]@{ cle = $k; groupe = $d[0]; nom = $d[1]; n = [int]$l[$k].n; w = [int][math]::Round($l[$k].w); mode = $d[2] } } })
-    return [ordered]@{ le = $Maintenant.ToString('o'); lignes = $lignes; onduleurs = [int]$s.onduleurs; onduleursW = [int]$s.onduleursW; parIp = $parIp }
+    $hE = Get-HoraireEcrans $Config
+    return [ordered]@{ le = $Maintenant.ToString('o'); lignes = $lignes; ecrans = [ordered]@{ texte = $hE.texte; court = $hE.court; portables = [string](Get-ReglageEstimation 'nomsPortables' $Config) }; onduleurs = [int]$s.onduleurs; onduleursW = [int]$s.onduleursW; parIp = $parIp }
 }
 # Le point du parc : _conso.csv, colonnes 5 (PC allumés), 6 (serveurs comptés), 11 (onduleurs, W, à part), 40 (réseau, W), 44 (imprimantes et
 # divers, W), 46 (serveurs, W), 47 (PC, W), 48 (total, W : la somme des lignes)

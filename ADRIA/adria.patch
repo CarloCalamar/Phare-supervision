@@ -1,5 +1,5 @@
 diff --git a/Phare.ps1 b/Phare.ps1
-index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..050c8ff8409b3042af4c6a82fcb5400e136bfd7c 100644
+index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..92031a8ad12f39880fe5158db4f77024d2eb813e 100644
 --- a/Phare.ps1
 +++ b/Phare.ps1
 @@ -85,6 +85,7 @@ $Config = Get-Content -LiteralPath $cheminConfig -Raw | ConvertFrom-Json
@@ -535,7 +535,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..050c8ff8409b3042af4c6a82fcb5400e
                              vu = $maintenant.ToString('o')
                          }
 -                        try { $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs @{ 13 = $moyL; 14 = $gigL; 15 = $perteL } -Maintenant $maintenant } catch {}
-+                        try { $vP = @{ 13 = $moyL; 14 = $gigL; 15 = $perteL }; $wP = Get-PuissancePoste $rl $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $rl $Config }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
++                        try { $vP = @{ 13 = $moyL; 14 = $gigL; 15 = $perteL }; $wP = Get-PuissancePoste $rl $Config $maintenant; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $rl $Config $maintenant }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
                      }
                      # (lot 288) le ping du parc : historique seul. Latence = MÉDIANE (la boucle travaille pendant qu'il vole) ;
                      # une fenêtre toute perdue ne s'écrit que pour une machine qui a répondu depuis 24 h — un appareil que le
@@ -550,7 +550,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..050c8ff8409b3042af4c6a82fcb5400e
                          $milieu = [int][math]::Floor($okPa.Count / 2)
                          $medPa = if ($okPa.Count % 2) { $okPa[$milieu] } else { ($okPa[$milieu - 1] + $okPa[$milieu]) / 2 }
 -                        try { $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) } -Maintenant $maintenant } catch {}
-+                        try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $hotes[$ipPa] $Config }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
++                        try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config $maintenant; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $hotes[$ipPa] $Config $maintenant }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
                      }
 +                    try { $consoDetail = Get-DetailConso -Postes $pcConso -Ecrans $pcEcrans -Hotes @($hotes.Values) -Switchs $Partage.Switchs -Config $Config -Identite $identiteServeur -Maintenant $maintenant; $null = Add-PointConso -Dossier $dossierHisto -Detail $consoDetail -Maintenant $maintenant } catch { $Partage.Erreur = "Consommation du parc : $($_.Exception.Message)" }
                      # les réponses de plus de deux jours sont oubliées (des adresses DHCP qui ne reviennent pas)
@@ -1730,7 +1730,7 @@ index 5df62d650e5282ba21c8e884e40f02b860b68127..5169ad33bcd384abe80133e649e6088a
              $n++
          }
 diff --git a/moteur/Historique.ps1 b/moteur/Historique.ps1
-index a4146f59995a396bbabc0059638971d23646ae31..5e4f569b470853a13a4e36d8215466ab86522965 100644
+index a4146f59995a396bbabc0059638971d23646ae31..48efed8460c56cbad413af6c1bccec559e337304 100644
 --- a/moteur/Historique.ps1
 +++ b/moteur/Historique.ps1
 @@ -46,6 +46,18 @@
@@ -1761,7 +1761,7 @@ index a4146f59995a396bbabc0059638971d23646ae31..5e4f569b470853a13a4e36d8215466ab
  
  # Comment résumer une colonne quand on regroupe plusieurs points en un seul
  # (ré-échantillonnage pour le tracé, et compaction sur le disque).
-@@ -80,6 +92,225 @@ $script:HISTO_AGREGAT = @{
+@@ -80,6 +92,245 @@ $script:HISTO_AGREGAT = @{
      21 = 'min'   # consommable le plus bas : le toner tombé à 0 % ne doit pas disparaître dans la moyenne
      24 = 'max'   # clients d'un switch : la pointe
      25 = 'min'   # satisfaction Wi-Fi : la plus basse, c'est elle qu'on cherche
@@ -1784,8 +1784,9 @@ index a4146f59995a396bbabc0059638971d23646ae31..5e4f569b470853a13a4e36d8215466ab
 +# (ADRIA, 23/12) LES PUISSANCES DE RÉFÉRENCE des estimations, réglables dans config.json, section « estimation » (mêmes noms).
 +#   fixeW     un PC fixe allumé, sans son écran : un OptiPlex Micro au repos en tire une dizaine
 +#   portableW un portable allumé, sa dalle comprise, reconnu à son nom (nomsPortables) ; tout autre PC compte comme un fixe
-+#   ecranPcW  un écran de bureau (24 pouces : 20 à 30), autant que l'agent GLPI en a relevé sur le PC (Get-EcransPoste), compté
-+#             allumé tant que son PC l'est
++#   ecranPcW  un écran de bureau (24 pouces : 20 à 30), autant que l'agent GLPI en a relevé sur le PC (Get-EcransPoste)
++#   ecranDeH, ecranAH, ecranJours : un écran ne compte qu'aux heures de bureau, PC allumé (de 7 h à 19 h, du lundi au vendredi ;
++#             1 = lundi, 7 = dimanche ; 7.5 = 7 h 30). Toujours : 0, 24 et [1,2,3,4,5,6,7]
 +#   serveurW  un serveur physique sans capteur (ceux qui en ont un tirent ici 195 à 260 W) ; nasW : un NAS de bureau à disques
 +#   switchW + portW par port + portActifW par port BRANCHÉ : un switch, par boîtier de la pile, sans ce qu'il fournit en PoE (24 ports : 20 à
 +#             30 W, 48 ports : 25 à 45 W) — aucun switch du parc ne mesure sa propre puissance ; le PoE qu'il fournit, lui, est mesuré quand il le dit, sinon borneW par borne
@@ -1793,7 +1794,7 @@ index a4146f59995a396bbabc0059638971d23646ae31..5e4f569b470853a13a4e36d8215466ab
 +#   diversW   tout autre appareil allumé (centrale d'alarme, passerelle, automate…)
 +#   prixKwh   le prix du kWh, en euros, tant que personne ne l'a réglé dans la page (0,20 est un ordre de grandeur)
 +#   resteW    dans un serveur sans capteur : carte mère, mémoire, disques, ventilateurs ; rendement : celui de son alimentation
-+$script:ESTIMATION = @{ fixeW = 15; portableW = 20; ecranPcW = 25; resteW = 40; rendement = 0.9; prixKwh = 0.20; nomsPortables = '^PRT'
++$script:ESTIMATION = @{ fixeW = 15; portableW = 20; ecranPcW = 25; ecranDeH = 7; ecranAH = 19; ecranJours = @(1, 2, 3, 4, 5); resteW = 40; rendement = 0.9; prixKwh = 0.20; nomsPortables = '^PRT'
 +    serveurW = 150; nasW = 40; switchW = 15; portW = 0.2; portActifW = 0.4; routeurW = 35; borneW = 6; copieurW = 30; imprimanteW = 8; ecranW = 80; diversW = 10 }
 +function Get-ReglageEstimation {
 +    param([string]$Nom, $Config)
@@ -1823,21 +1824,39 @@ index a4146f59995a396bbabc0059638971d23646ae31..5e4f569b470853a13a4e36d8215466ab
 +    try { [IO.File]::WriteAllText("$Chemin.tmp", ($o | ConvertTo-Json)); [IO.File]::Move("$Chemin.tmp", $Chemin, $true); return $o } catch { return $null }
 +}
 +# (ADRIA, 23/12, « beaucoup de portables ont plusieurs écrans sur les bureaux, tu as pris en compte ? ») le nombre d'écrans d'un PC,
-+# d'après GLPI ; un fixe en a au moins un, un portable que GLPI ne connaît pas n'en a aucun
-+function Get-EcransPoste {
-+    param($Enreg, $Config)
++# d'après GLPI ; un fixe en a au moins un, un portable que GLPI ne connaît pas n'en a aucun. Aucun hors des heures de bureau (« oui, 7 h
++# à 19 h ») : un PC laissé allumé la nuit a ses écrans en veille.
++function Get-HoraireEcrans {
++    param($Config)
 +    Set-StrictMode -Off
++    $de = [double](Get-ReglageEstimation 'ecranDeH' $Config); $a = [double](Get-ReglageEstimation 'ecranAH' $Config)
++    $j = @(Get-ReglageEstimation 'ecranJours' $Config | ForEach-Object { [int]$_ } | Where-Object { $_ -ge 1 -and $_ -le 7 } | Sort-Object -Unique)
++    $dire = { param($x) $m = [int][math]::Round(($x - [math]::Floor($x)) * 60); "$([math]::Floor($x)) h$(if ($m) { ' {0:00}' -f $m })" }
++    $noms = 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'
++    $court = if ($de -le 0 -and $a -ge 24) { '' } else { "de $(& $dire $de) à $(& $dire $a)" }
++    $sem = if ($j.Count -eq 7) { '' } elseif ($j.Count -ge 3 -and $j[-1] - $j[0] -eq $j.Count - 1) { "du $($noms[$j[0] - 1]) au $($noms[$j[-1] - 1])" } else { @($j | ForEach-Object { "le $($noms[$_ - 1])" }) -join ', ' }
++    return @{ de = $de; a = $a; jours = $j; court = $court; texte = @($court, $sem | Where-Object { $_ }) -join ', ' }
++}
++function Test-HeureEcrans {
++    param($Config, [datetime]$Maintenant = (Get-Date))
++    $h = Get-HoraireEcrans $Config; $jour = [int]$Maintenant.DayOfWeek; if (-not $jour) { $jour = 7 }
++    return ($h.jours -contains $jour -and $Maintenant.TimeOfDay.TotalHours -ge $h.de -and $Maintenant.TimeOfDay.TotalHours -lt $h.a)
++}
++function Get-EcransPoste {
++    param($Enreg, $Config, [datetime]$Maintenant = (Get-Date))
++    Set-StrictMode -Off
++    if (-not (Test-HeureEcrans $Config $Maintenant)) { return 0 }
 +    $n = if ($Enreg -and $Enreg.glpi) { @($Enreg.glpi.ecrans | Where-Object { $null -ne $_ }).Count } else { 0 }
 +    if ([string]$Enreg.nom -notmatch (Get-ReglageEstimation 'nomsPortables' $Config)) { $n = [math]::Max(1, $n) }
 +    return [int]$n
 +}
 +# Un PC et ses écrans : ce qu'ils consomment quand il est allumé, d'après son nom ; $null pour une machine virtuelle (comprise dans son hyperviseur)
 +function Get-PuissancePoste {
-+    param($Enreg, $Config)
++    param($Enreg, $Config, [datetime]$Maintenant = (Get-Date))
 +    Set-StrictMode -Off
 +    if (-not $Enreg -or [string]$Enreg.type -notin 'Poste Windows', 'Machine Windows' -or -not (Test-ServeurPhysique $Enreg)) { return $null }
 +    $seul = Get-ReglageEstimation $(if ([string]$Enreg.nom -match (Get-ReglageEstimation 'nomsPortables' $Config)) { 'portableW' } else { 'fixeW' }) $Config
-+    return [int]([double]$seul + (Get-EcransPoste $Enreg $Config) * [double](Get-ReglageEstimation 'ecranPcW' $Config))
++    return [int]([double]$seul + (Get-EcransPoste $Enreg $Config $Maintenant) * [double](Get-ReglageEstimation 'ecranPcW' $Config))
 +}
 +# Un serveur dont on mesure le processeur et les cartes graphiques : on ajoute le reste, puis les pertes de l'alimentation
 +function Get-PuissanceEstimee {
@@ -1870,7 +1889,7 @@ index a4146f59995a396bbabc0059638971d23646ae31..5e4f569b470853a13a4e36d8215466ab
 +# virtuelle (dans son hyperviseur), un iDRAC ou un iLO (dans son serveur). Les onduleurs sont À PART, jamais ajoutés (« je ne sais pas ce
 +# qu'ils alimentent »). Rend { le ; lignes : { cle, groupe, nom, n, w, mode } ; onduleurs ; onduleursW ; parIp }. parIp (« pourquoi je n'ai
 +# pas le graphique dans les switchs ? ») : la puissance estimée de chaque appareil, à chacune de ses adresses, pour la courbe de sa fiche ;
-+# Add-PointConso l'écrit puis la retire (elle n'est pas publiée).
++# Add-PointConso l'écrit puis la retire (elle n'est pas publiée). ecrans : l'horaire des écrans des PC, à dire dans la page.
 +$script:LIGNES_CONSO = [ordered]@{
 +    pcFixe = @('pc', 'PC fixes', 'forfait'); pcPortable = @('pc', 'PC portables', 'forfait'); ecranPc = @('pc', 'Écrans des PC', 'forfait')
 +    srvMesure = @('serveurs', 'Serveurs avec capteur', 'mesure'); srvForfait = @('serveurs', 'Serveurs sans capteur', 'forfait'); nas = @('serveurs', 'NAS', 'forfait')
@@ -1956,7 +1975,8 @@ index a4146f59995a396bbabc0059638971d23646ae31..5e4f569b470853a13a4e36d8215466ab
 +    foreach ($k in @($parIp.Keys)) { if ($parIp[$k] -gt 0) { $script:CONSO_VUS[$k] = $true } }
 +    if ($poeW) { if ($l.ContainsKey('borne')) { $l['borne'].w += $poeW } else { $l['switch'].w += $poeW } }
 +    $lignes = @(foreach ($k in $script:LIGNES_CONSO.Keys) { if ($l.ContainsKey($k)) { $d = $script:LIGNES_CONSO[$k]; [ordered]@{ cle = $k; groupe = $d[0]; nom = $d[1]; n = [int]$l[$k].n; w = [int][math]::Round($l[$k].w); mode = $d[2] } } })
-+    return [ordered]@{ le = $Maintenant.ToString('o'); lignes = $lignes; onduleurs = [int]$s.onduleurs; onduleursW = [int]$s.onduleursW; parIp = $parIp }
++    $hE = Get-HoraireEcrans $Config
++    return [ordered]@{ le = $Maintenant.ToString('o'); lignes = $lignes; ecrans = [ordered]@{ texte = $hE.texte; court = $hE.court; portables = [string](Get-ReglageEstimation 'nomsPortables' $Config) }; onduleurs = [int]$s.onduleurs; onduleursW = [int]$s.onduleursW; parIp = $parIp }
 +}
 +# Le point du parc : _conso.csv, colonnes 5 (PC allumés), 6 (serveurs comptés), 11 (onduleurs, W, à part), 40 (réseau, W), 44 (imprimantes et
 +# divers, W), 46 (serveurs, W), 47 (PC, W), 48 (total, W : la somme des lignes)
@@ -4563,7 +4583,7 @@ index c58abb5af1a7a2565163ce61c9d835916a1154ff..bd79412adf7ae929f2d5f90868e2c7f7
 +.impr-plus > .impr-classement { margin-top: 4px; }
 \ No newline at end of file
 diff --git a/web/app.js b/web/app.js
-index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6da28b9725 100644
+index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..908128556d9be5fedd6f07627a6cc2e3c70e6fc5 100644
 --- a/web/app.js
 +++ b/web/app.js
 @@ -754,6 +754,8 @@ function resumeSuivi(m, als) {
@@ -5136,7 +5156,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
  /* (lot 120, « je préfère l'aspect de la nouvelle interface, avec la mesure du débit et tout ») La carte « Mesures » de la
     fiche, comme celle de la nouvelle interface : les périodes en haut à droite, des courbes REGROUPÉES (débit entrant et
     sortant sur un même tracé, en Mb/s ; mémoire et processeur ensemble ; chaque disque), un fondu sous la première, la
-@@ -6822,11 +7144,34 @@ async function rendreHistoriqueHote(conteneur, m, periode) {
+@@ -6822,11 +7144,35 @@ async function rendreHistoriqueHote(conteneur, m, periode) {
    // (lot 140) chacun seul, à ajouter : suivre le processeur sans que la mémoire, toujours haute, le cache
    ajout('cpu', 'Processeur', [{ nom: 'processeur', couleur: 'var(--courbe-2)', points: serie(2) }], ' %', 100, false);
    ajout('memoire', 'Mémoire', [{ nom: 'mémoire', couleur: 'var(--courbe-1)', points: serie(1) }], ' %', 100, false);
@@ -5159,8 +5179,9 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
 +     graphique dans les switchs ? » : boîtiers, ports branchés et PoE ; les autres, un forfait). L'énergie : energieDe. */
 +  const mesureW = serie(46), estime = !mesureW.length, pw = estime ? serie(48) : mesureW, wCpu = estime ? serie(47) : [];
 +  if (pw.length) {
-+    const en = energieDe(pw), poste = estime && !wCpu.length, pc = /^(Poste|Machine) Windows$/.test(m.type || ''), nEcrans = ((m.glpi && m.glpi.ecrans) || []).length, heures = (s) => Math.round(s / 3600) + ' h', kwh = () => en.kwh >= .05 ? ' · ' + fmtMesure(en.kwh, ' kWh') : '';
-+    ajout('puissance', serie(7).length ? 'Puissance fournie par l’onduleur' : (poste ? 'Consommation estimée' + (pc ? (nEcrans ? ' (avec ' + nEcrans + ' écran' + (nEcrans > 1 ? 's' : '') + ')' : '') : (m.type === 'Equipement reseau' ? ' (boîtiers, ports branchés, PoE)' : (m.type === 'Borne Wi-Fi' ? '' : ' (forfait)'))) : (estime ? 'Consommation (total estimé)' : 'Consommation électrique')),
++    const en = energieDe(pw), poste = estime && !wCpu.length, pc = /^(Poste|Machine) Windows$/.test(m.type || ''), hE = (dernierEtat && dernierEtat.consoDetail && dernierEtat.consoDetail.ecrans) || {}, portable = (() => { try { return new RegExp(hE.portables || '', 'i').test(m.nom || ''); } catch { return true; } })(),
++      nEcrans = ((m.glpi && m.glpi.ecrans) || []).length || (portable ? 0 : 1), heures = (s) => Math.round(s / 3600) + ' h', kwh = () => en.kwh >= .05 ? ' · ' + fmtMesure(en.kwh, ' kWh') : '';
++    ajout('puissance', serie(7).length ? 'Puissance fournie par l’onduleur' : (poste ? 'Consommation estimée' + (pc ? (nEcrans ? ' (avec ' + nEcrans + ' écran' + (nEcrans > 1 ? 's' : '') + (hE.court ? ', ' + hE.court : '') + ')' : '') : (m.type === 'Equipement reseau' ? ' (boîtiers, ports branchés, PoE)' : (m.type === 'Borne Wi-Fi' ? '' : ' (forfait)'))) : (estime ? 'Consommation (total estimé)' : 'Consommation électrique')),
 +      [{ nom: poste ? 'estimation' : (estime ? 'total estimé' : 'puissance'), couleur: 'var(--courbe-2)', points: pw }]
 +        .concat(wCpu.length ? [{ nom: 'processeur', couleur: 'var(--courbe-1)', points: wCpu }, { nom: 'carte graphique', couleur: 'var(--courbe-3)', points: serie(44) }] : []), ' W', null, true,
 +      { stats: () => poste && pc ? 'allumé ' + heures(en.marche) + (en.nuit >= 1800 ? ' (nuit : ' + heures(en.nuit) + ')' : '') + kwh()
@@ -5171,7 +5192,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
    ajout('poe', 'Puissance PoE', [{ nom: 'PoE', couleur: 'var(--courbe-2)', points: serie(19) }], ' W', null);
    ajout('ports', (m.type === 'Equipement reseau' || m.type === 'Routeur') ? 'Ports actifs' : 'Interfaces réseau actives', [{ nom: 'ports', couleur: 'var(--courbe-1)', points: serie(5) }], '', null);
    // (lot 142, « pour les switchs il n'y a que 3 graphs possible ? ») un switch UniFi : ses clients (colonne 24) ; il écrit
-@@ -7311,7 +7656,7 @@ let hoteCourant = null;
+@@ -7311,7 +7657,7 @@ let hoteCourant = null;
  const CATEGORIES = [
    'Serveur Windows', 'Serveur Linux', 'Poste Windows', 'Equipement reseau', 'Imprimante', 'Telephone IP',
    'NAS / stockage', 'Onduleur', 'Borne Wi-Fi', 'Base de donnees', 'Routeur', 'Pare-feu', 'Hyperviseur', 'Controleur de domaine', 'Serveur web',
@@ -5180,7 +5201,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
  ];
  /* (lot 167, 27/11) Les alertes d'une machine (par son adresse), d'après le dernier état reçu : un index refait seulement
     quand l'état change — la liste des machines le consulte pour chaque ligne dessinée. */
-@@ -7741,6 +8086,7 @@ function rendreHoteDetail(m) {
+@@ -7741,6 +8087,7 @@ function rendreHoteDetail(m) {
    if (memeMachine) corps.style.minHeight = corps.offsetHeight + 'px'; else corps.style.minHeight = '';
    const ancienHisto = memeMachine ? corps.querySelector('.sd-histo') : null;
    const hautHisto = ancienHisto ? ancienHisto.offsetHeight : 0;
@@ -5188,7 +5209,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
    corps.textContent = '';
    // une fiche qu'on ouvre se pose carte après carte ; un simple redessin, sans bouger
    clearTimeout(rendreHoteDetail.anim);
-@@ -7851,13 +8197,12 @@ function rendreHoteDetail(m) {
+@@ -7851,13 +8198,12 @@ function rendreHoteDetail(m) {
    ident.append(ban);
    const dI = champs();
    if (m.nom && nomCourt(m) !== m.nom) champ(dI, 'Nom complet', m.nom, { mono: true });
@@ -5205,7 +5226,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
        const ici = ip === m.ip, b = elt(ici || !r ? 'div' : 'button', 'fp-adr-l' + (ici ? ' fp-adr-ici' : ''));
        if (!ici && r) { b.type = 'button'; b.onclick = () => ouvrirHote(r); }
        if (etat[0]) b.dataset.etat = etat[0];
-@@ -7869,6 +8214,8 @@ function rendreHoteDetail(m) {
+@@ -7869,6 +8215,8 @@ function rendreHoteDetail(m) {
        if (ici) b.append(elt('span', 'fp-adr-note', 'cette fiche'));
        return b;
      };
@@ -5214,7 +5235,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
      const tete = gR.tete, libT = gR.partagee && !estIpTelephonie(tete.ip) && tete.reseau !== 'Wi-Fi' ? 'VLAN 1 · physique' : libelleTeteRouteur(tete, gR.lst, gR.derriere)[0];
      liste.append(ligneAdr(tete, tete.ip, libT, etatAdresseRouteur(tete)));
      for (const x of gR.lst) liste.append(ligneAdr(x.rec, x.ip, x.vlan, etatAdresseRouteur(x.rec)));
-@@ -7877,6 +8224,19 @@ function rendreHoteDetail(m) {
+@@ -7877,6 +8225,19 @@ function rendreHoteDetail(m) {
      autres(gR.derriere, 'Routeurs derrière', 'VLAN 1 · physique');
      if (gR.partagee) autres([gR.partagee], 'Adresse partagée', 'VLAN 1 · partagée');
    }
@@ -5234,7 +5255,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
    // rôles documentés : ce que Phare ne peut pas deviner du réseau, le schéma le sait
    if ((m.roles || []).length) {
      const rd = elt('span', 'sd-svc');
-@@ -7884,11 +8244,23 @@ function rendreHoteDetail(m) {
+@@ -7884,11 +8245,23 @@ function rendreHoteDetail(m) {
      rd.append(elt('small', 'fp-source', ' d’après le schéma réseau' + (m.nomDocumente ? ' — ' + m.nomDocumente : '') + (m.zoneDocumentee ? ' (' + m.zoneDocumentee + ')' : '')));
      champ(dI, 'Rôles', rd);
    }
@@ -5260,7 +5281,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
    }
    // (lot 95) le site, et — quand Phare en a le plan — le chemin vers la vue du bâtiment, cette machine en évidence
    const sBat = siteDeMachine(m);
-@@ -7917,6 +8289,15 @@ function rendreHoteDetail(m) {
+@@ -7917,6 +8290,15 @@ function rendreHoteDetail(m) {
    const jauge = jaugeFiche;
    const go = (o) => Math.round(o / 1073741824 * 10) / 10;
    poserCarte(corps, (() => { const s = carteFiche(); blocImprimante(m, s, jauge); return s; })());
@@ -5276,7 +5297,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
    poserCarte(corps, (() => { const s = carteFiche(); blocMateriel(m, s); return s; })());
    if (mt && mt.disponible) {
      const s = carteFiche('Métriques', document.createTextNode(m.mesureA ? 'mesuré' + horodateCourt(m.mesureA) : ''));
-@@ -7927,6 +8308,8 @@ function rendreHoteDetail(m) {
+@@ -7927,6 +8309,8 @@ function rendreHoteDetail(m) {
        ['Uptime', upt],
        ['Machine', [mt.fabricant, mt.modele].filter(Boolean).join(' ')],
        ['Processeur', [mt.cpuNom, mt.nbCoeurs ? mt.nbCoeurs + ' cœurs' : ''].filter(Boolean).join(' · ')],
@@ -5285,7 +5306,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
        // (lot 71) la liaison avec l'agent : chiffrée (NSClient++ récent, TLS) ou en clair (agent 0.5)
        ['Agent', mt.source === 'agent' && mt.version ? mt.version + (mt.tls === true ? ' · liaison chiffrée (TLS)' : (mt.tls === false ? ' · liaison en clair' : '')) : ''],
        // (lot 72) un serveur Linux : ses ressources sont lues en SNMP (snmpd), il n'y a pas d'agent
-@@ -7936,6 +8319,14 @@ function rendreHoteDetail(m) {
+@@ -7936,6 +8320,14 @@ function rendreHoteDetail(m) {
      s.append(dl2);
      if (mt.ramPct != null) s.append(jauge('Mémoire', mt.ramPct, alParType['ram'] || 'ok', mt.ramPct + ' % · ' + go(mt.ramUtiliseeOctets) + '/' + go(mt.ramTotaleOctets) + ' Go'));
      if (mt.cpuPct != null) s.append(jauge('Processeur', mt.cpuPct, alParType['cpu'] || 'ok', mt.cpuPct + ' %'));
@@ -5300,7 +5321,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
      for (const d of (mt.disques || [])) s.append(jauge('Disque ' + d.lettre, 100 - d.pctLibre, alParType['disque-' + d.lettre.replace(/[^A-Za-z0-9]/g, '')] || 'ok', d.pctLibre + ' % libres · ' + d.libreGo + '/' + d.tailleGo + ' Go'));
      blocServices(mt, s, jauge);
      corps.append(s);
-@@ -7971,6 +8362,8 @@ function rendreHoteDetail(m) {
+@@ -7971,6 +8363,8 @@ function rendreHoteDetail(m) {
    // (lot 75) les conteneurs Docker du serveur qui héberge Phare
    const dk = dernierEtat && dernierEtat.conteneurs;
    if (dk && dk.ip === m.ip && Array.isArray(dk.liste) && dk.liste.length) corps.append(carteConteneurs(dk, alParType));
@@ -5309,7 +5330,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
    // équipement réseau (SNMP)
    const sn = m.snmp;
    if (sn && sn.atteignable) {
-@@ -7998,13 +8391,35 @@ function rendreHoteDetail(m) {
+@@ -7998,13 +8392,35 @@ function rendreHoteDetail(m) {
        if (o.chargePct != null) ligneInfo(dl4, 'Charge de la batterie', o.chargePct + ' %');
        if (o.autonomieMin != null) ligneInfo(dl4, 'Autonomie restante', o.autonomieMin + ' min');
        if (o.chargeSortiePct != null) ligneInfo(dl4, 'Charge en sortie', o.chargeSortiePct + ' %');
@@ -5346,7 +5367,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
        s.append(grille);
      }
      else if (!equipementReseau && (sn.ports || []).length) {
-@@ -8054,7 +8469,7 @@ function rendreHoteDetail(m) {
+@@ -8054,7 +8470,7 @@ function rendreHoteDetail(m) {
      apresActionLocale();
    };
    fo.append(lc, sel);
@@ -5355,7 +5376,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
  
    // Renommer : beaucoup d'équipements n'ont aucune entrée DNS et remontent sans
    // nom — seul l'exploitant sait ce que c'est.
-@@ -8614,6 +9029,11 @@ function cartePoste(m, corps) {
+@@ -8614,6 +9030,11 @@ function cartePoste(m, corps) {
      tuile('Utilisateur', g.utilisateur, di && !isNaN(di) ? 'connecté à l’inventaire du ' + di.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'au dernier inventaire',
        null, 'La session ouverte quand l’agent GLPI a fait son inventaire — ce n’est pas une mesure en direct');
    }
@@ -5367,7 +5388,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
    s.append(tuiles);
    // les logiciels à risque du poste (onglet Sécurité, 03/11)
    if ((g.logiciels || []).length) {
-@@ -8682,6 +9102,7 @@ function blocServices(mt, corps, jauge) {
+@@ -8682,6 +9103,7 @@ function blocServices(mt, corps, jauge) {
      }
    }
    for (const k of (mt.compteurs || [])) {
@@ -5375,7 +5396,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
      const niv = (k.seuilCritique != null && k.valeur >= k.seuilCritique) ? 'critique' : ((k.seuilAlerte != null && k.valeur >= k.seuilAlerte) ? 'alerte' : 'ok');
      corps.append(jauge(k.nom, k.unite === '%' ? k.valeur : 0, niv, k.valeur + (k.unite === '%' ? ' %' : ' ' + k.unite)));
    }
-@@ -8770,6 +9191,65 @@ function carteConteneurs(dk, alParType) {
+@@ -8770,6 +9192,65 @@ function carteConteneurs(dk, alParType) {
    s.append(p);
    return s;
  }
@@ -5441,7 +5462,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
  /* Imprimante : consommables lus en SNMP toutes les heures (Imprimantes.ps1).
     L'état est écrit en toutes lettres, la couleur de la barre ne fait que le
     redire. Un bac de récupération se lit à l'envers : son pourcentage est la
-@@ -9610,6 +10090,7 @@ const SORTES_NOTIF = [
+@@ -9610,6 +10091,7 @@ const SORTES_NOTIF = [
    { cle: 'services', groupe: 'Serveurs et postes', nom: 'Service arrêté ou port hors schéma', sortes: ['service'], machine: true },
    { cle: 'pagesweb', groupe: 'Serveurs et postes', nom: 'Page web qui ne répond plus', sortes: ['page-web'], machine: true },   // (lot 280)
    { cle: 'support', groupe: 'Serveurs et postes', nom: 'Système hors support', sortes: ['hors-support'], machine: true },
@@ -5449,7 +5470,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6d
    { cle: 'onduleurs', groupe: 'Matériel', nom: 'Onduleur (sur batterie, autonomie, charge)', sortes: ['onduleur-'] },
    { cle: 'imprimantes', groupe: 'Matériel', nom: 'Imprimante : consommable ou panne (papier…)', sortes: ['conso', 'impr-'] },
    { cle: 'securite', groupe: 'Sécurité', nom: 'Sécurité : agent NSClient++ ancien, SNMP par défaut, service en clair, MAC suspecte…', sortes: ['suspect-'], machine: true },
-@@ -10792,6 +11273,7 @@ function rendre(etat) {
+@@ -10792,6 +11274,7 @@ function rendre(etat) {
    if (!$('#vueEnsemble').hidden && (!rendre.tendancesA || Date.now() - rendre.tendancesA > 120000)) {
      rendre.tendancesA = Date.now();
      rendreTendances(periodeParc);
@@ -7056,7 +7077,7 @@ index 0000000000000000000000000000000000000000..6aba53f165b5adb6192e5aa5877db662
 +.ve-conso-note { margin: 10px 0 0; font-size: 12.5px; color: var(--texte-doux); }
 diff --git a/web/conso.js b/web/conso.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..e0ff0bc568b06439e2bdc1ca8dc01681f94d6bc5
+index 0000000000000000000000000000000000000000..af4b7555822eb6b6c4ca01f2032d02a32512fb09
 --- /dev/null
 +++ b/web/conso.js
 @@ -0,0 +1,130 @@
@@ -7161,7 +7182,7 @@ index 0000000000000000000000000000000000000000..e0ff0bc568b06439e2bdc1ca8dc01681
 +    for (const x of l) rang(corps, [x.nom, nb(x.n), nb(x.w) + ' W', (METHODES[x.mode] || METHODES.forfait)(x)]);
 +    rang(pied, ['Total', nb(l.reduce((a, x) => a + x.n, 0)), nb(l.reduce((a, x) => a + x.w, 0)) + ' W', ''], 'total');
 +    if (detail.onduleurs) rang(pied, ['Onduleurs, à part', nb(detail.onduleurs), nb(detail.onduleursW) + ' W', 'mesuré à leur sortie, non ajouté au total']);
-+    t.append(tete, corps, pied); h.append(t, elt('p', null, 'Un forfait ne suit pas la charge : un PC compte autant au repos que processeur à fond, et ses écrans sont comptés allumés tant qu’il l’est. Les machines virtuelles sont comprises dans leur hyperviseur.'));
++    t.append(tete, corps, pied); h.append(t, elt('p', null, 'Un forfait ne suit pas la charge : un PC compte autant au repos que processeur à fond' + (detail.ecrans && detail.ecrans.texte ? '. Ses écrans ne sont comptés que ' + detail.ecrans.texte + ', quand il est allumé' : ', et ses écrans sont comptés allumés tant qu’il l’est') + '. Les machines virtuelles sont comprises dans leur hyperviseur.'));
 +  }
 +  async function rendre(force, etat) {
 +    prendrePrix(etat); if (etat) { detail = etat.consoDetail || null; rendreDetail(); }

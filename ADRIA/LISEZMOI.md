@@ -30,6 +30,7 @@ git diff --cached --stat
 |---|---|---|
 | Noms des PC portables | `config.json`, section `estimation` : `nomsPortables` (expression régulière) | `PRT` |
 | Puissance d'un PC allumé | `estimation` : `fixeW` (sans écran), `portableW`, et `ecranPcW` par écran de bureau | 15 W, 20 W et 25 W |
+| Heures où les écrans des PC comptent | `estimation` : `ecranDeH`, `ecranAH` (`7.5` = 7 h 30) et `ecranJours` (1 = lundi, 7 = dimanche) | de 7 h à 19 h, du lundi au vendredi |
 | Puissance des autres appareils | `estimation` : `serveurW`, `nasW`, `switchW`, `portW` et `portActifW`, `routeurW`, `borneW`, `copieurW`, `imprimanteW`, `ecranW`, `diversW` | valeurs en tête de `moteur/Historique.ps1` |
 | Prix du kWh | dans la page, carte « Consommation électrique du parc » | 0,20 € par défaut |
 | Réception des tâches planifiées et des impressions | `config.json`, section `tachesServeurs` : `actif`, `jeton` (32 caractères au moins), `sources` (réseaux acceptés) | un jeton propre à chaque site, jamais sur GitHub |
@@ -39,14 +40,14 @@ git diff --cached --stat
 **Tout PC dont le nom ne correspond pas à `nomsPortables` est compté comme un fixe.** C'est le premier réglage à faire sur un autre site :
 
 ```json
-"estimation": { "nomsPortables": "^PORT-", "fixeW": 15, "portableW": 20, "ecranPcW": 25 }
+"estimation": { "nomsPortables": "^PORT-", "fixeW": 15, "portableW": 20, "ecranPcW": 25, "ecranDeH": 7, "ecranAH": 19, "ecranJours": [1, 2, 3, 4, 5] }
 ```
 
 ## Ce qui a été ajouté
 
 ### Consommation électrique
 - Tous les appareils allumés sont comptés, une seule fois chacun, avec le détail du calcul dans la carte. Mesuré quand un capteur existe, forfait sinon. Les onduleurs sont affichés à part.
-- Écrans de bureau de chaque PC d'après l'inventaire GLPI, montrés dans sa fiche et comptés tant que le PC est allumé. Le compte GLPI de Phare doit pouvoir lire les écrans (`Monitor`). Sans GLPI : un écran par PC fixe, aucun par portable. `moteur/Glpi.ps1`
+- Écrans de bureau de chaque PC d'après l'inventaire GLPI, montrés dans sa fiche et comptés aux heures de bureau quand le PC est allumé (heure du conteneur, variable `TZ`). Le compte GLPI de Phare doit pouvoir lire les écrans (`Monitor`). Sans GLPI : un écran par PC fixe, aucun par portable. `moteur/Glpi.ps1`
 - Carte de la vue d'ensemble : puissance, kWh par jour, coût en direct, du jour, sur 30 jours et 1 an, prix du kWh réglable. `moteur/Historique.ps1`, `web/conso.js`, `web/conso.css`
 - Courbe dans la fiche de chaque appareil compté : mesurée s'il a un capteur (serveur, onduleur), sinon estimée (PC d'après le ping, switch d'après ses boîtiers, ses ports branchés et son PoE, forfait pour les autres). `moteur/Services.ps1`, `moteur/Snmp.ps1`, `web/app.js`
 - Serveur Linux à carte NVIDIA : charge, mémoire, température, puissance de la carte et du processeur. À installer sur ce serveur : `sudo bash installer-gpu.sh`. `outils/gpu/`
