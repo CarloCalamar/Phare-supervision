@@ -88,8 +88,8 @@
     return g;
   }
   /* (« comment tu fais ton calcul ? ») LE DÉTAIL : une ligne par sorte d'appareil, comment sa puissance est connue, et les onduleurs à part */
-  const METHODES = { mesure: () => 'capteur du serveur, ou de son processeur', ports: () => 'estimé : boîtier et nombre de ports', poe: () => 'courant fourni par les switchs, ou forfait',
-    forfait: (l) => 'forfait : ' + (Number.isInteger(l.w / l.n) ? '' : 'environ ') + nb(l.w / l.n) + ' W ' + (l.cle === 'imprimante' ? 'en moyenne, veille comprise' : 'par appareil allumé') };
+  const METHODES = { mesure: () => 'capteur du serveur, ou de son processeur', ports: () => 'estimé : boîtiers et ports branchés', poe: () => 'courant fourni par les switchs, ou forfait',
+    forfait: (l) => 'forfait : ' + (Number.isInteger(l.w / l.n) ? '' : 'environ ') + nb(l.w / l.n) + ' W ' + (l.cle === 'imprimante' ? 'en moyenne, veille comprise' : (l.cle === 'ecranPc' ? 'par écran relevé par GLPI (au moins un par PC fixe)' : 'par appareil allumé')) };
   function rendreDetail() {
     const d = document.getElementById('consoDetail'), h = document.getElementById('consoDetailCorps'), l = detail && Array.isArray(detail.lignes) ? detail.lignes : []; if (!d || !h) return;
     d.hidden = !l.length; h.textContent = ''; if (!l.length) return;
@@ -99,7 +99,7 @@
     for (const x of l) rang(corps, [x.nom, nb(x.n), nb(x.w) + ' W', (METHODES[x.mode] || METHODES.forfait)(x)]);
     rang(pied, ['Total', nb(l.reduce((a, x) => a + x.n, 0)), nb(l.reduce((a, x) => a + x.w, 0)) + ' W', ''], 'total');
     if (detail.onduleurs) rang(pied, ['Onduleurs, à part', nb(detail.onduleurs), nb(detail.onduleursW) + ' W', 'mesuré à leur sortie, non ajouté au total']);
-    t.append(tete, corps, pied); h.append(t, elt('p', null, 'Un forfait ne suit pas la charge : un PC compte autant au repos que processeur à fond. Les machines virtuelles sont comprises dans leur hyperviseur.'));
+    t.append(tete, corps, pied); h.append(t, elt('p', null, 'Un forfait ne suit pas la charge : un PC compte autant au repos que processeur à fond, et ses écrans sont comptés allumés tant qu’il l’est. Les machines virtuelles sont comprises dans leur hyperviseur.'));
   }
   async function rendre(force, etat) {
     prendrePrix(etat); if (etat) { detail = etat.consoDetail || null; rendreDetail(); }

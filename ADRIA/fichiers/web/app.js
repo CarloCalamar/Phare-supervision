@@ -7158,15 +7158,16 @@ async function rendreHistoriqueHote(conteneur, m, periode) {
   ajout('debit', 'Débit de la liaison montante', [{ nom: 'entrant', couleur: 'var(--courbe-1)', points: serie(16, 1 / 1000) }, { nom: 'sortant', couleur: 'var(--courbe-3)', points: serie(17, 1 / 1000) }], ' Mb/s', null);
   const err = serie(18); ajout('erreurs', 'Erreurs d’entrée (tous ports)', [{ nom: 'erreurs', couleur: 'var(--trait-critique)', points: err }], '/h', null, err.some(p => p[1] > 0));
   /* (ADRIA, 23/12, « un graphique pour chaque » serveur, puis « oui, l'estimation » pour les PC) la puissance MESURÉE (colonne 46 :
-     serveur physique, onduleur) ; à défaut l'ESTIMATION (48) : un PC d'après le ping, ou un serveur Linux dont on ne mesure que
-     le processeur (47) et la carte graphique (44). L'énergie : energieDe. */
+     serveur physique, onduleur) ; à défaut l'ESTIMATION (48) : un PC d'après le ping, un serveur Linux dont on ne mesure que
+     le processeur (47) et la carte graphique (44), ou tout autre appareil compté dans le total du parc (« pourquoi je n'ai pas le
+     graphique dans les switchs ? » : boîtiers, ports branchés et PoE ; les autres, un forfait). L'énergie : energieDe. */
   const mesureW = serie(46), estime = !mesureW.length, pw = estime ? serie(48) : mesureW, wCpu = estime ? serie(47) : [];
   if (pw.length) {
-    const en = energieDe(pw), poste = estime && !wCpu.length, heures = (s) => Math.round(s / 3600) + ' h', kwh = () => en.kwh >= .05 ? ' · ' + fmtMesure(en.kwh, ' kWh') : '';
-    ajout('puissance', serie(7).length ? 'Puissance fournie par l’onduleur' : (poste ? 'Consommation estimée' : (estime ? 'Consommation (total estimé)' : 'Consommation électrique')),
+    const en = energieDe(pw), poste = estime && !wCpu.length, pc = /^(Poste|Machine) Windows$/.test(m.type || ''), nEcrans = ((m.glpi && m.glpi.ecrans) || []).length, heures = (s) => Math.round(s / 3600) + ' h', kwh = () => en.kwh >= .05 ? ' · ' + fmtMesure(en.kwh, ' kWh') : '';
+    ajout('puissance', serie(7).length ? 'Puissance fournie par l’onduleur' : (poste ? 'Consommation estimée' + (pc ? (nEcrans ? ' (avec ' + nEcrans + ' écran' + (nEcrans > 1 ? 's' : '') + ')' : '') : (m.type === 'Equipement reseau' ? ' (boîtiers, ports branchés, PoE)' : (m.type === 'Borne Wi-Fi' ? '' : ' (forfait)'))) : (estime ? 'Consommation (total estimé)' : 'Consommation électrique')),
       [{ nom: poste ? 'estimation' : (estime ? 'total estimé' : 'puissance'), couleur: 'var(--courbe-2)', points: pw }]
         .concat(wCpu.length ? [{ nom: 'processeur', couleur: 'var(--courbe-1)', points: wCpu }, { nom: 'carte graphique', couleur: 'var(--courbe-3)', points: serie(44) }] : []), ' W', null, true,
-      { stats: () => poste ? 'allumé ' + heures(en.marche) + (en.nuit >= 1800 ? ' (nuit : ' + heures(en.nuit) + ')' : '') + kwh()
+      { stats: () => poste && pc ? 'allumé ' + heures(en.marche) + (en.nuit >= 1800 ? ' (nuit : ' + heures(en.nuit) + ')' : '') + kwh()
         : 'moy. ' + fmtMesure(en.moy, ' W') + ' · max ' + fmtMesure(en.max, ' W') + kwh() });
     if (jours > 1 && en.barres.length) ajout('energie', 'Énergie par jour' + (estime ? ' (estimée)' : ''), [{ nom: en.aujourdhui ? 'aujourd’hui' : 'dernier jour', couleur: 'var(--courbe-3)', points: en.barres }], ' kWh', null, true,
       { pas: 86400, stats: () => fmtMesure(en.kwh, ' kWh') + ' sur la période mesurée' });
@@ -8414,7 +8415,11 @@ function rendreHoteDetail(m) {
     }
     if (equipementReseau && (sn.ports || []).length) {
       const grille = document.createElement('div'); grille.className = 'ports-grille';
-      for (const pt of sn.ports) { const sp = document.createElement('span'); sp.className = 'port-case'; sp.dataset.up = pt.operUp ? '1' : '0'; sp.textContent = pt.index; sp.title = pt.nom + (pt.operUp ? ' : actif' : ' : inactif'); grille.append(sp); }
+      // (ADRIA, 23/12) le numéro écrit sur le switch (« 24 », « 2/24 » dans une pile), pas celui de l'interface ; « X » : ses
+      // prises 10 Gb/s, quand elles reprennent les mêmes numéros
+      const noms = sn.ports.map(pt => /(\d+)\/\d+\/(\d+)$/.exec(pt.nom || '')), pile = new Set(noms.map(x => x && x[1])).size > 1, pris = new Set();
+      const numero = sn.ports.map((pt, i) => { let n = noms[i] ? (pile ? noms[i][1] + '/' : '') + noms[i][2] : String(pt.index); if (pris.has(n)) n = 'X' + n; pris.add(n); return n; });
+      for (const [i, pt] of sn.ports.entries()) { const sp = document.createElement('span'); sp.className = 'port-case'; sp.dataset.up = pt.operUp ? '1' : '0'; sp.textContent = numero[i]; sp.title = pt.nom + (pt.operUp ? ' : actif' : ' : inactif'); grille.append(sp); }
       s.append(grille);
     }
     else if (!equipementReseau && (sn.ports || []).length) {
@@ -9023,6 +9028,11 @@ function cartePoste(m, corps) {
     const di = g.inventaire ? new Date(String(g.inventaire).replace(' ', 'T')) : null;
     tuile('Utilisateur', g.utilisateur, di && !isNaN(di) ? 'connecté à l’inventaire du ' + di.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'au dernier inventaire',
       null, 'La session ouverte quand l’agent GLPI a fait son inventaire — ce n’est pas une mesure en direct');
+  }
+  // (ADRIA, 23/12) les écrans de bureau reliés au PC, comptés dans sa consommation estimée
+  if ((g.ecrans || []).length) {
+    const par = new Map(); for (const e of g.ecrans) par.set(e || 'modèle inconnu', (par.get(e || 'modèle inconnu') || 0) + 1);
+    tuile(g.ecrans.length > 1 ? 'Écrans' : 'Écran', String(g.ecrans.length), [...par].map(([n, k]) => n + (k > 1 ? ' × ' + k : '')).join(', '), null, 'Les écrans branchés sur ce PC quand l’agent GLPI a fait son inventaire');
   }
   s.append(tuiles);
   // les logiciels à risque du poste (onglet Sécurité, 03/11)

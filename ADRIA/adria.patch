@@ -1,5 +1,5 @@
 diff --git a/Phare.ps1 b/Phare.ps1
-index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2fff97a4ed1 100644
+index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..050c8ff8409b3042af4c6a82fcb5400e136bfd7c 100644
 --- a/Phare.ps1
 +++ b/Phare.ps1
 @@ -85,6 +85,7 @@ $Config = Get-Content -LiteralPath $cheminConfig -Raw | ConvertFrom-Json
@@ -384,7 +384,16 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                          $connus = @{}; foreach ($k in @($glpiFiches.Keys)) { $connus[$k] = $glpiFiches[$k].sig }
                          $psG = & $nouveauTravail $script:TravailInventaireGlpi
                          $null = $psG.AddArgument($sGlpi).AddArgument($connus)
-@@ -4212,6 +4422,41 @@ if ($muettes.Count) {
+@@ -4197,6 +4407,8 @@ if ($muettes.Count) {
+                                     elseif (-not $glpiFiches.ContainsKey($k)) { $glpiFiches[$k] = @{ sig = ''; fiche = (ConvertTo-FicheGlpi -Liste $c -Detail $null) } }
+                                 }
+                                 foreach ($k in @($glpiFiches.Keys)) { if (-not $vusG.ContainsKey($k)) { $glpiFiches.Remove($k) } }
++                                # (ADRIA, 23/12) les écrans reliés à chaque PC ; une lecture manquée garde ceux de la fois d'avant
++                                if ($null -ne $rg.ecrans) { foreach ($k in @($glpiFiches.Keys)) { $glpiFiches[$k].fiche.ecrans = $(if ($rg.ecrans.ContainsKey($k)) { , [string[]]@($rg.ecrans[$k]) } else { , [string[]]@() }) } }
+                                 # les logiciels à risque de chaque poste (Securite.ps1, 03/11) ; une
+                                 # lecture des logiciels manquée garde ceux de la fois d'avant
+                                 if ($rg.logicielsOk) {
+@@ -4212,6 +4424,41 @@ if ($muettes.Count) {
                          $glpiLuDepuisDemarrage = $true   # (lot 278) la veille peut partir : version et logiciels de GLPI sont connus
                                  $fichesG = @{}; foreach ($k in @($glpiFiches.Keys)) { $fichesG[$k] = $glpiFiches[$k].fiche }
                                  $etatGlpi.rapproches = Update-InventaireGlpi -Hotes $hotes -Fiches $fichesG -Maintenant $maintenant.ToString('o')
@@ -426,7 +435,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                                  # les postes que seul GLPI connaît (muets au ping), puis le
                                  # système exact de chacun et la conformité du parc
                                  $trouvesG = 0
-@@ -4285,7 +4530,7 @@ if ($muettes.Count) {
+@@ -4285,7 +4532,7 @@ if ($muettes.Count) {
                      # 1. la veille du CERT-FR, toutes les heures : les avis parus, puis le
                      #    rapprochement de tous (90 jours en cache) avec le catalogue du parc
                      if ($null -eq $veilleEnVol -and $maintenant -ge $veilleProchain -and (-not $glpiInventaire -or $glpiLuDepuisDemarrage -or ($maintenant - $demarrageCollecte).TotalMinutes -ge 30)) {
@@ -435,7 +444,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                          # (lot 279) le bilan des versions refait d'abord s'il ne connaît pas encore la version de GLPI qui vient d'être
                          # lue : le 11/12 à 16:49, la lecture de GLPI a libéré la veille avant que le bilan (refait chaque minute) ne
                          # la prenne — catalogue sans GLPI, avis de GLPI effacés, alerte « Conteneur glpi » refermée puis rouverte
-@@ -4392,6 +4637,59 @@ if ($muettes.Count) {
+@@ -4392,6 +4639,59 @@ if ($muettes.Count) {
                      }
                      elseif ($finsEnVol -and $maintenant -gt $finsEnVol.echeance) { try { $finsEnVol.ps.Stop(); $finsEnVol.ps.Dispose() } catch {}; $finsEnVol = $null; $finsProchain = $maintenant.AddHours(6) }
  
@@ -495,7 +504,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                      # 2. les versions de l'infrastructure, une fois par jour, sans compte
                      if ($null -eq $infraEnVol -and $maintenant -ge $infraProchain) {
                          $infraProchain = $maintenant.AddHours(24)
-@@ -4401,7 +4699,7 @@ if ($muettes.Count) {
+@@ -4401,7 +4701,7 @@ if ($muettes.Count) {
                                  $wI = if ($rI.Contains('web') -and $rI.web) { "$($rI.web.serveur) $($rI.web.certEmetteur) $($rI.web.certSujet)" } else { '' }
                                  if ($tI -eq 'Interface de gestion' -and $wI -match 'iLO') { @{ ip = [string]$rI.ip; genre = 'ilo' } }
                                  elseif ($tI -eq 'Hyperviseur' -or $wI -match 'VMware|vcenter') { @{ ip = [string]$rI.ip; genre = 'vmware' } }
@@ -504,15 +513,15 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                              })
                          if ($ciblesI.Count) {
                              $psI2 = & $nouveauTravail $script:TravailVersionsInfra
-@@ -4833,6 +5131,7 @@ if ($muettes.Count) {
+@@ -4833,6 +5133,7 @@ if ($muettes.Count) {
                  # par les fenêtres normales, dit ce qui est « habituel » pour CE lien.
                  if (($maintenant - $dernierLat).TotalMinutes -ge 5) {
                      $dernierLat = $maintenant
-+                    $pcConso = @{}   # (ADRIA, 23/12) les PC allumés de cette fenêtre : nom -> W estimés (un PC branché et en Wi-Fi compte une fois)
++                    $pcConso = @{}; $pcEcrans = @{}   # (ADRIA, 23/12) les PC allumés de cette fenêtre : nom -> W estimés, et ses écrans (un PC branché et en Wi-Fi compte une fois)
                      # (lot 288, « tous les équipements du parc ») l'historique de CHAQUE machine pinguée, plus seulement de
                      # quelques types ; et une fenêtre toute perdue s'écrit à 100 % de pertes : la coupure se voit sur la
                      # courbe (elle ne touche toujours pas à la référence du lien, ni à ses alertes)
-@@ -4842,7 +5141,7 @@ if ($muettes.Count) {
+@@ -4842,7 +5143,7 @@ if ($muettes.Count) {
                          $rl = $hotes[$ipL]
                          $okL = @($ech | Where-Object { $_ -ge 0 })
                          if (-not $okL.Count) {   # tout perdu : c'est « injoignable », pas une latence
@@ -521,16 +530,16 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                              continue
                          }
                          $perteL = [int][math]::Round((1 - $okL.Count / $ech.Count) * 100)
-@@ -4859,7 +5158,7 @@ if ($muettes.Count) {
+@@ -4859,7 +5160,7 @@ if ($muettes.Count) {
                              pertes = $(if ($pert) { [int]$precL.pertes + 1 } else { 0 })
                              vu = $maintenant.ToString('o')
                          }
 -                        try { $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs @{ 13 = $moyL; 14 = $gigL; 15 = $perteL } -Maintenant $maintenant } catch {}
-+                        try { $vP = @{ 13 = $moyL; 14 = $gigL; 15 = $perteL }; $wP = Get-PuissancePoste $rl $Config; if ($null -ne $wP) { $vP[48] = $wP; $pcConso[$(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL })] = $wP }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
++                        try { $vP = @{ 13 = $moyL; 14 = $gigL; 15 = $perteL }; $wP = Get-PuissancePoste $rl $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $rl $Config }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
                      }
                      # (lot 288) le ping du parc : historique seul. Latence = MÉDIANE (la boucle travaille pendant qu'il vole) ;
                      # une fenêtre toute perdue ne s'écrit que pour une machine qui a répondu depuis 24 h — un appareil que le
-@@ -4871,13 +5170,14 @@ if ($muettes.Count) {
+@@ -4871,13 +5172,14 @@ if ($muettes.Count) {
                          if (-not $hotes.Contains($ipPa) -or $ech.Count -lt 2) { continue }
                          $okPa = @($ech | Where-Object { $_ -ge 0 } | Sort-Object)
                          if (-not $okPa.Count) {
@@ -541,13 +550,13 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                          $milieu = [int][math]::Floor($okPa.Count / 2)
                          $medPa = if ($okPa.Count % 2) { $okPa[$milieu] } else { ($okPa[$milieu - 1] + $okPa[$milieu]) / 2 }
 -                        try { $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) } -Maintenant $maintenant } catch {}
-+                        try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config; if ($null -ne $wP) { $vP[48] = $wP; $pcConso[$(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa })] = $wP }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
++                        try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $hotes[$ipPa] $Config }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
                      }
-+                    try { $consoDetail = Get-DetailConso -Postes $pcConso -Hotes @($hotes.Values) -Switchs $Partage.Switchs -Config $Config -Identite $identiteServeur -Maintenant $maintenant; $null = Add-PointConso -Dossier $dossierHisto -Detail $consoDetail -Maintenant $maintenant } catch { $Partage.Erreur = "Consommation du parc : $($_.Exception.Message)" }
++                    try { $consoDetail = Get-DetailConso -Postes $pcConso -Ecrans $pcEcrans -Hotes @($hotes.Values) -Switchs $Partage.Switchs -Config $Config -Identite $identiteServeur -Maintenant $maintenant; $null = Add-PointConso -Dossier $dossierHisto -Detail $consoDetail -Maintenant $maintenant } catch { $Partage.Erreur = "Consommation du parc : $($_.Exception.Message)" }
                      # les réponses de plus de deux jours sont oubliées (des adresses DHCP qui ne reviennent pas)
                      foreach ($ipPa in @($repondParc.Keys)) { if ($repondParc[$ipPa] -lt $maintenant.AddDays(-2)) { $repondParc.Remove($ipPa) } }
                  }
-@@ -4893,7 +5193,7 @@ if ($muettes.Count) {
+@@ -4893,7 +5195,7 @@ if ($muettes.Count) {
                              } | Select-Object -First (2 - $topoEnVol.Count))
                          foreach ($sw in $dusT) {
                              $ipT = [string]$sw.ip
@@ -556,7 +565,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                              $psT = & $nouveauTravail $script:TravailTopologie
                              $null = $psT.AddArgument($ipT).AddArgument((Get-CommunautePour -Enreg $sw -Communautes $commsSnmp)).AddArgument(2500)
                              $topoEnVol.Add(@{ ip = $ipT; ps = $psT; async = $psT.BeginInvoke(); echeance = $maintenant.AddMinutes(3) })
-@@ -4918,9 +5218,17 @@ if ($muettes.Count) {
+@@ -4918,9 +5220,17 @@ if ($muettes.Count) {
                                      # (lot 195) ce que le switch a donné de sa table ARP : de quoi voir d'un coup d'œil qui ne la donne pas
                                      $hotes[$w.ip].arpLu = [ordered]@{ n = @($lec.arp.Keys).Count; le = $maintenant.ToString('o') }
                                      foreach ($ipA in @($lec.arp.Keys)) {
@@ -576,7 +585,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                                          if ($rA.mac -and [string]$rA.macSource -ne 'arp') { continue }
                                          if ($rA.Contains('branchement')) { $rA.Remove('branchement') }   # un routeur remplacé : l'ancienne prise oubliée
                                          $rA.mac = $macA; $rA.macSource = 'arp'
-@@ -4929,7 +5237,7 @@ if ($muettes.Count) {
+@@ -4929,7 +5239,7 @@ if ($muettes.Count) {
                                      }
                                  } catch {}
                                  if ($g) {
@@ -585,7 +594,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                                      try { & $lienRouteur ([string]$w.ip) $g.sante $g.resume } catch {}   # (lot 191)
                                      $rs.portsResume = $g.resume
                                      $rs.vitessesRef = $g.reference
-@@ -4970,10 +5278,20 @@ if ($muettes.Count) {
+@@ -4970,10 +5280,20 @@ if ($muettes.Count) {
                          }
                          elseif ($maintenant -gt $w.echeance) { try { $w.ps.Stop(); $w.ps.Dispose() } catch {}; $topoEnVol.RemoveAt($i) }
                      }
@@ -606,7 +615,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                          # (lot 194) les routeurs viennent peut-être d'être placés : la prise du routeur de chaque switch, à jour
                          foreach ($kL in @($detailSwitch.Keys)) { if ($hotes.Contains($kL) -and $hotes[$kL].portsResume) { try { & $lienRouteur $kL $detailSwitch[$kL].sante $hotes[$kL].portsResume } catch {} } }
                          foreach ($k in @($detailSwitch.Keys)) {
-@@ -5106,7 +5424,7 @@ if ($muettes.Count) {
+@@ -5106,7 +5426,7 @@ if ($muettes.Count) {
  
                  & $jalon 'imprimantes'; . $pointCommandes   # (lot 185)
                  # --- certificats TLS : toutes les 6 heures, 4 lectures à la fois ---
@@ -615,7 +624,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                      $dernierCertifs = $maintenant
                      foreach ($t in @($(if ($sCert) { $sCert.cibles } else { @() }))) {
                          $c = ConvertTo-CibleCertificat ([string]$t)
-@@ -5299,7 +5617,7 @@ if ($muettes.Count) {
+@@ -5299,7 +5619,7 @@ if ($muettes.Count) {
                          # équipement sans agent possible, ou machine qui n'a pas répondu à l'agent -> SNMP
                          $viaSnmp = (Test-MesureParSnmp $rec.type) -or ($rec.snmpPrefere -eq $true)
                          $linuxSnmp = [bool]((& $estLinuxSnmp $rec.type) -and -not (Test-MesureParSnmp $rec.type))
@@ -624,7 +633,16 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                          $psm = $null
                          $mode = 'agent'
                          $rallonge = 0
-@@ -5425,7 +5743,7 @@ if ($muettes.Count) {
+@@ -5313,7 +5633,7 @@ if ($muettes.Count) {
+                         elseif ($viaSnmp) {
+                             $mode = 'snmp'
+                             $psm = & $nouveauTravail $script:TravailSnmp
+-                            $null = $psm.AddArgument([string]$rec.ip).AddArgument((Get-CommunautePour -Enreg $rec -Communautes $commsSnmp)).AddArgument([int]([math]::Max(1, $sMet.delaiSec - 1) * 1000)).AddArgument(52)
++                            $null = $psm.AddArgument([string]$rec.ip).AddArgument((Get-CommunautePour -Enreg $rec -Communautes $commsSnmp)).AddArgument([int]([math]::Max(1, $sMet.delaiSec - 1) * 1000)).AddArgument(52).AddArgument(@(if ([string]$rec.type -eq 'Equipement reseau') { Get-PrisesSwitch -Ip ([string]$rec.ip) -Switchs $Partage.Switchs }))
+                         }
+                         elseif ($sAgent.actif -and $mdpAgent) {
+                             # (lot 277) un agent JAMAIS LU ne reçoit le mot de passe que si sa machine est de confiance
+@@ -5425,7 +5745,7 @@ if ($muettes.Count) {
                                          # d'agent : on vient peut-être de l'installer (SRV-FICHIERS, SRV-TURBO). Avant,
                                          # l'agent n'y était retenté qu'au redémarrage de Phare. Un essai manqué ne fait
                                          # pas d'alerte : la lecture SNMP qui suit redate « mesureOk ».
@@ -633,7 +651,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                                              $derAg = if ($rh.Contains('agentTenteA') -and $rh.agentTenteA) { ConvertTo-DateLue $rh.agentTenteA } else { $null }
                                              if ($null -eq $derAg -or $derAg -lt (Get-Date).AddHours(-1)) { $rh.snmpPrefere = $false }
                                          }
-@@ -5496,6 +5814,8 @@ if ($muettes.Count) {
+@@ -5496,6 +5816,8 @@ if ($muettes.Count) {
                                      $mH = if ($rh.Contains('metriques')) { $rh.metriques } else { $null }
                                      $sH = if ($rh.Contains('snmp')) { $rh.snmp } else { $null }
                                      $null = Add-PointHistorique -Dossier $dossierHisto -Ip ([string]$w.ip) -Metriques $mH -Snmp $sH -Maintenant $maintenant
@@ -642,7 +660,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                                  } catch {}
                              }
                              $mesuresEnVol.RemoveAt($i)
-@@ -5821,7 +6141,7 @@ if ($muettes.Count) {
+@@ -5821,7 +6143,7 @@ if ($muettes.Count) {
                      if ($lusS.Count) { try { & $integrerServices $lusS; $servicesLu = $maintenant } catch { $Partage.Erreur = "Services en ligne : $($_.Exception.Message)" } }
                  }
                  if (-not $servicesEnVol -and $maintenant -ge $prochainServices -and -not $Demo) {
@@ -651,7 +669,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                      $srcS = @($script:SERVICES_EN_LIGNE | Where-Object { & $serviceSuivi $_ } | ForEach-Object { @{ cle = [string]$_.cle; url = [string]$_.url } })
                      if ($srcS.Count) {
                          try {
-@@ -6116,6 +6436,20 @@ if ($muettes.Count) {
+@@ -6116,6 +6438,20 @@ if ($muettes.Count) {
                          $Partage.Dhcp = Get-ResumeDhcp $bauxDhcp
                      }
                  } catch {}
@@ -672,7 +690,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                  try {
                      if (($maintenant - $conteneursLuA).TotalSeconds -ge 10) { $conteneursLuA = $maintenant; $conteneursEtat = Read-ConteneursDocker -Chemin $cheminConteneurs }
                      if ($conteneursEtat -and $hotes.Contains($ipLocale)) {
-@@ -6182,7 +6516,7 @@ if ($muettes.Count) {
+@@ -6182,7 +6518,7 @@ if ($muettes.Count) {
                  # le cache de la carte ramené sous son plafond, toutes les heures
                  try {
                      if ($maintenant -ge $stockageProchain) {
@@ -681,7 +699,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                          & $tacheDebut 'stockage'   # (lot 178)
                          $mesureStockage = Get-MesureStockage -Dossier $dossierDonnees -Maintenant $maintenant
                          & $tacheFin 'stockage' '' $(if ($mesureStockage -and $mesureStockage.disque) { "disque libre : $($mesureStockage.disque.pctLibre) %" } else { '' })
-@@ -6797,7 +7131,7 @@ if ($muettes.Count) {
+@@ -6797,7 +7133,7 @@ if ($muettes.Count) {
                          # (hors de ses heures de service, une machine éteinte ne compte pas, 05/11)
                          surveillesInjoignables = @($hotes.Values | Where-Object { $_.surveille -and $_.etat -eq 'injoignable' -and -not $_.horsService }).Count
                          # les serveurs sous surveillance : la carte « Serveurs » de l'accueil les compte
@@ -690,7 +708,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                          enAlerte     = @($hotes.Values | Where-Object { $_.surveille -and ($_.Contains('niveau')) -and $_.niveau -in @('alerte', 'critique') }).Count
                          # jamais mesurées : l'agent n'autorise pas encore Phare. Ce n'est pas une
                          # panne mais un reste à déployer, d'où un compteur plutôt que des alertes.
-@@ -6896,10 +7230,13 @@ if ($muettes.Count) {
+@@ -6896,10 +7232,13 @@ if ($muettes.Count) {
                                  metriques = $_.metriques; snmp = $_.snmp
                                  silenceJusqua = [string]$_.silenceJusqua
                                  # (lot 200) la version SNMP employée, et si son moteur SNMPv3 répond (l'inventaire du lot 199)
@@ -705,7 +723,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                                  portsResume = $(if ($_.portsResume) { $rP = $_.portsResume; [ordered]@{ uplinkKbps = $rP.uplinkKbps; uplinkNom = [string]$rP.uplinkNom; uplinkVitesse = $rP.uplinkVitesse; lu = $rP.lu
                                              routeurPort = [string]$rP.routeurPort; routeurKbpsIn = $rP.routeurKbpsIn; routeurKbpsOut = $rP.routeurKbpsOut; routeurLienMbps = $rP.routeurLienMbps
                                              routeurMontante = [bool]$rP.routeurMontante } } else { $null })   # (lot 191 ; lot 220 : la prise montante)
-@@ -6961,7 +7298,13 @@ if ($muettes.Count) {
+@@ -6961,7 +7300,13 @@ if ($muettes.Count) {
                      zonesServeurs = $zonesServeurs
                      # …plus les serveurs du référentiel qui sont ailleurs (sauvegarde, hyperviseurs)
                      # (hors zone, seul un serveur documenté compte : on ne passe que ceux-là en revue)
@@ -720,7 +738,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                      # (lot 260) le choix « pop-up télé » fait dans la fiche de ces machines-là (ip -> vrai / faux)
                      popupTele = $($ptE = [ordered]@{}; foreach ($hE in @($hotes.Values)) { if ($hE.Contains('popupTele')) { $ptE[[string]$hE.ip] = $hE.popupTele } }; $ptE)
                      # inventaire matériel : versions logicielles des switchs par modèle
-@@ -7357,10 +7700,18 @@ if ($muettes.Count) {
+@@ -7357,10 +7702,18 @@ if ($muettes.Count) {
              # au plus une fois par minute quand un travail a fini
              try {
                  & $suivreTaches
@@ -740,7 +758,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                  $Partage.Taches = ConvertTo-Json -InputObject $bilanT -Depth 8 -Compress
                  $Partage.TachesCompte = $bilanT.compte
                  if ($etatTaches.aSauver -and ((Get-Date) - $etatTaches.sauveA).TotalSeconds -ge 60) { $etatTaches.aSauver = $false; $etatTaches.sauveA = Get-Date; Save-RegistreTaches -Chemin $cheminTachesPhare -Registre $registreTaches }
-@@ -7511,6 +7862,10 @@ $job = Start-ThreadJob -ScriptBlock $collecte -ArgumentList $Partage, $Racine, $
+@@ -7511,6 +7864,10 @@ $job = Start-ThreadJob -ScriptBlock $collecte -ArgumentList $Partage, $Racine, $
  . (Join-Path $Racine 'moteur\Notifications.ps1')   # (lot 148) les règles des notifications, pour /api/notifications
  # (lot 117) la réception des baux DHCP (validation, écriture dans donnees/dhcp/)
  . (Join-Path $Racine 'moteur\Dhcp.ps1')
@@ -751,7 +769,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
  # historique des incidents et disponibilité, relus dans le journal (lecture seule)
  . (Join-Path $Racine 'moteur\Incidents.ps1')
  $cheminJournalHttp = Join-Path (Join-Path $Racine $NomDonnees) 'journal.jsonl'
-@@ -7638,6 +7993,15 @@ $dhcpJeton = [string](Get-ValeurConfig $sDhcpHttp 'jeton' '')
+@@ -7638,6 +7995,15 @@ $dhcpJeton = [string](Get-ValeurConfig $sDhcpHttp 'jeton' '')
  $dhcpSources = @(Get-ValeurConfig $sDhcpHttp 'sources' @() | ForEach-Object { [string]$_ } | Where-Object { $_ })
  $dhcpActif = [bool]((Get-ValeurConfig $sDhcpHttp 'actif' $false) -and $dhcpJeton.Length -ge 32 -and $dhcpSources.Count)
  $dossierDhcp = Join-Path (Join-Path $Racine $NomDonnees) 'dhcp'
@@ -767,7 +785,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
  # sessions gardées sur disque (clé = empreinte du jeton) : un redémarrage de
  # Phare — ou son garde-fou mémoire — ne déconnecte personne
  $cheminSessions = Join-Path (Join-Path $Racine $NomDonnees) 'sessions.json'
-@@ -7649,6 +8013,8 @@ $prefsComptes = Read-PreferencesComptes -Chemin $cheminPrefs
+@@ -7649,6 +8015,8 @@ $prefsComptes = Read-PreferencesComptes -Chemin $cheminPrefs
  # (lot 205) la disposition de la vue « Branchements » de chaque bâtiment (Disposition.ps1) : commune à tous
  . (Join-Path $Racine 'moteur\Disposition.ps1')
  $cheminDisposition = Join-Path (Join-Path $Racine $NomDonnees) 'disposition-branchements.json'
@@ -776,7 +794,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
  $dispositionBr = Read-DispositionBranchements -Chemin $cheminDisposition
  # (lot 251) la vue « Hyperviseurs » des datacenters (Hyperviseurs.ps1) : un instantané du vCenter, relu à chaque demande
  . (Join-Path $Racine 'moteur\Hyperviseurs.ps1')
-@@ -7674,6 +8040,7 @@ $Partage.Acces = $accesCourant | ConvertTo-Json -Depth 6 -Compress
+@@ -7674,6 +8042,7 @@ $Partage.Acces = $accesCourant | ConvertTo-Json -Depth 6 -Compress
  $cheminConservation = Join-Path (Join-Path $Racine $NomDonnees) 'conservation.json'
  $conservationCourante = Read-Conservation -Chemin $cheminConservation -Config $Config
  $Partage.Conservation = $conservationCourante | ConvertTo-Json -Depth 4 -Compress
@@ -784,7 +802,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
  $echecsConnexion = @{}
  if ((Get-ValeurConfig $sAuth 'actif' $false) -and -not $authActive) {
      Write-Host "  Connexion par l'annuaire demandée mais la section « annuaire » n'a aucun serveur : désactivée." -ForegroundColor Yellow
-@@ -7817,7 +8184,7 @@ function Get-InventaireCsv {
+@@ -7817,7 +8186,7 @@ function Get-InventaireCsv {
          'Machine Windows' = 'Machine Windows'; 'Serveur Windows' = 'Serveur Windows'; 'Poste Windows' = 'Poste Windows'
          'Serveur Linux' = 'Serveur Linux'; 'Pare-feu' = 'Pare-feu'; 'Interface de gestion' = 'Interface de gestion'
          'Automate GTC' = 'Automate GTC'; 'Affichage dynamique' = 'Affichage dynamique'; 'Appel malade' = 'Appel malade'
@@ -793,7 +811,16 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
          'Alarme' = "Centrale d’alarme"
      }
      $roles = @{ 'maitre' = 'switch maître'; 'switch' = 'switch'; 'routeur' = 'routeur'; 'passerelle' = 'pare-feu' }
-@@ -8087,6 +8454,75 @@ try {
+@@ -7868,7 +8237,7 @@ function Get-InventaireCsv {
+                 $(if ($dispo -and $null -ne $mt.cpuPct) { [int]$mt.cpuPct } else { '' }),
+                 $pireD, $volD,
+                 $(if ($null -ne $sn -and $sn.atteignable) { $sn.sysDescr } else { '' }),
+-                $(if ($null -ne $sn -and $sn.atteignable -and $null -ne $sn.portsActifs) { "$($sn.portsActifs)/$($sn.nbPorts)" } else { '' }),
++                $(if ($null -ne $sn -and $sn.atteignable -and $null -ne $sn.portsActifs) { "$($sn.portsActifs)/$(if ([string]$r.type -eq 'Equipement reseau' -and @($sn.ports).Count) { @($sn.ports).Count } else { $sn.nbPorts })" } else { '' }),
+                 $svc, $r.premierVu, $r.dernierVu
+             )
+             $lignes.Add((@($champs | ForEach-Object { & $echappe $_ }) -join $sep))
+@@ -8087,6 +8456,75 @@ try {
                  }
                  Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repD | ConvertTo-Json -Compress))) -Type $typesMime['.json'] -Code $codeD
              }
@@ -869,7 +896,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
              elseif ($ctx.Request.HttpMethod -eq 'POST' -and $chemin -eq '/api/deconnexion') {
                  if ($session) { $sessions.Remove($session.cle); Save-SessionsPhare -Sessions $sessions -Chemin $cheminSessions; Add-JournalHttp "Déconnexion de $($session.nom)" }
                  Set-CookieSession -Contexte $ctx -Jeton '' -DureeSec 0
-@@ -8418,6 +8854,9 @@ try {
+@@ -8418,6 +8856,9 @@ try {
                              else {
                                  $parD = if ($session) { [string]$session.nom } else { "la page ($ipReq)" }
                                  $nvD = $vD.disposition; $nvD.modifie = [ordered]@{ par = $parD; le = (Get-Date).ToString('o') }
@@ -879,7 +906,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
                                  $dispositionBr.batiments[$cleD] = $nvD
                                  if (Save-DispositionBranchements -Disposition $dispositionBr -Chemin $cheminDisposition) {
                                      Add-JournalHttp "Branchements de « $($cleD -replace '^bat:', '') » : disposition enregistrée ($(@($nvD.equipements.Keys).Count) équipements, $(@($nvD.baies).Count) baie(s)) (par $parD)"
-@@ -8438,6 +8877,42 @@ try {
+@@ -8438,6 +8879,42 @@ try {
                  }
                  Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $repD -Depth 8 -Compress))) -Type $typesMime['.json'] -Code $codeD
              }
@@ -922,7 +949,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
              elseif ($chemin -eq '/api/hyperviseurs') {
                  # (lot 251) la vue « Hyperviseurs » d'un datacenter : l'instantané du vCenter en GET ; en POST (compte connecté quand
                  # la connexion est active), { vms: [ … ] } — un nouvel export CSV de l'onglet « VM » du vCenter, lu par la page
-@@ -8524,6 +8999,42 @@ try {
+@@ -8524,6 +9001,42 @@ try {
                  }
                  else { Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes([string]$Partage.WifiConformite)) -Type $typesMime['.json'] }
              }
@@ -965,7 +992,7 @@ index 9cc6e720eef8f585abe37c1dc79ea0b14f539567..621be7e765b8cdb292130594e37dd2ff
              elseif ($chemin -eq '/api/taches') {
                  # (lot 178) Réglages › Tâches planifiées : l'hôte Docker (crontab, services), les serveurs DHCP, les travaux de Phare
                  Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes([string]$Partage.Taches)) -Type $typesMime['.json']
-@@ -8582,6 +9093,20 @@ try {
+@@ -8582,6 +9095,20 @@ try {
                  $ctx.Response.AddHeader('Content-Disposition', "attachment; filename=`"$nomFichier`"")
                  Send-Reponse -Contexte $ctx -Corps $corps -Type 'text/csv; charset=utf-8'
              }
@@ -1659,8 +1686,51 @@ index 0000000000000000000000000000000000000000..1bb08b8de849c530de760711d4827d0e
 +    }
 +    return , $res
 +}
+diff --git a/moteur/Glpi.ps1 b/moteur/Glpi.ps1
+index 5df62d650e5282ba21c8e884e40f02b860b68127..5169ad33bcd384abe80133e649e6088a5f205913 100644
+--- a/moteur/Glpi.ps1
++++ b/moteur/Glpi.ps1
+@@ -60,7 +60,7 @@ public static class PhareTls
+ $script:TravailInventaireGlpi = {
+     param($P, $Connus)
+     Set-StrictMode -Off
+-    $res = @{ liste = [System.Collections.Generic.List[object]]::new(); details = @{}; erreur = $null }
++    $res = @{ liste = [System.Collections.Generic.List[object]]::new(); details = @{}; erreur = $null; ecrans = $null }
+     $base = ([string]$P.url).TrimEnd('/')
+     if ($base -notmatch '(?i)apirest\.php$') { $base += '/apirest.php' }
+     $gest = [System.Net.Http.HttpClientHandler]::new()
+@@ -110,6 +110,21 @@ $script:TravailInventaireGlpi = {
+             }
+             catch { }
+         }
++        # (ADRIA, 23/12, « beaucoup de portables ont plusieurs écrans sur les bureaux ») les écrans reliés à chaque PC, relevés par
++        # l'agent : id de l'ordinateur -> noms, en deux lectures pour tout le parc. La dalle d'un portable, que l'agent déclare
++        # parfois comme un écran, se reconnaît à son fabricant. Une lecture manquée ($null) garde les écrans de la fois d'avant.
++        try {
++            $moniteurs = @{}; $relies = @{}
++            foreach ($m in @((& $lire 'Monitor?range=0-9999&expand_dropdowns=true&is_deleted=0').corps)) {
++                if ($m -and $m.id -and [string]$m.manufacturers_id -notmatch '(?i)^(LG Display|AU ?O(ptronics)?\b|BOE\b|Chi ?Mei|CMN\b|Innolux|InfoVision|IVO\b|CSOT|Tianma|Sharp)') { $moniteurs[[string]$m.id] = [string]$m.name }
++            }
++            foreach ($x in @((& $lire 'Computer_Item?range=0-9999').corps)) {
++                if (-not $x -or [string]$x.itemtype -ne 'Monitor' -or $x.is_deleted -or -not $moniteurs.ContainsKey([string]$x.items_id)) { continue }
++                $kO = [string]$x.computers_id; if (-not $relies.ContainsKey($kO)) { $relies[$kO] = [System.Collections.Generic.List[string]]::new() }
++                $relies[$kO].Add($moniteurs[[string]$x.items_id])
++            }
++            $res.ecrans = $relies
++        } catch {}
+         # Les logiciels (Securite.ps1, 03/11) : la liste de tous, avec leur éditeur
+         # (pour la veille du CERT-FR), puis, pour ceux que visent les règles, chaque
+         # version et les postes qui l'ont — deux cents appels environ, quel que soit
+@@ -263,6 +278,7 @@ function Update-InventaireGlpi {
+                 os = $f.os; osVersion = $f.osVersion; build = $f.build; ips = @($f.ips)
+                 # logiciels à risque (règles de Securite.ps1) : [{ r ; l ; v ; g }]
+                 logiciels = @($f.logiciels | Where-Object { $_ })
++                ecrans = $f.ecrans   # (ADRIA, 23/12) les écrans reliés, sans la dalle d'un portable ; $null : pas lus
+             }
+             $n++
+         }
 diff --git a/moteur/Historique.ps1 b/moteur/Historique.ps1
-index a4146f59995a396bbabc0059638971d23646ae31..ceb22179fad9cb44ef837a44c39620eaca385013 100644
+index a4146f59995a396bbabc0059638971d23646ae31..5e4f569b470853a13a4e36d8215466ab86522965 100644
 --- a/moteur/Historique.ps1
 +++ b/moteur/Historique.ps1
 @@ -46,6 +46,18 @@
@@ -1677,8 +1747,8 @@ index a4146f59995a396bbabc0059638971d23646ae31..ceb22179fad9cb44ef837a44c39620ea
 +#  45  gn  charge de CHAQUE carte quand il y en a plusieurs — « 1=45|2=80 » ; texte
 +#  46  w   puissance électrique, W (ADRIA) : le serveur entier (compteur Windows « Power Meter ») ou ce que fournit un onduleur
 +#  47  wp  puissance du processeur, W (ADRIA) : compteur d'énergie d'un serveur Linux (outils/gpu)
-+#  48  we  puissance ESTIMÉE, W (ADRIA) : un PC allumé (d'après le ping ; 0 = éteint ou en veille), ou un serveur Linux dont on
-+#          ne mesure que le processeur et la carte graphique
++#  48  we  puissance ESTIMÉE, W (ADRIA) : un PC allumé (d'après le ping ; 0 = éteint ou en veille), un serveur Linux dont on
++#          ne mesure que le processeur et la carte graphique, ou tout autre appareil compté (Get-DetailConso ; 0 = injoignable)
  #
  # Le CSV plutôt que le JSON : à 288 points par jour et par machine, l'analyse
  # d'une ligne doit coûter un `-split`, pas un ConvertFrom-Json.
@@ -1691,7 +1761,7 @@ index a4146f59995a396bbabc0059638971d23646ae31..ceb22179fad9cb44ef837a44c39620ea
  
  # Comment résumer une colonne quand on regroupe plusieurs points en un seul
  # (ré-échantillonnage pour le tracé, et compaction sur le disque).
-@@ -80,6 +92,182 @@ $script:HISTO_AGREGAT = @{
+@@ -80,6 +92,225 @@ $script:HISTO_AGREGAT = @{
      21 = 'min'   # consommable le plus bas : le toner tombé à 0 % ne doit pas disparaître dans la moyenne
      24 = 'max'   # clients d'un switch : la pointe
      25 = 'min'   # satisfaction Wi-Fi : la plus basse, c'est elle qu'on cherche
@@ -1712,17 +1782,19 @@ index a4146f59995a396bbabc0059638971d23646ae31..ceb22179fad9cb44ef837a44c39620ea
 +}
 +
 +# (ADRIA, 23/12) LES PUISSANCES DE RÉFÉRENCE des estimations, réglables dans config.json, section « estimation » (mêmes noms).
-+#   fixeW     un PC fixe allumé, écran compris : un OptiPlex Micro au repos en tire une dizaine, un écran de 24 pouces 20 à 30
-+#   portableW un portable allumé (seul, sans écran ajouté), reconnu à son nom (nomsPortables) ; tout autre PC compte comme un fixe
++#   fixeW     un PC fixe allumé, sans son écran : un OptiPlex Micro au repos en tire une dizaine
++#   portableW un portable allumé, sa dalle comprise, reconnu à son nom (nomsPortables) ; tout autre PC compte comme un fixe
++#   ecranPcW  un écran de bureau (24 pouces : 20 à 30), autant que l'agent GLPI en a relevé sur le PC (Get-EcransPoste), compté
++#             allumé tant que son PC l'est
 +#   serveurW  un serveur physique sans capteur (ceux qui en ont un tirent ici 195 à 260 W) ; nasW : un NAS de bureau à disques
-+#   switchW + portW par port : un switch, par boîtier de la pile, sans ce qu'il fournit en PoE (24 ports : 30 W, 48 ports : 45 W) — aucun
-+#             switch du parc ne mesure sa propre puissance ; le PoE qu'il fournit, lui, est mesuré quand il le dit, sinon borneW par borne
++#   switchW + portW par port + portActifW par port BRANCHÉ : un switch, par boîtier de la pile, sans ce qu'il fournit en PoE (24 ports : 20 à
++#             30 W, 48 ports : 25 à 45 W) — aucun switch du parc ne mesure sa propre puissance ; le PoE qu'il fournit, lui, est mesuré quand il le dit, sinon borneW par borne
 +#   routeurW  un pare-feu ou un routeur ; copieurW, imprimanteW : en moyenne sur la journée, veille comprise ; ecranW : une télé
 +#   diversW   tout autre appareil allumé (centrale d'alarme, passerelle, automate…)
 +#   prixKwh   le prix du kWh, en euros, tant que personne ne l'a réglé dans la page (0,20 est un ordre de grandeur)
 +#   resteW    dans un serveur sans capteur : carte mère, mémoire, disques, ventilateurs ; rendement : celui de son alimentation
-+$script:ESTIMATION = @{ fixeW = 40; portableW = 20; resteW = 40; rendement = 0.9; prixKwh = 0.20; nomsPortables = '^PRT'
-+    serveurW = 150; nasW = 40; switchW = 15; portW = 0.6; routeurW = 35; borneW = 6; copieurW = 30; imprimanteW = 8; ecranW = 80; diversW = 10 }
++$script:ESTIMATION = @{ fixeW = 15; portableW = 20; ecranPcW = 25; resteW = 40; rendement = 0.9; prixKwh = 0.20; nomsPortables = '^PRT'
++    serveurW = 150; nasW = 40; switchW = 15; portW = 0.2; portActifW = 0.4; routeurW = 35; borneW = 6; copieurW = 30; imprimanteW = 8; ecranW = 80; diversW = 10 }
 +function Get-ReglageEstimation {
 +    param([string]$Nom, $Config)
 +    Set-StrictMode -Off
@@ -1750,13 +1822,22 @@ index a4146f59995a396bbabc0059638971d23646ae31..ceb22179fad9cb44ef837a44c39620ea
 +    $o = [ordered]@{ prix = $Prix; par = $Par; le = (Get-Date).ToString('o') }
 +    try { [IO.File]::WriteAllText("$Chemin.tmp", ($o | ConvertTo-Json)); [IO.File]::Move("$Chemin.tmp", $Chemin, $true); return $o } catch { return $null }
 +}
-+# Un PC : ce qu'il consomme quand il est allumé, d'après son nom ; $null pour une machine virtuelle (comprise dans son hyperviseur)
++# (ADRIA, 23/12, « beaucoup de portables ont plusieurs écrans sur les bureaux, tu as pris en compte ? ») le nombre d'écrans d'un PC,
++# d'après GLPI ; un fixe en a au moins un, un portable que GLPI ne connaît pas n'en a aucun
++function Get-EcransPoste {
++    param($Enreg, $Config)
++    Set-StrictMode -Off
++    $n = if ($Enreg -and $Enreg.glpi) { @($Enreg.glpi.ecrans | Where-Object { $null -ne $_ }).Count } else { 0 }
++    if ([string]$Enreg.nom -notmatch (Get-ReglageEstimation 'nomsPortables' $Config)) { $n = [math]::Max(1, $n) }
++    return [int]$n
++}
++# Un PC et ses écrans : ce qu'ils consomment quand il est allumé, d'après son nom ; $null pour une machine virtuelle (comprise dans son hyperviseur)
 +function Get-PuissancePoste {
 +    param($Enreg, $Config)
 +    Set-StrictMode -Off
 +    if (-not $Enreg -or [string]$Enreg.type -notin 'Poste Windows', 'Machine Windows' -or -not (Test-ServeurPhysique $Enreg)) { return $null }
-+    if ([string]$Enreg.nom -match (Get-ReglageEstimation 'nomsPortables' $Config)) { return [int](Get-ReglageEstimation 'portableW' $Config) }
-+    return [int](Get-ReglageEstimation 'fixeW' $Config)
++    $seul = Get-ReglageEstimation $(if ([string]$Enreg.nom -match (Get-ReglageEstimation 'nomsPortables' $Config)) { 'portableW' } else { 'fixeW' }) $Config
++    return [int]([double]$seul + (Get-EcransPoste $Enreg $Config) * [double](Get-ReglageEstimation 'ecranPcW' $Config))
 +}
 +# Un serveur dont on mesure le processeur et les cartes graphiques : on ajoute le reste, puis les pertes de l'alimentation
 +function Get-PuissanceEstimee {
@@ -1787,13 +1868,16 @@ index a4146f59995a396bbabc0059638971d23646ae31..ceb22179fad9cb44ef837a44c39620ea
 +# (ADRIA, 23/12, « faut tout prendre en compte, ça n'a pas de sens sinon ») LE DÉTAIL DU PARC : tout appareil allumé que Phare connaît, une
 +# seule fois — un switch vu à plusieurs adresses par son numéro de série, un serveur par son identité. Ne comptent pas : une machine
 +# virtuelle (dans son hyperviseur), un iDRAC ou un iLO (dans son serveur). Les onduleurs sont À PART, jamais ajoutés (« je ne sais pas ce
-+# qu'ils alimentent »). Rend { le ; lignes : { cle, groupe, nom, n, w, mode } ; onduleurs ; onduleursW }.
++# qu'ils alimentent »). Rend { le ; lignes : { cle, groupe, nom, n, w, mode } ; onduleurs ; onduleursW ; parIp }. parIp (« pourquoi je n'ai
++# pas le graphique dans les switchs ? ») : la puissance estimée de chaque appareil, à chacune de ses adresses, pour la courbe de sa fiche ;
++# Add-PointConso l'écrit puis la retire (elle n'est pas publiée).
 +$script:LIGNES_CONSO = [ordered]@{
-+    pcFixe = @('pc', 'PC fixes, écran compris', 'forfait'); pcPortable = @('pc', 'PC portables', 'forfait')
++    pcFixe = @('pc', 'PC fixes', 'forfait'); pcPortable = @('pc', 'PC portables', 'forfait'); ecranPc = @('pc', 'Écrans des PC', 'forfait')
 +    srvMesure = @('serveurs', 'Serveurs avec capteur', 'mesure'); srvForfait = @('serveurs', 'Serveurs sans capteur', 'forfait'); nas = @('serveurs', 'NAS', 'forfait')
 +    switch = @('reseau', 'Switchs', 'ports'); borne = @('reseau', 'Bornes Wi-Fi', 'poe'); routeur = @('reseau', 'Pare-feu et routeurs', 'forfait')
 +    imprimante = @('divers', 'Imprimantes et copieurs', 'forfait'); ecran = @('divers', 'Télés et affichage', 'forfait'); divers = @('divers', 'Autres appareils', 'forfait')
 +}
++$script:CONSO_VUS = @{}; $script:CONSO_DEBUT = Get-Date   # les appareils déjà comptés (0 W quand ils ne répondent plus) ; le chargement de ce fichier
 +$script:RESUMES_SWITCH = @{}   # ip -> { txt ; r } : le détail d'un switch (un gros JSON) n'est relu que s'il a changé
 +function Get-ResumeSwitch {
 +    param([string]$Ip, $Switchs)
@@ -1803,48 +1887,76 @@ index a4146f59995a396bbabc0059638971d23646ae31..ceb22179fad9cb44ef837a44c39620ea
 +    $c = $script:RESUMES_SWITCH[$Ip]; if ($c -and [string]::Equals($c.txt, $txt, [StringComparison]::Ordinal)) { return $c.r }
 +    $r = $null
 +    try {
-+        $j = $txt | ConvertFrom-Json -DateKind String; $n = @($j.ports | Where-Object { $_ }).Count
-+        $r = @{ serie = [string]$j.materiel.serie; ports = $n; boitiers = [math]::Max([math]::Max(1, [int]$j.materiel.chassis), [int][math]::Ceiling($n / 56)); poeW = [double]$j.poe.consoW }
++        $j = $txt | ConvertFrom-Json -DateKind String; $n = @($j.ports | Where-Object { $_ }).Count; $al = @($j.poe.portsAlimentes | Where-Object { $_ }).Count
++        $r = @{ serie = [string]$j.materiel.serie; ports = $n; actifs = @($j.ports | Where-Object { $_ -and $_.up }).Count; alimentes = $al; boitiers = [math]::Max([math]::Max(1, [int]$j.materiel.chassis), [int][math]::Ceiling($n / 56)); poeW = [double]$j.poe.consoW }
++        # ses prises, boîtier par boîtier (les numéros d'interface d'une pile ne suivent pas toujours cet ordre)
++        $r.prises = @(@($j.ports | Where-Object { $_ }) | ForEach-Object {
++                $b = 0; $x = 0; $p = [int]$_.index; if ([string]$_.nom -match '^(X?).*?(\d+)/\d+/(\d+)$') { $b = [int]$Matches[2]; $x = $Matches[1].Length; $p = [int]$Matches[3] }
++                @{ index = [int]$_.index; nom = [string]$_.nom; up = [bool]$_.up; o = $b * 100000 + $x * 10000 + $p }
++            } | Sort-Object { $_.o }, { $_.index })
 +    } catch {}
 +    $script:RESUMES_SWITCH[$Ip] = @{ txt = $txt; r = $r }
 +    return $r
 +}
++# (ADRIA, 23/12) les prises d'un switch — index, nom, état à la lecture détaillée — pour la mesure SNMP des 5 minutes (TravailSnmp)
++function Get-PrisesSwitch {
++    param([string]$Ip, $Switchs)
++    $r = Get-ResumeSwitch -Ip $Ip -Switchs $Switchs
++    if ($r -and $r.ContainsKey('prises')) { return $r.prises }
++}
 +function Get-DetailConso {
-+    param([hashtable]$Postes, $Hotes, $Switchs, $Config, [scriptblock]$Identite, [datetime]$Maintenant = (Get-Date))
++    param([hashtable]$Postes, [hashtable]$Ecrans = @{}, $Hotes, $Switchs, $Config, [scriptblock]$Identite, [datetime]$Maintenant = (Get-Date))
 +    Set-StrictMode -Off
 +    $reg = { param($n) [double](Get-ReglageEstimation $n $Config) }
 +    $l = @{}; $plus = { param($cle, $w) if (-not $l.ContainsKey($cle)) { $l[$cle] = @{ n = 0; w = 0.0 } }; $l[$cle].n++; $l[$cle].w += [double]$w }
 +    $qui = { param($h) $i = if ($Identite) { [string](& $Identite $h) } else { '' }; if (-not $i) { $i = [string]$h.ip }; $i }
-+    foreach ($k in @($Postes.Keys)) { & $plus $(if ($k -match (Get-ReglageEstimation 'nomsPortables' $Config)) { 'pcPortable' } else { 'pcFixe' }) $Postes[$k] }
-+    $s = Get-PuissanceServeurs -Hotes $Hotes -Maintenant $Maintenant; $vus = @{}
++    # $Postes : la puissance de chaque PC allumé, écrans compris ; $Ecrans : combien il en a, comptés sur leur propre ligne
++    foreach ($k in @($Postes.Keys)) {
++        $nE = [int]$Ecrans[$k]; $wE = & $reg 'ecranPcW'
++        & $plus $(if ($k -match (Get-ReglageEstimation 'nomsPortables' $Config)) { 'pcPortable' } else { 'pcFixe' }) ($Postes[$k] - $nE * $wE)
++        for ($i = 0; $i -lt $nE; $i++) { & $plus 'ecranPc' $wE }
++    }
++    $s = Get-PuissanceServeurs -Hotes $Hotes -Maintenant $Maintenant; $vus = @{}; $mesures = @{}; $parIp = @{}
++    # juste après un redémarrage, un serveur à capteur n'est pas encore lu : son forfait n'entre pas dans SA courbe
++    $tot = ($Maintenant - $script:CONSO_DEBUT).TotalMinutes -lt 12
 +    foreach ($w in $s.serveurs.Values) { & $plus 'srvMesure' $w }
-+    foreach ($h in $Hotes) { if ($h) { $k = if ($h.nom) { ([string]$h.nom -replace '\..*$', '').ToUpperInvariant() } else { [string]$h.ip }; if ($s.serveurs.ContainsKey($k)) { $vus['s:' + (& $qui $h)] = $true } } }
++    foreach ($h in $Hotes) { if ($h) { $k = if ($h.nom) { ([string]$h.nom -replace '\..*$', '').ToUpperInvariant() } else { [string]$h.ip }; if ($s.serveurs.ContainsKey($k)) { $mesures['s:' + (& $qui $h)] = $true } } }
 +    $bornes = [System.Collections.Generic.List[object]]::new(); $poe = @{}; $poeW = 0.0
 +    foreach ($h in $Hotes) {
-+        if (-not $h -or -not $h.etat -or [string]$h.etat -eq 'injoignable') { continue }
-+        $t = [string]$h.type
++        if (-not $h -or -not $h.etat) { continue }
++        $t = [string]$h.type; $ip = [string]$h.ip
++        if ([string]$h.etat -eq 'injoignable') { if ($script:CONSO_VUS[$ip]) { $parIp[$ip] = 0 }; continue }
 +        if ($t -in 'Poste Windows', 'Machine Windows', 'Interface de gestion', 'Onduleur' -or -not (Test-ServeurPhysique $h)) { continue }
 +        if ($t -in 'Serveur Windows', 'Serveur Linux', 'Controleur de domaine', 'Base de donnees', 'Hyperviseur', 'NAS / stockage') {
-+            $id = 's:' + (& $qui $h); if ($vus[$id]) { continue }; $vus[$id] = $true
-+            if ($t -eq 'NAS / stockage' -and [string]$h.fabricant -notmatch '(?i)dell|hewlett|lenovo|supermicro') { & $plus 'nas' (& $reg 'nasW') } else { & $plus 'srvForfait' (& $reg 'serveurW') }
++            $id = 's:' + (& $qui $h); if ($mesures[$id]) { continue }
++            $cle = if ($t -eq 'NAS / stockage' -and [string]$h.fabricant -notmatch '(?i)dell|hewlett|lenovo|supermicro') { 'nas' } else { 'srvForfait' }
++            $w = & $reg $(if ($cle -eq 'nas') { 'nasW' } else { 'serveurW' }); if (-not $tot) { $parIp[$ip] = $w }
++            if ($vus[$id]) { continue }; $vus[$id] = $true; & $plus $cle $w
 +        }
 +        elseif ($t -eq 'Equipement reseau') {
 +            $d = Get-ResumeSwitch -Ip ([string]$h.ip) -Switchs $Switchs
-+            $id = 'r:' + $(if ($d -and $d.serie) { $d.serie } elseif ($h.nom) { [string]$h.nom } else { [string]$h.ip }); if ($vus[$id]) { continue }; $vus[$id] = $true
-+            & $plus 'switch' $(if ($d -and $d.ports) { $d.boitiers * (& $reg 'switchW') + $d.ports * (& $reg 'portW') } else { (& $reg 'switchW') + 24 * (& $reg 'portW') })
-+            if ($d -and $d.poeW -gt 0) { $poeW += $d.poeW / (& $reg 'rendement'); $poe[[string]$h.ip] = $true }
++            $id = 'r:' + $(if ($d -and $d.serie) { $d.serie } elseif ($h.nom) { [string]$h.nom } else { $ip })
++            $w = if ($d -and $d.ports) { $d.boitiers * (& $reg 'switchW') + $d.ports * (& $reg 'portW') + $d.actifs * (& $reg 'portActifW') } else { (& $reg 'switchW') + 24 * (& $reg 'portW') + 12 * (& $reg 'portActifW') }
++            $wPoe = if ($d -and $d.poeW -gt 0) { $d.poeW / (& $reg 'rendement') } else { 0 }
++            $parIp[$ip] = $w + $wPoe   # à sa prise : avec le PoE qu'il fournit
++            if ($wPoe) { $poe[$ip] = $wPoe / [math]::Max(1, $d.alimentes) }
++            if ($vus[$id]) { continue }; $vus[$id] = $true; & $plus 'switch' $w; $poeW += $wPoe
 +        }
 +        elseif ($t -eq 'Borne Wi-Fi') { $bornes.Add($h) }
-+        elseif ($t -in 'Routeur', 'Pare-feu') { & $plus 'routeur' (& $reg 'routeurW') }
-+        elseif ($t -eq 'Imprimante') { & $plus 'imprimante' (& $reg $(if ("$($h.nom) $($h.nomAdressage) $($h.fabricant)" -match '(?i)copieur|tokyo electric|toshiba|ricoh|konica|kyocera|xerox|sharp') { 'copieurW' } else { 'imprimanteW' })) }
-+        elseif ($t -in 'Televiseur', 'Affichage dynamique') { & $plus 'ecran' (& $reg 'ecranW') }
-+        else { & $plus 'divers' (& $reg 'diversW') }
++        elseif ($t -in 'Routeur', 'Pare-feu') { $parIp[$ip] = & $reg 'routeurW'; & $plus 'routeur' $parIp[$ip] }
++        elseif ($t -eq 'Imprimante') { $parIp[$ip] = & $reg $(if ("$($h.nom) $($h.nomAdressage) $($h.fabricant)" -match '(?i)copieur|tokyo electric|toshiba|ricoh|konica|kyocera|xerox|sharp') { 'copieurW' } else { 'imprimanteW' }); & $plus 'imprimante' $parIp[$ip] }
++        elseif ($t -in 'Televiseur', 'Affichage dynamique') { $parIp[$ip] = & $reg 'ecranW'; & $plus 'ecran' $parIp[$ip] }
++        else { $parIp[$ip] = & $reg 'diversW'; & $plus 'divers' $parIp[$ip] }
 +    }
 +    # les bornes : le PoE mesuré de leur switch les couvre (avec ce qu'il alimente d'autre) ; sinon, un forfait par borne
-+    foreach ($h in $bornes) { & $plus 'borne' $(if ($h.branchement -and $poe[[string]$h.branchement.switchIp]) { 0 } else { & $reg 'borneW' }) }
++    foreach ($h in $bornes) {
++        $part = if ($h.branchement) { $poe[[string]$h.branchement.switchIp] } else { $null }
++        & $plus 'borne' $(if ($part) { 0 } else { & $reg 'borneW' }); $parIp[[string]$h.ip] = if ($part) { $part } else { & $reg 'borneW' }   # sa part du PoE mesuré
++    }
++    foreach ($k in @($parIp.Keys)) { if ($parIp[$k] -gt 0) { $script:CONSO_VUS[$k] = $true } }
 +    if ($poeW) { if ($l.ContainsKey('borne')) { $l['borne'].w += $poeW } else { $l['switch'].w += $poeW } }
 +    $lignes = @(foreach ($k in $script:LIGNES_CONSO.Keys) { if ($l.ContainsKey($k)) { $d = $script:LIGNES_CONSO[$k]; [ordered]@{ cle = $k; groupe = $d[0]; nom = $d[1]; n = [int]$l[$k].n; w = [int][math]::Round($l[$k].w); mode = $d[2] } } })
-+    return [ordered]@{ le = $Maintenant.ToString('o'); lignes = $lignes; onduleurs = [int]$s.onduleurs; onduleursW = [int]$s.onduleursW }
++    return [ordered]@{ le = $Maintenant.ToString('o'); lignes = $lignes; onduleurs = [int]$s.onduleurs; onduleursW = [int]$s.onduleursW; parIp = $parIp }
 +}
 +# Le point du parc : _conso.csv, colonnes 5 (PC allumés), 6 (serveurs comptés), 11 (onduleurs, W, à part), 40 (réseau, W), 44 (imprimantes et
 +# divers, W), 46 (serveurs, W), 47 (PC, W), 48 (total, W : la somme des lignes)
@@ -1852,8 +1964,9 @@ index a4146f59995a396bbabc0059638971d23646ae31..ceb22179fad9cb44ef837a44c39620ea
 +    param([Parameter(Mandatory)][string]$Dossier, $Detail, [datetime]$Maintenant = (Get-Date))
 +    Set-StrictMode -Off
 +    if (-not $Detail -or -not @($Detail.lignes).Count) { return $false }
++    if ($Detail.parIp) { foreach ($k in @($Detail.parIp.Keys)) { $null = Add-PointColonnes -Dossier $Dossier -Ip $k -Valeurs @{ 48 = [int][math]::Round($Detail.parIp[$k]) } -Maintenant $Maintenant }; $Detail.Remove('parIp') }
 +    $w = @{ pc = 0; serveurs = 0; reseau = 0; divers = 0 }; $n = @{ pc = 0; serveurs = 0; reseau = 0; divers = 0 }
-+    foreach ($x in $Detail.lignes) { $w[$x.groupe] += [int]$x.w; $n[$x.groupe] += [int]$x.n }
++    foreach ($x in $Detail.lignes) { $w[$x.groupe] += [int]$x.w; if ($x.cle -ne 'ecranPc') { $n[$x.groupe] += [int]$x.n } }   # un écran n'est pas un PC de plus
 +    $v = @{ 5 = $n.pc; 6 = $n.serveurs; 40 = $w.reseau; 44 = $w.divers; 46 = $w.serveurs; 47 = $w.pc; 48 = $w.pc + $w.serveurs + $w.reseau + $w.divers }
 +    if ($Detail.onduleurs) { $v[11] = [int]$Detail.onduleursW }
 +    return (Add-PointColonnes -Dossier $Dossier -Ip '_conso' -Valeurs $v -Maintenant $Maintenant)
@@ -2230,9 +2343,18 @@ index d438b4132ef7d335ecc80de1544a62236f4f2239..b85dff06f3357ea159e39e9d4fb418ba
  }
  
 diff --git a/moteur/Snmp.ps1 b/moteur/Snmp.ps1
-index d81a7d98861565799b8277b9648658311f3c5969..b7392a9e4908ae7085f02c2cf2ef8065808dbb82 100644
+index d81a7d98861565799b8277b9648658311f3c5969..fc4fc6e421fa325d4c9fcbb7e232908164aadcf6 100644
 --- a/moteur/Snmp.ps1
 +++ b/moteur/Snmp.ps1
+@@ -24,7 +24,7 @@ $script:OID_SNMP = [ordered]@{
+ # Ouvrier AUTONOME : tout le SNMP y est inline, pour être exécuté dans un runspace
+ # isolé par le collecteur (collecte concurrente, jamais bloquante).
+ $script:TravailSnmp = {
+-    param($Hote, $Communaute, $DelaiMs, $MaxPorts)
++    param($Hote, $Communaute, $DelaiMs, $MaxPorts, $Prises)
+     if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "snmp $Hote`n") } catch {} }; throw 'démonstration : aucune adresse hors de la boucle locale' }   # (verrou de la démonstration)
+ 
+     function _len([int]$n) {
 @@ -68,6 +68,7 @@ $script:TravailSnmp = {
              $null = $u.Send($pkt, $pkt.Length)
              $ep = [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Any, 0)
@@ -2241,8 +2363,36 @@ index d81a7d98861565799b8277b9648658311f3c5969..b7392a9e4908ae7085f02c2cf2ef8065
              $p = 0; $seq = _rtlv $resp ([ref]$p); if (-not $seq) { return $null }
              $p2 = 0
              $null = _rtlv $seq.val ([ref]$p2); $null = _rtlv $seq.val ([ref]$p2)
-@@ -86,8 +87,40 @@ $script:TravailSnmp = {
+@@ -84,10 +85,68 @@ $script:TravailSnmp = {
+         } catch { return $null } finally { try { $u.Close() } catch {} }
+     }
  
++    # (ADRIA, 23/12) l'état de plusieurs interfaces en une seule question : rend une valeur par objet demandé ($null : objet
++    # absent), ou $null si l'équipement n'a pas répondu (ou refuse une question aussi longue).
++    function _etats([string]$ip, [string]$comm, [string[]]$oids, [int]$t) {
++        $u = [System.Net.Sockets.UdpClient]::new()
++        try {
++            $u.Client.ReceiveTimeout = $t; $u.Connect($ip, 161)
++            $vb = @(foreach ($o in $oids) { _tlv 0x30 ((_oid $o) + (_tlv 0x05 @())) })
++            $pdu = _tlv 0xA0 ((_int 1235) + (_int 0) + (_int 0) + (_tlv 0x30 $vb))
++            $pkt = [byte[]](_tlv 0x30 ((_int 1) + (_tlv 0x04 ([Text.Encoding]::ASCII.GetBytes($comm))) + $pdu))
++            $null = $u.Send($pkt, $pkt.Length)
++            $ep = [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Any, 0)
++            $resp = $u.Receive([ref]$ep)
++            $p = 0; $seq = _rtlv $resp ([ref]$p)
++            $p2 = 0; $null = _rtlv $seq.val ([ref]$p2); $null = _rtlv $seq.val ([ref]$p2); $pduR = _rtlv $seq.val ([ref]$p2)
++            $p3 = 0; $null = _rtlv $pduR.val ([ref]$p3); $err = _rtlv $pduR.val ([ref]$p3); $null = _rtlv $pduR.val ([ref]$p3); $vbl = _rtlv $pduR.val ([ref]$p3)
++            if (@($err.val | Where-Object { $_ }).Count) { return $null }
++            $p4 = 0; $vals = [System.Collections.Generic.List[object]]::new()
++            while ($p4 -lt $vbl.val.Length) {
++                $vb1 = _rtlv $vbl.val ([ref]$p4); $p5 = 0; $null = _rtlv $vb1.val ([ref]$p5); $v = _rtlv $vb1.val ([ref]$p5)
++                if ($v -and $v.tag -eq 0x02 -and $v.val.Length) { $vals.Add([int]$v.val[-1]) } else { $vals.Add($null) }
++            }
++            if ($vals.Count -ne $oids.Count) { return $null }
++            return , $vals.ToArray()
++        } catch { return $null } finally { try { $u.Close() } catch {} }
++    }
++
      # (lot 200) versionSnmp : la version que Phare emploie pour le lire (ici toujours v2c) — montrée sur la fiche et dans les tableaux
      $r = [ordered]@{ atteignable = $false; source = 'snmp'; erreur = $null; versionSnmp = 'v2c'; sysName = $null; sysDescr = $null; sysLocation = $null; uptimeSec = $null; nbPorts = $null; portsActifs = $null; ports = @() }
 +    $etatSnmp = @{ repondu = $false }   # une réponse est-elle arrivée, même vide ? (posé par _get)
@@ -2283,7 +2433,32 @@ index d81a7d98861565799b8277b9648658311f3c5969..b7392a9e4908ae7085f02c2cf2ef8065
      $r.atteignable = $true
      $r.sysDescr = [string]$d
      $r.sysName = [string](_get $Hote $Communaute '1.3.6.1.2.1.1.5.0' $DelaiMs)
-@@ -147,6 +180,14 @@ $script:TravailSnmp = {
+@@ -99,6 +158,24 @@ $script:TravailSnmp = {
+         $r.nbPorts = [int]$nb
+         $max = [math]::Min([int]$nb, [int]$MaxPorts)
+         $ports = [System.Collections.Generic.List[object]]::new(); $actifs = 0
++        # (ADRIA, 23/12) « 3 ports actifs » sur une pile qui en a 70 : les interfaces ne se suivent pas d'un boîtier à l'autre, et
++        # les premières ne sont pas toujours des prises (NULL0, Vlanif1). Les vraies prises, connues par la lecture détaillée
++        # (Get-PrisesSwitch), sont relues par paquets de 25 ; un paquet sans réponse garde l'état de cette lecture. Sans elles
++        # (switch jamais lu en détail, ou renuméroté) : les premières interfaces, comme avant.
++        $lp = @($Prises | Where-Object { $_ }); $relues = 0
++        for ($k = 0; $k -lt $lp.Count; $k += 25) {
++            $lot = @($lp[$k..([math]::Min($k + 24, $lp.Count - 1))]); $oidsL = [string[]]@($lot | ForEach-Object { "1.3.6.1.2.1.2.2.1.8.$($_.index)" })
++            $et = _etats $Hote $Communaute $oidsL ([math]::Min(1200, [int]$DelaiMs))
++            if ($null -eq $et -and ($relues -or $k -eq 0)) { $et = _etats $Hote $Communaute $oidsL ([math]::Min(1200, [int]$DelaiMs)) }
++            if ($null -ne $et) { $relues++ }
++            for ($j = 0; $j -lt $lot.Count; $j++) {
++                if ($null -ne $et -and $null -eq $et[$j]) { continue }
++                $up = if ($null -ne $et) { $et[$j] -eq 1 } else { [bool]$lot[$j].up }
++                if ($up) { $actifs++ }
++                $ports.Add([ordered]@{ index = [int]$lot[$j].index; nom = [string]$lot[$j].nom; operUp = $up })
++            }
++        }
++        if ($ports.Count) { $max = 0 }
+         for ($i = 1; $i -le $max; $i++) {
+             $st = _get $Hote $Communaute "1.3.6.1.2.1.2.2.1.8.$i" $DelaiMs
+             if ($null -eq $st) { continue }
+@@ -147,6 +224,14 @@ $script:TravailSnmp = {
              $v = _get $Hote $Communaute '1.3.6.1.4.1.318.1.1.1.4.2.3.0' $DelaiMs   # upsAdvOutputLoad
              if ($null -ne $v) { $o.chargeSortiePct = [int]$v }
          }
@@ -2298,7 +2473,7 @@ index d81a7d98861565799b8277b9648658311f3c5969..b7392a9e4908ae7085f02c2cf2ef8065
          $v = _get $Hote $Communaute '1.3.6.1.4.1.318.1.1.1.3.2.1.0' $DelaiMs       # upsAdvInputLineVoltage
          if ($null -ne $v) { $o.tensionEntreeV = [int]$v }
          $v = _get $Hote $Communaute '1.3.6.1.4.1.318.1.1.1.2.2.2.0' $DelaiMs       # upsAdvBatteryTemperature
-@@ -395,6 +436,25 @@ $script:TravailRessourcesSnmp = {
+@@ -395,6 +480,25 @@ $script:TravailRessourcesSnmp = {
          if ($null -ne $up) { $r.uptimeSec = [long]([double]$up / 100) }
          if ($h.ContainsKey('1.3.6.1.2.1.1.5.0')) { $r.sysName = _txt $h['1.3.6.1.2.1.1.5.0'] }
  
@@ -4388,7 +4563,7 @@ index c58abb5af1a7a2565163ce61c9d835916a1154ff..bd79412adf7ae929f2d5f90868e2c7f7
 +.impr-plus > .impr-classement { margin-top: 4px; }
 \ No newline at end of file
 diff --git a/web/app.js b/web/app.js
-index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a65663152 100644
+index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..9117b363ad408dfc69fa063747288c6da28b9725 100644
 --- a/web/app.js
 +++ b/web/app.js
 @@ -754,6 +754,8 @@ function resumeSuivi(m, als) {
@@ -4961,7 +5136,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
  /* (lot 120, « je préfère l'aspect de la nouvelle interface, avec la mesure du débit et tout ») La carte « Mesures » de la
     fiche, comme celle de la nouvelle interface : les périodes en haut à droite, des courbes REGROUPÉES (débit entrant et
     sortant sur un même tracé, en Mb/s ; mémoire et processeur ensemble ; chaque disque), un fondu sous la première, la
-@@ -6822,11 +7144,33 @@ async function rendreHistoriqueHote(conteneur, m, periode) {
+@@ -6822,11 +7144,34 @@ async function rendreHistoriqueHote(conteneur, m, periode) {
    // (lot 140) chacun seul, à ajouter : suivre le processeur sans que la mémoire, toujours haute, le cache
    ajout('cpu', 'Processeur', [{ nom: 'processeur', couleur: 'var(--courbe-2)', points: serie(2) }], ' %', 100, false);
    ajout('memoire', 'Mémoire', [{ nom: 'mémoire', couleur: 'var(--courbe-1)', points: serie(1) }], ' %', 100, false);
@@ -4979,15 +5154,16 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
    ajout('debit', 'Débit de la liaison montante', [{ nom: 'entrant', couleur: 'var(--courbe-1)', points: serie(16, 1 / 1000) }, { nom: 'sortant', couleur: 'var(--courbe-3)', points: serie(17, 1 / 1000) }], ' Mb/s', null);
    const err = serie(18); ajout('erreurs', 'Erreurs d’entrée (tous ports)', [{ nom: 'erreurs', couleur: 'var(--trait-critique)', points: err }], '/h', null, err.some(p => p[1] > 0));
 +  /* (ADRIA, 23/12, « un graphique pour chaque » serveur, puis « oui, l'estimation » pour les PC) la puissance MESURÉE (colonne 46 :
-+     serveur physique, onduleur) ; à défaut l'ESTIMATION (48) : un PC d'après le ping, ou un serveur Linux dont on ne mesure que
-+     le processeur (47) et la carte graphique (44). L'énergie : energieDe. */
++     serveur physique, onduleur) ; à défaut l'ESTIMATION (48) : un PC d'après le ping, un serveur Linux dont on ne mesure que
++     le processeur (47) et la carte graphique (44), ou tout autre appareil compté dans le total du parc (« pourquoi je n'ai pas le
++     graphique dans les switchs ? » : boîtiers, ports branchés et PoE ; les autres, un forfait). L'énergie : energieDe. */
 +  const mesureW = serie(46), estime = !mesureW.length, pw = estime ? serie(48) : mesureW, wCpu = estime ? serie(47) : [];
 +  if (pw.length) {
-+    const en = energieDe(pw), poste = estime && !wCpu.length, heures = (s) => Math.round(s / 3600) + ' h', kwh = () => en.kwh >= .05 ? ' · ' + fmtMesure(en.kwh, ' kWh') : '';
-+    ajout('puissance', serie(7).length ? 'Puissance fournie par l’onduleur' : (poste ? 'Consommation estimée' : (estime ? 'Consommation (total estimé)' : 'Consommation électrique')),
++    const en = energieDe(pw), poste = estime && !wCpu.length, pc = /^(Poste|Machine) Windows$/.test(m.type || ''), nEcrans = ((m.glpi && m.glpi.ecrans) || []).length, heures = (s) => Math.round(s / 3600) + ' h', kwh = () => en.kwh >= .05 ? ' · ' + fmtMesure(en.kwh, ' kWh') : '';
++    ajout('puissance', serie(7).length ? 'Puissance fournie par l’onduleur' : (poste ? 'Consommation estimée' + (pc ? (nEcrans ? ' (avec ' + nEcrans + ' écran' + (nEcrans > 1 ? 's' : '') + ')' : '') : (m.type === 'Equipement reseau' ? ' (boîtiers, ports branchés, PoE)' : (m.type === 'Borne Wi-Fi' ? '' : ' (forfait)'))) : (estime ? 'Consommation (total estimé)' : 'Consommation électrique')),
 +      [{ nom: poste ? 'estimation' : (estime ? 'total estimé' : 'puissance'), couleur: 'var(--courbe-2)', points: pw }]
 +        .concat(wCpu.length ? [{ nom: 'processeur', couleur: 'var(--courbe-1)', points: wCpu }, { nom: 'carte graphique', couleur: 'var(--courbe-3)', points: serie(44) }] : []), ' W', null, true,
-+      { stats: () => poste ? 'allumé ' + heures(en.marche) + (en.nuit >= 1800 ? ' (nuit : ' + heures(en.nuit) + ')' : '') + kwh()
++      { stats: () => poste && pc ? 'allumé ' + heures(en.marche) + (en.nuit >= 1800 ? ' (nuit : ' + heures(en.nuit) + ')' : '') + kwh()
 +        : 'moy. ' + fmtMesure(en.moy, ' W') + ' · max ' + fmtMesure(en.max, ' W') + kwh() });
 +    if (jours > 1 && en.barres.length) ajout('energie', 'Énergie par jour' + (estime ? ' (estimée)' : ''), [{ nom: en.aujourdhui ? 'aujourd’hui' : 'dernier jour', couleur: 'var(--courbe-3)', points: en.barres }], ' kWh', null, true,
 +      { pas: 86400, stats: () => fmtMesure(en.kwh, ' kWh') + ' sur la période mesurée' });
@@ -4995,7 +5171,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
    ajout('poe', 'Puissance PoE', [{ nom: 'PoE', couleur: 'var(--courbe-2)', points: serie(19) }], ' W', null);
    ajout('ports', (m.type === 'Equipement reseau' || m.type === 'Routeur') ? 'Ports actifs' : 'Interfaces réseau actives', [{ nom: 'ports', couleur: 'var(--courbe-1)', points: serie(5) }], '', null);
    // (lot 142, « pour les switchs il n'y a que 3 graphs possible ? ») un switch UniFi : ses clients (colonne 24) ; il écrit
-@@ -7311,7 +7655,7 @@ let hoteCourant = null;
+@@ -7311,7 +7656,7 @@ let hoteCourant = null;
  const CATEGORIES = [
    'Serveur Windows', 'Serveur Linux', 'Poste Windows', 'Equipement reseau', 'Imprimante', 'Telephone IP',
    'NAS / stockage', 'Onduleur', 'Borne Wi-Fi', 'Base de donnees', 'Routeur', 'Pare-feu', 'Hyperviseur', 'Controleur de domaine', 'Serveur web',
@@ -5004,7 +5180,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
  ];
  /* (lot 167, 27/11) Les alertes d'une machine (par son adresse), d'après le dernier état reçu : un index refait seulement
     quand l'état change — la liste des machines le consulte pour chaque ligne dessinée. */
-@@ -7741,6 +8085,7 @@ function rendreHoteDetail(m) {
+@@ -7741,6 +8086,7 @@ function rendreHoteDetail(m) {
    if (memeMachine) corps.style.minHeight = corps.offsetHeight + 'px'; else corps.style.minHeight = '';
    const ancienHisto = memeMachine ? corps.querySelector('.sd-histo') : null;
    const hautHisto = ancienHisto ? ancienHisto.offsetHeight : 0;
@@ -5012,7 +5188,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
    corps.textContent = '';
    // une fiche qu'on ouvre se pose carte après carte ; un simple redessin, sans bouger
    clearTimeout(rendreHoteDetail.anim);
-@@ -7851,13 +8196,12 @@ function rendreHoteDetail(m) {
+@@ -7851,13 +8197,12 @@ function rendreHoteDetail(m) {
    ident.append(ban);
    const dI = champs();
    if (m.nom && nomCourt(m) !== m.nom) champ(dI, 'Nom complet', m.nom, { mono: true });
@@ -5029,7 +5205,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
        const ici = ip === m.ip, b = elt(ici || !r ? 'div' : 'button', 'fp-adr-l' + (ici ? ' fp-adr-ici' : ''));
        if (!ici && r) { b.type = 'button'; b.onclick = () => ouvrirHote(r); }
        if (etat[0]) b.dataset.etat = etat[0];
-@@ -7869,6 +8213,8 @@ function rendreHoteDetail(m) {
+@@ -7869,6 +8214,8 @@ function rendreHoteDetail(m) {
        if (ici) b.append(elt('span', 'fp-adr-note', 'cette fiche'));
        return b;
      };
@@ -5038,7 +5214,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
      const tete = gR.tete, libT = gR.partagee && !estIpTelephonie(tete.ip) && tete.reseau !== 'Wi-Fi' ? 'VLAN 1 · physique' : libelleTeteRouteur(tete, gR.lst, gR.derriere)[0];
      liste.append(ligneAdr(tete, tete.ip, libT, etatAdresseRouteur(tete)));
      for (const x of gR.lst) liste.append(ligneAdr(x.rec, x.ip, x.vlan, etatAdresseRouteur(x.rec)));
-@@ -7877,6 +8223,19 @@ function rendreHoteDetail(m) {
+@@ -7877,6 +8224,19 @@ function rendreHoteDetail(m) {
      autres(gR.derriere, 'Routeurs derrière', 'VLAN 1 · physique');
      if (gR.partagee) autres([gR.partagee], 'Adresse partagée', 'VLAN 1 · partagée');
    }
@@ -5058,7 +5234,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
    // rôles documentés : ce que Phare ne peut pas deviner du réseau, le schéma le sait
    if ((m.roles || []).length) {
      const rd = elt('span', 'sd-svc');
-@@ -7884,11 +8243,23 @@ function rendreHoteDetail(m) {
+@@ -7884,11 +8244,23 @@ function rendreHoteDetail(m) {
      rd.append(elt('small', 'fp-source', ' d’après le schéma réseau' + (m.nomDocumente ? ' — ' + m.nomDocumente : '') + (m.zoneDocumentee ? ' (' + m.zoneDocumentee + ')' : '')));
      champ(dI, 'Rôles', rd);
    }
@@ -5084,7 +5260,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
    }
    // (lot 95) le site, et — quand Phare en a le plan — le chemin vers la vue du bâtiment, cette machine en évidence
    const sBat = siteDeMachine(m);
-@@ -7917,6 +8288,15 @@ function rendreHoteDetail(m) {
+@@ -7917,6 +8289,15 @@ function rendreHoteDetail(m) {
    const jauge = jaugeFiche;
    const go = (o) => Math.round(o / 1073741824 * 10) / 10;
    poserCarte(corps, (() => { const s = carteFiche(); blocImprimante(m, s, jauge); return s; })());
@@ -5100,7 +5276,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
    poserCarte(corps, (() => { const s = carteFiche(); blocMateriel(m, s); return s; })());
    if (mt && mt.disponible) {
      const s = carteFiche('Métriques', document.createTextNode(m.mesureA ? 'mesuré' + horodateCourt(m.mesureA) : ''));
-@@ -7927,6 +8307,8 @@ function rendreHoteDetail(m) {
+@@ -7927,6 +8308,8 @@ function rendreHoteDetail(m) {
        ['Uptime', upt],
        ['Machine', [mt.fabricant, mt.modele].filter(Boolean).join(' ')],
        ['Processeur', [mt.cpuNom, mt.nbCoeurs ? mt.nbCoeurs + ' cœurs' : ''].filter(Boolean).join(' · ')],
@@ -5109,7 +5285,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
        // (lot 71) la liaison avec l'agent : chiffrée (NSClient++ récent, TLS) ou en clair (agent 0.5)
        ['Agent', mt.source === 'agent' && mt.version ? mt.version + (mt.tls === true ? ' · liaison chiffrée (TLS)' : (mt.tls === false ? ' · liaison en clair' : '')) : ''],
        // (lot 72) un serveur Linux : ses ressources sont lues en SNMP (snmpd), il n'y a pas d'agent
-@@ -7936,6 +8318,14 @@ function rendreHoteDetail(m) {
+@@ -7936,6 +8319,14 @@ function rendreHoteDetail(m) {
      s.append(dl2);
      if (mt.ramPct != null) s.append(jauge('Mémoire', mt.ramPct, alParType['ram'] || 'ok', mt.ramPct + ' % · ' + go(mt.ramUtiliseeOctets) + '/' + go(mt.ramTotaleOctets) + ' Go'));
      if (mt.cpuPct != null) s.append(jauge('Processeur', mt.cpuPct, alParType['cpu'] || 'ok', mt.cpuPct + ' %'));
@@ -5124,7 +5300,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
      for (const d of (mt.disques || [])) s.append(jauge('Disque ' + d.lettre, 100 - d.pctLibre, alParType['disque-' + d.lettre.replace(/[^A-Za-z0-9]/g, '')] || 'ok', d.pctLibre + ' % libres · ' + d.libreGo + '/' + d.tailleGo + ' Go'));
      blocServices(mt, s, jauge);
      corps.append(s);
-@@ -7971,6 +8361,8 @@ function rendreHoteDetail(m) {
+@@ -7971,6 +8362,8 @@ function rendreHoteDetail(m) {
    // (lot 75) les conteneurs Docker du serveur qui héberge Phare
    const dk = dernierEtat && dernierEtat.conteneurs;
    if (dk && dk.ip === m.ip && Array.isArray(dk.liste) && dk.liste.length) corps.append(carteConteneurs(dk, alParType));
@@ -5133,7 +5309,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
    // équipement réseau (SNMP)
    const sn = m.snmp;
    if (sn && sn.atteignable) {
-@@ -7998,10 +8390,28 @@ function rendreHoteDetail(m) {
+@@ -7998,13 +8391,35 @@ function rendreHoteDetail(m) {
        if (o.chargePct != null) ligneInfo(dl4, 'Charge de la batterie', o.chargePct + ' %');
        if (o.autonomieMin != null) ligneInfo(dl4, 'Autonomie restante', o.autonomieMin + ' min');
        if (o.chargeSortiePct != null) ligneInfo(dl4, 'Charge en sortie', o.chargeSortiePct + ' %');
@@ -5161,8 +5337,16 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
 +    }
      if (equipementReseau && (sn.ports || []).length) {
        const grille = document.createElement('div'); grille.className = 'ports-grille';
-       for (const pt of sn.ports) { const sp = document.createElement('span'); sp.className = 'port-case'; sp.dataset.up = pt.operUp ? '1' : '0'; sp.textContent = pt.index; sp.title = pt.nom + (pt.operUp ? ' : actif' : ' : inactif'); grille.append(sp); }
-@@ -8054,7 +8464,7 @@ function rendreHoteDetail(m) {
+-      for (const pt of sn.ports) { const sp = document.createElement('span'); sp.className = 'port-case'; sp.dataset.up = pt.operUp ? '1' : '0'; sp.textContent = pt.index; sp.title = pt.nom + (pt.operUp ? ' : actif' : ' : inactif'); grille.append(sp); }
++      // (ADRIA, 23/12) le numéro écrit sur le switch (« 24 », « 2/24 » dans une pile), pas celui de l'interface ; « X » : ses
++      // prises 10 Gb/s, quand elles reprennent les mêmes numéros
++      const noms = sn.ports.map(pt => /(\d+)\/\d+\/(\d+)$/.exec(pt.nom || '')), pile = new Set(noms.map(x => x && x[1])).size > 1, pris = new Set();
++      const numero = sn.ports.map((pt, i) => { let n = noms[i] ? (pile ? noms[i][1] + '/' : '') + noms[i][2] : String(pt.index); if (pris.has(n)) n = 'X' + n; pris.add(n); return n; });
++      for (const [i, pt] of sn.ports.entries()) { const sp = document.createElement('span'); sp.className = 'port-case'; sp.dataset.up = pt.operUp ? '1' : '0'; sp.textContent = numero[i]; sp.title = pt.nom + (pt.operUp ? ' : actif' : ' : inactif'); grille.append(sp); }
+       s.append(grille);
+     }
+     else if (!equipementReseau && (sn.ports || []).length) {
+@@ -8054,7 +8469,7 @@ function rendreHoteDetail(m) {
      apresActionLocale();
    };
    fo.append(lc, sel);
@@ -5171,7 +5355,19 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
  
    // Renommer : beaucoup d'équipements n'ont aucune entrée DNS et remontent sans
    // nom — seul l'exploitant sait ce que c'est.
-@@ -8682,6 +9092,7 @@ function blocServices(mt, corps, jauge) {
+@@ -8614,6 +9029,11 @@ function cartePoste(m, corps) {
+     tuile('Utilisateur', g.utilisateur, di && !isNaN(di) ? 'connecté à l’inventaire du ' + di.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'au dernier inventaire',
+       null, 'La session ouverte quand l’agent GLPI a fait son inventaire — ce n’est pas une mesure en direct');
+   }
++  // (ADRIA, 23/12) les écrans de bureau reliés au PC, comptés dans sa consommation estimée
++  if ((g.ecrans || []).length) {
++    const par = new Map(); for (const e of g.ecrans) par.set(e || 'modèle inconnu', (par.get(e || 'modèle inconnu') || 0) + 1);
++    tuile(g.ecrans.length > 1 ? 'Écrans' : 'Écran', String(g.ecrans.length), [...par].map(([n, k]) => n + (k > 1 ? ' × ' + k : '')).join(', '), null, 'Les écrans branchés sur ce PC quand l’agent GLPI a fait son inventaire');
++  }
+   s.append(tuiles);
+   // les logiciels à risque du poste (onglet Sécurité, 03/11)
+   if ((g.logiciels || []).length) {
+@@ -8682,6 +9102,7 @@ function blocServices(mt, corps, jauge) {
      }
    }
    for (const k of (mt.compteurs || [])) {
@@ -5179,7 +5375,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
      const niv = (k.seuilCritique != null && k.valeur >= k.seuilCritique) ? 'critique' : ((k.seuilAlerte != null && k.valeur >= k.seuilAlerte) ? 'alerte' : 'ok');
      corps.append(jauge(k.nom, k.unite === '%' ? k.valeur : 0, niv, k.valeur + (k.unite === '%' ? ' %' : ' ' + k.unite)));
    }
-@@ -8770,6 +9181,65 @@ function carteConteneurs(dk, alParType) {
+@@ -8770,6 +9191,65 @@ function carteConteneurs(dk, alParType) {
    s.append(p);
    return s;
  }
@@ -5245,7 +5441,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
  /* Imprimante : consommables lus en SNMP toutes les heures (Imprimantes.ps1).
     L'état est écrit en toutes lettres, la couleur de la barre ne fait que le
     redire. Un bac de récupération se lit à l'envers : son pourcentage est la
-@@ -9610,6 +10080,7 @@ const SORTES_NOTIF = [
+@@ -9610,6 +10090,7 @@ const SORTES_NOTIF = [
    { cle: 'services', groupe: 'Serveurs et postes', nom: 'Service arrêté ou port hors schéma', sortes: ['service'], machine: true },
    { cle: 'pagesweb', groupe: 'Serveurs et postes', nom: 'Page web qui ne répond plus', sortes: ['page-web'], machine: true },   // (lot 280)
    { cle: 'support', groupe: 'Serveurs et postes', nom: 'Système hors support', sortes: ['hors-support'], machine: true },
@@ -5253,7 +5449,7 @@ index cb38fbaaae54c7d9c72b30a4ea525dcadbd82d28..898f1780c686c655aef4a0ec3328758a
    { cle: 'onduleurs', groupe: 'Matériel', nom: 'Onduleur (sur batterie, autonomie, charge)', sortes: ['onduleur-'] },
    { cle: 'imprimantes', groupe: 'Matériel', nom: 'Imprimante : consommable ou panne (papier…)', sortes: ['conso', 'impr-'] },
    { cle: 'securite', groupe: 'Sécurité', nom: 'Sécurité : agent NSClient++ ancien, SNMP par défaut, service en clair, MAC suspecte…', sortes: ['suspect-'], machine: true },
-@@ -10792,6 +11263,7 @@ function rendre(etat) {
+@@ -10792,6 +11273,7 @@ function rendre(etat) {
    if (!$('#vueEnsemble').hidden && (!rendre.tendancesA || Date.now() - rendre.tendancesA > 120000)) {
      rendre.tendancesA = Date.now();
      rendreTendances(periodeParc);
@@ -6860,7 +7056,7 @@ index 0000000000000000000000000000000000000000..6aba53f165b5adb6192e5aa5877db662
 +.ve-conso-note { margin: 10px 0 0; font-size: 12.5px; color: var(--texte-doux); }
 diff --git a/web/conso.js b/web/conso.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..e1946a507314e2c5c0530164975fe6bcb1e38ed6
+index 0000000000000000000000000000000000000000..e0ff0bc568b06439e2bdc1ca8dc01681f94d6bc5
 --- /dev/null
 +++ b/web/conso.js
 @@ -0,0 +1,130 @@
@@ -6954,8 +7150,8 @@ index 0000000000000000000000000000000000000000..e1946a507314e2c5c0530164975fe6bc
 +    return g;
 +  }
 +  /* (« comment tu fais ton calcul ? ») LE DÉTAIL : une ligne par sorte d'appareil, comment sa puissance est connue, et les onduleurs à part */
-+  const METHODES = { mesure: () => 'capteur du serveur, ou de son processeur', ports: () => 'estimé : boîtier et nombre de ports', poe: () => 'courant fourni par les switchs, ou forfait',
-+    forfait: (l) => 'forfait : ' + (Number.isInteger(l.w / l.n) ? '' : 'environ ') + nb(l.w / l.n) + ' W ' + (l.cle === 'imprimante' ? 'en moyenne, veille comprise' : 'par appareil allumé') };
++  const METHODES = { mesure: () => 'capteur du serveur, ou de son processeur', ports: () => 'estimé : boîtiers et ports branchés', poe: () => 'courant fourni par les switchs, ou forfait',
++    forfait: (l) => 'forfait : ' + (Number.isInteger(l.w / l.n) ? '' : 'environ ') + nb(l.w / l.n) + ' W ' + (l.cle === 'imprimante' ? 'en moyenne, veille comprise' : (l.cle === 'ecranPc' ? 'par écran relevé par GLPI (au moins un par PC fixe)' : 'par appareil allumé')) };
 +  function rendreDetail() {
 +    const d = document.getElementById('consoDetail'), h = document.getElementById('consoDetailCorps'), l = detail && Array.isArray(detail.lignes) ? detail.lignes : []; if (!d || !h) return;
 +    d.hidden = !l.length; h.textContent = ''; if (!l.length) return;
@@ -6965,7 +7161,7 @@ index 0000000000000000000000000000000000000000..e1946a507314e2c5c0530164975fe6bc
 +    for (const x of l) rang(corps, [x.nom, nb(x.n), nb(x.w) + ' W', (METHODES[x.mode] || METHODES.forfait)(x)]);
 +    rang(pied, ['Total', nb(l.reduce((a, x) => a + x.n, 0)), nb(l.reduce((a, x) => a + x.w, 0)) + ' W', ''], 'total');
 +    if (detail.onduleurs) rang(pied, ['Onduleurs, à part', nb(detail.onduleurs), nb(detail.onduleursW) + ' W', 'mesuré à leur sortie, non ajouté au total']);
-+    t.append(tete, corps, pied); h.append(t, elt('p', null, 'Un forfait ne suit pas la charge : un PC compte autant au repos que processeur à fond. Les machines virtuelles sont comprises dans leur hyperviseur.'));
++    t.append(tete, corps, pied); h.append(t, elt('p', null, 'Un forfait ne suit pas la charge : un PC compte autant au repos que processeur à fond, et ses écrans sont comptés allumés tant qu’il l’est. Les machines virtuelles sont comprises dans leur hyperviseur.'));
 +  }
 +  async function rendre(force, etat) {
 +    prendrePrix(etat); if (etat) { detail = etat.consoDetail || null; rendreDetail(); }

@@ -4407,6 +4407,8 @@ if ($muettes.Count) {
                                     elseif (-not $glpiFiches.ContainsKey($k)) { $glpiFiches[$k] = @{ sig = ''; fiche = (ConvertTo-FicheGlpi -Liste $c -Detail $null) } }
                                 }
                                 foreach ($k in @($glpiFiches.Keys)) { if (-not $vusG.ContainsKey($k)) { $glpiFiches.Remove($k) } }
+                                # (ADRIA, 23/12) les écrans reliés à chaque PC ; une lecture manquée garde ceux de la fois d'avant
+                                if ($null -ne $rg.ecrans) { foreach ($k in @($glpiFiches.Keys)) { $glpiFiches[$k].fiche.ecrans = $(if ($rg.ecrans.ContainsKey($k)) { , [string[]]@($rg.ecrans[$k]) } else { , [string[]]@() }) } }
                                 # les logiciels à risque de chaque poste (Securite.ps1, 03/11) ; une
                                 # lecture des logiciels manquée garde ceux de la fois d'avant
                                 if ($rg.logicielsOk) {
@@ -5131,7 +5133,7 @@ if ($muettes.Count) {
                 # par les fenêtres normales, dit ce qui est « habituel » pour CE lien.
                 if (($maintenant - $dernierLat).TotalMinutes -ge 5) {
                     $dernierLat = $maintenant
-                    $pcConso = @{}   # (ADRIA, 23/12) les PC allumés de cette fenêtre : nom -> W estimés (un PC branché et en Wi-Fi compte une fois)
+                    $pcConso = @{}; $pcEcrans = @{}   # (ADRIA, 23/12) les PC allumés de cette fenêtre : nom -> W estimés, et ses écrans (un PC branché et en Wi-Fi compte une fois)
                     # (lot 288, « tous les équipements du parc ») l'historique de CHAQUE machine pinguée, plus seulement de
                     # quelques types ; et une fenêtre toute perdue s'écrit à 100 % de pertes : la coupure se voit sur la
                     # courbe (elle ne touche toujours pas à la référence du lien, ni à ses alertes)
@@ -5158,7 +5160,7 @@ if ($muettes.Count) {
                             pertes = $(if ($pert) { [int]$precL.pertes + 1 } else { 0 })
                             vu = $maintenant.ToString('o')
                         }
-                        try { $vP = @{ 13 = $moyL; 14 = $gigL; 15 = $perteL }; $wP = Get-PuissancePoste $rl $Config; if ($null -ne $wP) { $vP[48] = $wP; $pcConso[$(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL })] = $wP }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
+                        try { $vP = @{ 13 = $moyL; 14 = $gigL; 15 = $perteL }; $wP = Get-PuissancePoste $rl $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $rl $Config }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
                     }
                     # (lot 288) le ping du parc : historique seul. Latence = MÉDIANE (la boucle travaille pendant qu'il vole) ;
                     # une fenêtre toute perdue ne s'écrit que pour une machine qui a répondu depuis 24 h — un appareil que le
@@ -5175,9 +5177,9 @@ if ($muettes.Count) {
                         }
                         $milieu = [int][math]::Floor($okPa.Count / 2)
                         $medPa = if ($okPa.Count % 2) { $okPa[$milieu] } else { ($okPa[$milieu - 1] + $okPa[$milieu]) / 2 }
-                        try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config; if ($null -ne $wP) { $vP[48] = $wP; $pcConso[$(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa })] = $wP }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
+                        try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $hotes[$ipPa] $Config }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
                     }
-                    try { $consoDetail = Get-DetailConso -Postes $pcConso -Hotes @($hotes.Values) -Switchs $Partage.Switchs -Config $Config -Identite $identiteServeur -Maintenant $maintenant; $null = Add-PointConso -Dossier $dossierHisto -Detail $consoDetail -Maintenant $maintenant } catch { $Partage.Erreur = "Consommation du parc : $($_.Exception.Message)" }
+                    try { $consoDetail = Get-DetailConso -Postes $pcConso -Ecrans $pcEcrans -Hotes @($hotes.Values) -Switchs $Partage.Switchs -Config $Config -Identite $identiteServeur -Maintenant $maintenant; $null = Add-PointConso -Dossier $dossierHisto -Detail $consoDetail -Maintenant $maintenant } catch { $Partage.Erreur = "Consommation du parc : $($_.Exception.Message)" }
                     # les réponses de plus de deux jours sont oubliées (des adresses DHCP qui ne reviennent pas)
                     foreach ($ipPa in @($repondParc.Keys)) { if ($repondParc[$ipPa] -lt $maintenant.AddDays(-2)) { $repondParc.Remove($ipPa) } }
                 }
@@ -5631,7 +5633,7 @@ if ($muettes.Count) {
                         elseif ($viaSnmp) {
                             $mode = 'snmp'
                             $psm = & $nouveauTravail $script:TravailSnmp
-                            $null = $psm.AddArgument([string]$rec.ip).AddArgument((Get-CommunautePour -Enreg $rec -Communautes $commsSnmp)).AddArgument([int]([math]::Max(1, $sMet.delaiSec - 1) * 1000)).AddArgument(52)
+                            $null = $psm.AddArgument([string]$rec.ip).AddArgument((Get-CommunautePour -Enreg $rec -Communautes $commsSnmp)).AddArgument([int]([math]::Max(1, $sMet.delaiSec - 1) * 1000)).AddArgument(52).AddArgument(@(if ([string]$rec.type -eq 'Equipement reseau') { Get-PrisesSwitch -Ip ([string]$rec.ip) -Switchs $Partage.Switchs }))
                         }
                         elseif ($sAgent.actif -and $mdpAgent) {
                             # (lot 277) un agent JAMAIS LU ne reçoit le mot de passe que si sa machine est de confiance
@@ -8235,7 +8237,7 @@ function Get-InventaireCsv {
                 $(if ($dispo -and $null -ne $mt.cpuPct) { [int]$mt.cpuPct } else { '' }),
                 $pireD, $volD,
                 $(if ($null -ne $sn -and $sn.atteignable) { $sn.sysDescr } else { '' }),
-                $(if ($null -ne $sn -and $sn.atteignable -and $null -ne $sn.portsActifs) { "$($sn.portsActifs)/$($sn.nbPorts)" } else { '' }),
+                $(if ($null -ne $sn -and $sn.atteignable -and $null -ne $sn.portsActifs) { "$($sn.portsActifs)/$(if ([string]$r.type -eq 'Equipement reseau' -and @($sn.ports).Count) { @($sn.ports).Count } else { $sn.nbPorts })" } else { '' }),
                 $svc, $r.premierVu, $r.dernierVu
             )
             $lignes.Add((@($champs | ForEach-Object { & $echappe $_ }) -join $sep))

@@ -24,7 +24,7 @@ $script:OID_SNMP = [ordered]@{
 # Ouvrier AUTONOME : tout le SNMP y est inline, pour être exécuté dans un runspace
 # isolé par le collecteur (collecte concurrente, jamais bloquante).
 $script:TravailSnmp = {
-    param($Hote, $Communaute, $DelaiMs, $MaxPorts)
+    param($Hote, $Communaute, $DelaiMs, $MaxPorts, $Prises)
     if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "snmp $Hote`n") } catch {} }; throw 'démonstration : aucune adresse hors de la boucle locale' }   # (verrou de la démonstration)
 
     function _len([int]$n) {
@@ -85,6 +85,32 @@ $script:TravailSnmp = {
         } catch { return $null } finally { try { $u.Close() } catch {} }
     }
 
+    # (ADRIA, 23/12) l'état de plusieurs interfaces en une seule question : rend une valeur par objet demandé ($null : objet
+    # absent), ou $null si l'équipement n'a pas répondu (ou refuse une question aussi longue).
+    function _etats([string]$ip, [string]$comm, [string[]]$oids, [int]$t) {
+        $u = [System.Net.Sockets.UdpClient]::new()
+        try {
+            $u.Client.ReceiveTimeout = $t; $u.Connect($ip, 161)
+            $vb = @(foreach ($o in $oids) { _tlv 0x30 ((_oid $o) + (_tlv 0x05 @())) })
+            $pdu = _tlv 0xA0 ((_int 1235) + (_int 0) + (_int 0) + (_tlv 0x30 $vb))
+            $pkt = [byte[]](_tlv 0x30 ((_int 1) + (_tlv 0x04 ([Text.Encoding]::ASCII.GetBytes($comm))) + $pdu))
+            $null = $u.Send($pkt, $pkt.Length)
+            $ep = [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Any, 0)
+            $resp = $u.Receive([ref]$ep)
+            $p = 0; $seq = _rtlv $resp ([ref]$p)
+            $p2 = 0; $null = _rtlv $seq.val ([ref]$p2); $null = _rtlv $seq.val ([ref]$p2); $pduR = _rtlv $seq.val ([ref]$p2)
+            $p3 = 0; $null = _rtlv $pduR.val ([ref]$p3); $err = _rtlv $pduR.val ([ref]$p3); $null = _rtlv $pduR.val ([ref]$p3); $vbl = _rtlv $pduR.val ([ref]$p3)
+            if (@($err.val | Where-Object { $_ }).Count) { return $null }
+            $p4 = 0; $vals = [System.Collections.Generic.List[object]]::new()
+            while ($p4 -lt $vbl.val.Length) {
+                $vb1 = _rtlv $vbl.val ([ref]$p4); $p5 = 0; $null = _rtlv $vb1.val ([ref]$p5); $v = _rtlv $vb1.val ([ref]$p5)
+                if ($v -and $v.tag -eq 0x02 -and $v.val.Length) { $vals.Add([int]$v.val[-1]) } else { $vals.Add($null) }
+            }
+            if ($vals.Count -ne $oids.Count) { return $null }
+            return , $vals.ToArray()
+        } catch { return $null } finally { try { $u.Close() } catch {} }
+    }
+
     # (lot 200) versionSnmp : la version que Phare emploie pour le lire (ici toujours v2c) — montrée sur la fiche et dans les tableaux
     $r = [ordered]@{ atteignable = $false; source = 'snmp'; erreur = $null; versionSnmp = 'v2c'; sysName = $null; sysDescr = $null; sysLocation = $null; uptimeSec = $null; nbPorts = $null; portsActifs = $null; ports = @() }
     $etatSnmp = @{ repondu = $false }   # une réponse est-elle arrivée, même vide ? (posé par _get)
@@ -132,6 +158,24 @@ $script:TravailSnmp = {
         $r.nbPorts = [int]$nb
         $max = [math]::Min([int]$nb, [int]$MaxPorts)
         $ports = [System.Collections.Generic.List[object]]::new(); $actifs = 0
+        # (ADRIA, 23/12) « 3 ports actifs » sur une pile qui en a 70 : les interfaces ne se suivent pas d'un boîtier à l'autre, et
+        # les premières ne sont pas toujours des prises (NULL0, Vlanif1). Les vraies prises, connues par la lecture détaillée
+        # (Get-PrisesSwitch), sont relues par paquets de 25 ; un paquet sans réponse garde l'état de cette lecture. Sans elles
+        # (switch jamais lu en détail, ou renuméroté) : les premières interfaces, comme avant.
+        $lp = @($Prises | Where-Object { $_ }); $relues = 0
+        for ($k = 0; $k -lt $lp.Count; $k += 25) {
+            $lot = @($lp[$k..([math]::Min($k + 24, $lp.Count - 1))]); $oidsL = [string[]]@($lot | ForEach-Object { "1.3.6.1.2.1.2.2.1.8.$($_.index)" })
+            $et = _etats $Hote $Communaute $oidsL ([math]::Min(1200, [int]$DelaiMs))
+            if ($null -eq $et -and ($relues -or $k -eq 0)) { $et = _etats $Hote $Communaute $oidsL ([math]::Min(1200, [int]$DelaiMs)) }
+            if ($null -ne $et) { $relues++ }
+            for ($j = 0; $j -lt $lot.Count; $j++) {
+                if ($null -ne $et -and $null -eq $et[$j]) { continue }
+                $up = if ($null -ne $et) { $et[$j] -eq 1 } else { [bool]$lot[$j].up }
+                if ($up) { $actifs++ }
+                $ports.Add([ordered]@{ index = [int]$lot[$j].index; nom = [string]$lot[$j].nom; operUp = $up })
+            }
+        }
+        if ($ports.Count) { $max = 0 }
         for ($i = 1; $i -le $max; $i++) {
             $st = _get $Hote $Communaute "1.3.6.1.2.1.2.2.1.8.$i" $DelaiMs
             if ($null -eq $st) { continue }

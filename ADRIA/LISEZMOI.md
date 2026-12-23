@@ -3,8 +3,8 @@
 Ce dossier rassemble ce qui a été ajouté à Phare à l'ADRIA en décembre 2026, pour le reprendre sur un autre site.
 **Phare n'utilise pas ce dossier** : il ne change rien à la version en place tant qu'on n'applique pas le correctif.
 
-- `adria.patch` : toutes les différences avec la version GitHub `6bd84e0` (22/12/2026), 45 fichiers.
-- `fichiers/` : les mêmes 45 fichiers, complets, rangés comme à la racine du dépôt. Utile pour lire ou reprendre un seul morceau.
+- `adria.patch` : toutes les différences avec la version GitHub `6bd84e0` (22/12/2026), 46 fichiers.
+- `fichiers/` : les mêmes 46 fichiers, complets, rangés comme à la racine du dépôt. Utile pour lire ou reprendre un seul morceau.
 
 Les noms de serveurs et les adresses de l'ADRIA sont remplacés par des exemples (`SRV-IMPRESSION`, `192.0.2.x`, `phare.exemple.local`). Aucun mot de passe, jeton ni communauté SNMP n'est dans ce dossier.
 
@@ -29,8 +29,8 @@ git diff --cached --stat
 | Quoi | Où | À l'ADRIA |
 |---|---|---|
 | Noms des PC portables | `config.json`, section `estimation` : `nomsPortables` (expression régulière) | `PRT` |
-| Puissance d'un PC allumé | `estimation` : `fixeW`, `portableW` | 40 W (écran compris) et 20 W |
-| Puissance des autres appareils | `estimation` : `serveurW`, `nasW`, `switchW` et `portW`, `routeurW`, `borneW`, `copieurW`, `imprimanteW`, `ecranW`, `diversW` | valeurs en tête de `moteur/Historique.ps1` |
+| Puissance d'un PC allumé | `estimation` : `fixeW` (sans écran), `portableW`, et `ecranPcW` par écran de bureau | 15 W, 20 W et 25 W |
+| Puissance des autres appareils | `estimation` : `serveurW`, `nasW`, `switchW`, `portW` et `portActifW`, `routeurW`, `borneW`, `copieurW`, `imprimanteW`, `ecranW`, `diversW` | valeurs en tête de `moteur/Historique.ps1` |
 | Prix du kWh | dans la page, carte « Consommation électrique du parc » | 0,20 € par défaut |
 | Réception des tâches planifiées et des impressions | `config.json`, section `tachesServeurs` : `actif`, `jeton` (32 caractères au moins), `sources` (réseaux acceptés) | un jeton propre à chaque site, jamais sur GitHub |
 | Adresse de Phare dans les scripts Windows | paramètre `-Phare` | `https://phare.exemple.local` est un exemple |
@@ -39,15 +39,16 @@ git diff --cached --stat
 **Tout PC dont le nom ne correspond pas à `nomsPortables` est compté comme un fixe.** C'est le premier réglage à faire sur un autre site :
 
 ```json
-"estimation": { "nomsPortables": "^PORT-", "fixeW": 40, "portableW": 20 }
+"estimation": { "nomsPortables": "^PORT-", "fixeW": 15, "portableW": 20, "ecranPcW": 25 }
 ```
 
 ## Ce qui a été ajouté
 
 ### Consommation électrique
 - Tous les appareils allumés sont comptés, une seule fois chacun, avec le détail du calcul dans la carte. Mesuré quand un capteur existe, forfait sinon. Les onduleurs sont affichés à part.
+- Écrans de bureau de chaque PC d'après l'inventaire GLPI, montrés dans sa fiche et comptés tant que le PC est allumé. Le compte GLPI de Phare doit pouvoir lire les écrans (`Monitor`). Sans GLPI : un écran par PC fixe, aucun par portable. `moteur/Glpi.ps1`
 - Carte de la vue d'ensemble : puissance, kWh par jour, coût en direct, du jour, sur 30 jours et 1 an, prix du kWh réglable. `moteur/Historique.ps1`, `web/conso.js`, `web/conso.css`
-- Courbe dans la fiche de chaque PC (estimée d'après le ping), serveur et onduleur (mesurée). `moteur/Services.ps1`, `moteur/Snmp.ps1`, `web/app.js`
+- Courbe dans la fiche de chaque appareil compté : mesurée s'il a un capteur (serveur, onduleur), sinon estimée (PC d'après le ping, switch d'après ses boîtiers, ses ports branchés et son PoE, forfait pour les autres). `moteur/Services.ps1`, `moteur/Snmp.ps1`, `web/app.js`
 - Serveur Linux à carte NVIDIA : charge, mémoire, température, puissance de la carte et du processeur. À installer sur ce serveur : `sudo bash installer-gpu.sh`. `outils/gpu/`
 
 ### Serveurs et machines virtuelles
@@ -61,6 +62,7 @@ git diff --cached --stat
 
 ### Réseau
 - Bornes FortiAP lues dans le contrôleur Wi-Fi du FortiGate : clients, signal, version, prise du switch. `moteur/FortiWifi.ps1`
+- Nombre exact de ports actifs, même sur une pile de switchs, et numéro écrit sur l'appareil dans la grille des prises. `moteur/Snmp.ps1`
 - Agrégats de liens (dont Eth-Trunk Huawei), piles de switchs, adresses MAC d'après la passerelle. `moteur/Topologie.ps1`
 - Boucles : alerte seulement si la prise est bloquée, lien actif, à deux lectures de suite. Débits conservés au redémarrage.
 - Passerelles LoRaWAN Multitech lues en SNMP ; liaisons mesurées pour chaque VLAN.

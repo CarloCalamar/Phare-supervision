@@ -56,8 +56,8 @@
 #  45  gn  charge de CHAQUE carte quand il y en a plusieurs — « 1=45|2=80 » ; texte
 #  46  w   puissance électrique, W (ADRIA) : le serveur entier (compteur Windows « Power Meter ») ou ce que fournit un onduleur
 #  47  wp  puissance du processeur, W (ADRIA) : compteur d'énergie d'un serveur Linux (outils/gpu)
-#  48  we  puissance ESTIMÉE, W (ADRIA) : un PC allumé (d'après le ping ; 0 = éteint ou en veille), ou un serveur Linux dont on
-#          ne mesure que le processeur et la carte graphique
+#  48  we  puissance ESTIMÉE, W (ADRIA) : un PC allumé (d'après le ping ; 0 = éteint ou en veille), un serveur Linux dont on
+#          ne mesure que le processeur et la carte graphique, ou tout autre appareil compté (Get-DetailConso ; 0 = injoignable)
 #
 # Le CSV plutôt que le JSON : à 288 points par jour et par machine, l'analyse
 # d'une ligne doit coûter un `-split`, pas un ConvertFrom-Json.
@@ -109,17 +109,19 @@ function Get-PuissanceW {
 }
 
 # (ADRIA, 23/12) LES PUISSANCES DE RÉFÉRENCE des estimations, réglables dans config.json, section « estimation » (mêmes noms).
-#   fixeW     un PC fixe allumé, écran compris : un OptiPlex Micro au repos en tire une dizaine, un écran de 24 pouces 20 à 30
-#   portableW un portable allumé (seul, sans écran ajouté), reconnu à son nom (nomsPortables) ; tout autre PC compte comme un fixe
+#   fixeW     un PC fixe allumé, sans son écran : un OptiPlex Micro au repos en tire une dizaine
+#   portableW un portable allumé, sa dalle comprise, reconnu à son nom (nomsPortables) ; tout autre PC compte comme un fixe
+#   ecranPcW  un écran de bureau (24 pouces : 20 à 30), autant que l'agent GLPI en a relevé sur le PC (Get-EcransPoste), compté
+#             allumé tant que son PC l'est
 #   serveurW  un serveur physique sans capteur (ceux qui en ont un tirent ici 195 à 260 W) ; nasW : un NAS de bureau à disques
-#   switchW + portW par port : un switch, par boîtier de la pile, sans ce qu'il fournit en PoE (24 ports : 30 W, 48 ports : 45 W) — aucun
-#             switch du parc ne mesure sa propre puissance ; le PoE qu'il fournit, lui, est mesuré quand il le dit, sinon borneW par borne
+#   switchW + portW par port + portActifW par port BRANCHÉ : un switch, par boîtier de la pile, sans ce qu'il fournit en PoE (24 ports : 20 à
+#             30 W, 48 ports : 25 à 45 W) — aucun switch du parc ne mesure sa propre puissance ; le PoE qu'il fournit, lui, est mesuré quand il le dit, sinon borneW par borne
 #   routeurW  un pare-feu ou un routeur ; copieurW, imprimanteW : en moyenne sur la journée, veille comprise ; ecranW : une télé
 #   diversW   tout autre appareil allumé (centrale d'alarme, passerelle, automate…)
 #   prixKwh   le prix du kWh, en euros, tant que personne ne l'a réglé dans la page (0,20 est un ordre de grandeur)
 #   resteW    dans un serveur sans capteur : carte mère, mémoire, disques, ventilateurs ; rendement : celui de son alimentation
-$script:ESTIMATION = @{ fixeW = 40; portableW = 20; resteW = 40; rendement = 0.9; prixKwh = 0.20; nomsPortables = '^PRT'
-    serveurW = 150; nasW = 40; switchW = 15; portW = 0.6; routeurW = 35; borneW = 6; copieurW = 30; imprimanteW = 8; ecranW = 80; diversW = 10 }
+$script:ESTIMATION = @{ fixeW = 15; portableW = 20; ecranPcW = 25; resteW = 40; rendement = 0.9; prixKwh = 0.20; nomsPortables = '^PRT'
+    serveurW = 150; nasW = 40; switchW = 15; portW = 0.2; portActifW = 0.4; routeurW = 35; borneW = 6; copieurW = 30; imprimanteW = 8; ecranW = 80; diversW = 10 }
 function Get-ReglageEstimation {
     param([string]$Nom, $Config)
     Set-StrictMode -Off
@@ -147,13 +149,22 @@ function Save-PrixKwh {
     $o = [ordered]@{ prix = $Prix; par = $Par; le = (Get-Date).ToString('o') }
     try { [IO.File]::WriteAllText("$Chemin.tmp", ($o | ConvertTo-Json)); [IO.File]::Move("$Chemin.tmp", $Chemin, $true); return $o } catch { return $null }
 }
-# Un PC : ce qu'il consomme quand il est allumé, d'après son nom ; $null pour une machine virtuelle (comprise dans son hyperviseur)
+# (ADRIA, 23/12, « beaucoup de portables ont plusieurs écrans sur les bureaux, tu as pris en compte ? ») le nombre d'écrans d'un PC,
+# d'après GLPI ; un fixe en a au moins un, un portable que GLPI ne connaît pas n'en a aucun
+function Get-EcransPoste {
+    param($Enreg, $Config)
+    Set-StrictMode -Off
+    $n = if ($Enreg -and $Enreg.glpi) { @($Enreg.glpi.ecrans | Where-Object { $null -ne $_ }).Count } else { 0 }
+    if ([string]$Enreg.nom -notmatch (Get-ReglageEstimation 'nomsPortables' $Config)) { $n = [math]::Max(1, $n) }
+    return [int]$n
+}
+# Un PC et ses écrans : ce qu'ils consomment quand il est allumé, d'après son nom ; $null pour une machine virtuelle (comprise dans son hyperviseur)
 function Get-PuissancePoste {
     param($Enreg, $Config)
     Set-StrictMode -Off
     if (-not $Enreg -or [string]$Enreg.type -notin 'Poste Windows', 'Machine Windows' -or -not (Test-ServeurPhysique $Enreg)) { return $null }
-    if ([string]$Enreg.nom -match (Get-ReglageEstimation 'nomsPortables' $Config)) { return [int](Get-ReglageEstimation 'portableW' $Config) }
-    return [int](Get-ReglageEstimation 'fixeW' $Config)
+    $seul = Get-ReglageEstimation $(if ([string]$Enreg.nom -match (Get-ReglageEstimation 'nomsPortables' $Config)) { 'portableW' } else { 'fixeW' }) $Config
+    return [int]([double]$seul + (Get-EcransPoste $Enreg $Config) * [double](Get-ReglageEstimation 'ecranPcW' $Config))
 }
 # Un serveur dont on mesure le processeur et les cartes graphiques : on ajoute le reste, puis les pertes de l'alimentation
 function Get-PuissanceEstimee {
@@ -184,13 +195,16 @@ function Get-PuissanceServeurs {
 # (ADRIA, 23/12, « faut tout prendre en compte, ça n'a pas de sens sinon ») LE DÉTAIL DU PARC : tout appareil allumé que Phare connaît, une
 # seule fois — un switch vu à plusieurs adresses par son numéro de série, un serveur par son identité. Ne comptent pas : une machine
 # virtuelle (dans son hyperviseur), un iDRAC ou un iLO (dans son serveur). Les onduleurs sont À PART, jamais ajoutés (« je ne sais pas ce
-# qu'ils alimentent »). Rend { le ; lignes : { cle, groupe, nom, n, w, mode } ; onduleurs ; onduleursW }.
+# qu'ils alimentent »). Rend { le ; lignes : { cle, groupe, nom, n, w, mode } ; onduleurs ; onduleursW ; parIp }. parIp (« pourquoi je n'ai
+# pas le graphique dans les switchs ? ») : la puissance estimée de chaque appareil, à chacune de ses adresses, pour la courbe de sa fiche ;
+# Add-PointConso l'écrit puis la retire (elle n'est pas publiée).
 $script:LIGNES_CONSO = [ordered]@{
-    pcFixe = @('pc', 'PC fixes, écran compris', 'forfait'); pcPortable = @('pc', 'PC portables', 'forfait')
+    pcFixe = @('pc', 'PC fixes', 'forfait'); pcPortable = @('pc', 'PC portables', 'forfait'); ecranPc = @('pc', 'Écrans des PC', 'forfait')
     srvMesure = @('serveurs', 'Serveurs avec capteur', 'mesure'); srvForfait = @('serveurs', 'Serveurs sans capteur', 'forfait'); nas = @('serveurs', 'NAS', 'forfait')
     switch = @('reseau', 'Switchs', 'ports'); borne = @('reseau', 'Bornes Wi-Fi', 'poe'); routeur = @('reseau', 'Pare-feu et routeurs', 'forfait')
     imprimante = @('divers', 'Imprimantes et copieurs', 'forfait'); ecran = @('divers', 'Télés et affichage', 'forfait'); divers = @('divers', 'Autres appareils', 'forfait')
 }
+$script:CONSO_VUS = @{}; $script:CONSO_DEBUT = Get-Date   # les appareils déjà comptés (0 W quand ils ne répondent plus) ; le chargement de ce fichier
 $script:RESUMES_SWITCH = @{}   # ip -> { txt ; r } : le détail d'un switch (un gros JSON) n'est relu que s'il a changé
 function Get-ResumeSwitch {
     param([string]$Ip, $Switchs)
@@ -200,48 +214,76 @@ function Get-ResumeSwitch {
     $c = $script:RESUMES_SWITCH[$Ip]; if ($c -and [string]::Equals($c.txt, $txt, [StringComparison]::Ordinal)) { return $c.r }
     $r = $null
     try {
-        $j = $txt | ConvertFrom-Json -DateKind String; $n = @($j.ports | Where-Object { $_ }).Count
-        $r = @{ serie = [string]$j.materiel.serie; ports = $n; boitiers = [math]::Max([math]::Max(1, [int]$j.materiel.chassis), [int][math]::Ceiling($n / 56)); poeW = [double]$j.poe.consoW }
+        $j = $txt | ConvertFrom-Json -DateKind String; $n = @($j.ports | Where-Object { $_ }).Count; $al = @($j.poe.portsAlimentes | Where-Object { $_ }).Count
+        $r = @{ serie = [string]$j.materiel.serie; ports = $n; actifs = @($j.ports | Where-Object { $_ -and $_.up }).Count; alimentes = $al; boitiers = [math]::Max([math]::Max(1, [int]$j.materiel.chassis), [int][math]::Ceiling($n / 56)); poeW = [double]$j.poe.consoW }
+        # ses prises, boîtier par boîtier (les numéros d'interface d'une pile ne suivent pas toujours cet ordre)
+        $r.prises = @(@($j.ports | Where-Object { $_ }) | ForEach-Object {
+                $b = 0; $x = 0; $p = [int]$_.index; if ([string]$_.nom -match '^(X?).*?(\d+)/\d+/(\d+)$') { $b = [int]$Matches[2]; $x = $Matches[1].Length; $p = [int]$Matches[3] }
+                @{ index = [int]$_.index; nom = [string]$_.nom; up = [bool]$_.up; o = $b * 100000 + $x * 10000 + $p }
+            } | Sort-Object { $_.o }, { $_.index })
     } catch {}
     $script:RESUMES_SWITCH[$Ip] = @{ txt = $txt; r = $r }
     return $r
 }
+# (ADRIA, 23/12) les prises d'un switch — index, nom, état à la lecture détaillée — pour la mesure SNMP des 5 minutes (TravailSnmp)
+function Get-PrisesSwitch {
+    param([string]$Ip, $Switchs)
+    $r = Get-ResumeSwitch -Ip $Ip -Switchs $Switchs
+    if ($r -and $r.ContainsKey('prises')) { return $r.prises }
+}
 function Get-DetailConso {
-    param([hashtable]$Postes, $Hotes, $Switchs, $Config, [scriptblock]$Identite, [datetime]$Maintenant = (Get-Date))
+    param([hashtable]$Postes, [hashtable]$Ecrans = @{}, $Hotes, $Switchs, $Config, [scriptblock]$Identite, [datetime]$Maintenant = (Get-Date))
     Set-StrictMode -Off
     $reg = { param($n) [double](Get-ReglageEstimation $n $Config) }
     $l = @{}; $plus = { param($cle, $w) if (-not $l.ContainsKey($cle)) { $l[$cle] = @{ n = 0; w = 0.0 } }; $l[$cle].n++; $l[$cle].w += [double]$w }
     $qui = { param($h) $i = if ($Identite) { [string](& $Identite $h) } else { '' }; if (-not $i) { $i = [string]$h.ip }; $i }
-    foreach ($k in @($Postes.Keys)) { & $plus $(if ($k -match (Get-ReglageEstimation 'nomsPortables' $Config)) { 'pcPortable' } else { 'pcFixe' }) $Postes[$k] }
-    $s = Get-PuissanceServeurs -Hotes $Hotes -Maintenant $Maintenant; $vus = @{}
+    # $Postes : la puissance de chaque PC allumé, écrans compris ; $Ecrans : combien il en a, comptés sur leur propre ligne
+    foreach ($k in @($Postes.Keys)) {
+        $nE = [int]$Ecrans[$k]; $wE = & $reg 'ecranPcW'
+        & $plus $(if ($k -match (Get-ReglageEstimation 'nomsPortables' $Config)) { 'pcPortable' } else { 'pcFixe' }) ($Postes[$k] - $nE * $wE)
+        for ($i = 0; $i -lt $nE; $i++) { & $plus 'ecranPc' $wE }
+    }
+    $s = Get-PuissanceServeurs -Hotes $Hotes -Maintenant $Maintenant; $vus = @{}; $mesures = @{}; $parIp = @{}
+    # juste après un redémarrage, un serveur à capteur n'est pas encore lu : son forfait n'entre pas dans SA courbe
+    $tot = ($Maintenant - $script:CONSO_DEBUT).TotalMinutes -lt 12
     foreach ($w in $s.serveurs.Values) { & $plus 'srvMesure' $w }
-    foreach ($h in $Hotes) { if ($h) { $k = if ($h.nom) { ([string]$h.nom -replace '\..*$', '').ToUpperInvariant() } else { [string]$h.ip }; if ($s.serveurs.ContainsKey($k)) { $vus['s:' + (& $qui $h)] = $true } } }
+    foreach ($h in $Hotes) { if ($h) { $k = if ($h.nom) { ([string]$h.nom -replace '\..*$', '').ToUpperInvariant() } else { [string]$h.ip }; if ($s.serveurs.ContainsKey($k)) { $mesures['s:' + (& $qui $h)] = $true } } }
     $bornes = [System.Collections.Generic.List[object]]::new(); $poe = @{}; $poeW = 0.0
     foreach ($h in $Hotes) {
-        if (-not $h -or -not $h.etat -or [string]$h.etat -eq 'injoignable') { continue }
-        $t = [string]$h.type
+        if (-not $h -or -not $h.etat) { continue }
+        $t = [string]$h.type; $ip = [string]$h.ip
+        if ([string]$h.etat -eq 'injoignable') { if ($script:CONSO_VUS[$ip]) { $parIp[$ip] = 0 }; continue }
         if ($t -in 'Poste Windows', 'Machine Windows', 'Interface de gestion', 'Onduleur' -or -not (Test-ServeurPhysique $h)) { continue }
         if ($t -in 'Serveur Windows', 'Serveur Linux', 'Controleur de domaine', 'Base de donnees', 'Hyperviseur', 'NAS / stockage') {
-            $id = 's:' + (& $qui $h); if ($vus[$id]) { continue }; $vus[$id] = $true
-            if ($t -eq 'NAS / stockage' -and [string]$h.fabricant -notmatch '(?i)dell|hewlett|lenovo|supermicro') { & $plus 'nas' (& $reg 'nasW') } else { & $plus 'srvForfait' (& $reg 'serveurW') }
+            $id = 's:' + (& $qui $h); if ($mesures[$id]) { continue }
+            $cle = if ($t -eq 'NAS / stockage' -and [string]$h.fabricant -notmatch '(?i)dell|hewlett|lenovo|supermicro') { 'nas' } else { 'srvForfait' }
+            $w = & $reg $(if ($cle -eq 'nas') { 'nasW' } else { 'serveurW' }); if (-not $tot) { $parIp[$ip] = $w }
+            if ($vus[$id]) { continue }; $vus[$id] = $true; & $plus $cle $w
         }
         elseif ($t -eq 'Equipement reseau') {
             $d = Get-ResumeSwitch -Ip ([string]$h.ip) -Switchs $Switchs
-            $id = 'r:' + $(if ($d -and $d.serie) { $d.serie } elseif ($h.nom) { [string]$h.nom } else { [string]$h.ip }); if ($vus[$id]) { continue }; $vus[$id] = $true
-            & $plus 'switch' $(if ($d -and $d.ports) { $d.boitiers * (& $reg 'switchW') + $d.ports * (& $reg 'portW') } else { (& $reg 'switchW') + 24 * (& $reg 'portW') })
-            if ($d -and $d.poeW -gt 0) { $poeW += $d.poeW / (& $reg 'rendement'); $poe[[string]$h.ip] = $true }
+            $id = 'r:' + $(if ($d -and $d.serie) { $d.serie } elseif ($h.nom) { [string]$h.nom } else { $ip })
+            $w = if ($d -and $d.ports) { $d.boitiers * (& $reg 'switchW') + $d.ports * (& $reg 'portW') + $d.actifs * (& $reg 'portActifW') } else { (& $reg 'switchW') + 24 * (& $reg 'portW') + 12 * (& $reg 'portActifW') }
+            $wPoe = if ($d -and $d.poeW -gt 0) { $d.poeW / (& $reg 'rendement') } else { 0 }
+            $parIp[$ip] = $w + $wPoe   # à sa prise : avec le PoE qu'il fournit
+            if ($wPoe) { $poe[$ip] = $wPoe / [math]::Max(1, $d.alimentes) }
+            if ($vus[$id]) { continue }; $vus[$id] = $true; & $plus 'switch' $w; $poeW += $wPoe
         }
         elseif ($t -eq 'Borne Wi-Fi') { $bornes.Add($h) }
-        elseif ($t -in 'Routeur', 'Pare-feu') { & $plus 'routeur' (& $reg 'routeurW') }
-        elseif ($t -eq 'Imprimante') { & $plus 'imprimante' (& $reg $(if ("$($h.nom) $($h.nomAdressage) $($h.fabricant)" -match '(?i)copieur|tokyo electric|toshiba|ricoh|konica|kyocera|xerox|sharp') { 'copieurW' } else { 'imprimanteW' })) }
-        elseif ($t -in 'Televiseur', 'Affichage dynamique') { & $plus 'ecran' (& $reg 'ecranW') }
-        else { & $plus 'divers' (& $reg 'diversW') }
+        elseif ($t -in 'Routeur', 'Pare-feu') { $parIp[$ip] = & $reg 'routeurW'; & $plus 'routeur' $parIp[$ip] }
+        elseif ($t -eq 'Imprimante') { $parIp[$ip] = & $reg $(if ("$($h.nom) $($h.nomAdressage) $($h.fabricant)" -match '(?i)copieur|tokyo electric|toshiba|ricoh|konica|kyocera|xerox|sharp') { 'copieurW' } else { 'imprimanteW' }); & $plus 'imprimante' $parIp[$ip] }
+        elseif ($t -in 'Televiseur', 'Affichage dynamique') { $parIp[$ip] = & $reg 'ecranW'; & $plus 'ecran' $parIp[$ip] }
+        else { $parIp[$ip] = & $reg 'diversW'; & $plus 'divers' $parIp[$ip] }
     }
     # les bornes : le PoE mesuré de leur switch les couvre (avec ce qu'il alimente d'autre) ; sinon, un forfait par borne
-    foreach ($h in $bornes) { & $plus 'borne' $(if ($h.branchement -and $poe[[string]$h.branchement.switchIp]) { 0 } else { & $reg 'borneW' }) }
+    foreach ($h in $bornes) {
+        $part = if ($h.branchement) { $poe[[string]$h.branchement.switchIp] } else { $null }
+        & $plus 'borne' $(if ($part) { 0 } else { & $reg 'borneW' }); $parIp[[string]$h.ip] = if ($part) { $part } else { & $reg 'borneW' }   # sa part du PoE mesuré
+    }
+    foreach ($k in @($parIp.Keys)) { if ($parIp[$k] -gt 0) { $script:CONSO_VUS[$k] = $true } }
     if ($poeW) { if ($l.ContainsKey('borne')) { $l['borne'].w += $poeW } else { $l['switch'].w += $poeW } }
     $lignes = @(foreach ($k in $script:LIGNES_CONSO.Keys) { if ($l.ContainsKey($k)) { $d = $script:LIGNES_CONSO[$k]; [ordered]@{ cle = $k; groupe = $d[0]; nom = $d[1]; n = [int]$l[$k].n; w = [int][math]::Round($l[$k].w); mode = $d[2] } } })
-    return [ordered]@{ le = $Maintenant.ToString('o'); lignes = $lignes; onduleurs = [int]$s.onduleurs; onduleursW = [int]$s.onduleursW }
+    return [ordered]@{ le = $Maintenant.ToString('o'); lignes = $lignes; onduleurs = [int]$s.onduleurs; onduleursW = [int]$s.onduleursW; parIp = $parIp }
 }
 # Le point du parc : _conso.csv, colonnes 5 (PC allumés), 6 (serveurs comptés), 11 (onduleurs, W, à part), 40 (réseau, W), 44 (imprimantes et
 # divers, W), 46 (serveurs, W), 47 (PC, W), 48 (total, W : la somme des lignes)
@@ -249,8 +291,9 @@ function Add-PointConso {
     param([Parameter(Mandatory)][string]$Dossier, $Detail, [datetime]$Maintenant = (Get-Date))
     Set-StrictMode -Off
     if (-not $Detail -or -not @($Detail.lignes).Count) { return $false }
+    if ($Detail.parIp) { foreach ($k in @($Detail.parIp.Keys)) { $null = Add-PointColonnes -Dossier $Dossier -Ip $k -Valeurs @{ 48 = [int][math]::Round($Detail.parIp[$k]) } -Maintenant $Maintenant }; $Detail.Remove('parIp') }
     $w = @{ pc = 0; serveurs = 0; reseau = 0; divers = 0 }; $n = @{ pc = 0; serveurs = 0; reseau = 0; divers = 0 }
-    foreach ($x in $Detail.lignes) { $w[$x.groupe] += [int]$x.w; $n[$x.groupe] += [int]$x.n }
+    foreach ($x in $Detail.lignes) { $w[$x.groupe] += [int]$x.w; if ($x.cle -ne 'ecranPc') { $n[$x.groupe] += [int]$x.n } }   # un écran n'est pas un PC de plus
     $v = @{ 5 = $n.pc; 6 = $n.serveurs; 40 = $w.reseau; 44 = $w.divers; 46 = $w.serveurs; 47 = $w.pc; 48 = $w.pc + $w.serveurs + $w.reseau + $w.divers }
     if ($Detail.onduleurs) { $v[11] = [int]$Detail.onduleursW }
     return (Add-PointColonnes -Dossier $Dossier -Ip '_conso' -Valeurs $v -Maintenant $Maintenant)
