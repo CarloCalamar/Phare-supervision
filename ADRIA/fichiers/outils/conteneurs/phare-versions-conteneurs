@@ -1,0 +1,826 @@
+#!/usr/bin/python3 -I
+"""Phare : les versions des logiciels DANS les conteneurs Docker (lot 118, 24/11/2026).
+
+Posé par installer-versions-conteneurs.sh dans /usr/local/sbin (root, 0755) et lancé par root toutes les six heures
+(/etc/cron.d/phare-versions-conteneurs). Il demande à chaque conteneur EN MARCHE la version de ses logiciels connus
+(« php -v », « nginx -v », « mariadbd --version »…) avec `docker exec` : il ne change rien, ne lit aucun mot de passe ni
+aucune variable d'environnement, et n'écrit qu'UN fichier, dans le dossier de données de Phare :
+    donnees/conteneurs-versions.json   (nom du conteneur, système, logiciels et versions ; rien d'autre)
+Un conteneur sans « sh » n'est lu que pour son système (/etc/os-release). Phare contrôle encore tout ce qu'il lit.
+
+(lot 150, 27/11) « Si je mets à jour un conteneur, qu'il repasse sous la lecture : attendre 6 h, c'est long. »
+    --si-change   lancé toutes les deux minutes : compare les conteneurs en marche à la dernière lecture (un simple
+                  « docker ps ») et ne relit QUE ceux qui sont nouveaux ou recréés (mise à jour par Castor, docker compose
+                  up…), une fois démarrés (30 s, et pas pendant « health: starting »). Les autres ne sont pas touchés.
+Un verrou empêche deux passages en même temps.
+
+(lot 175, 30/11) « Le conteneur boite-a-outils-pdf utilise des bibliothèques JS : lesquelles ? Et pour le reste aussi. »
+    Les BIBLIOTHÈQUES de chaque conteneur en marche, lues dans son système de fichiers depuis l'hôte (/proc/<pid>/root,
+    sans rien lancer dans le conteneur), en LECTURE SEULE et sans jamais suivre un lien symbolique (os.fwalk + O_NOFOLLOW :
+    un lien ne mène jamais hors du conteneur). Un second fichier, dans le dossier de données de Phare :
+    donnees/conteneurs-bibliotheques.json : pour chaque conteneur, les paquets npm installés (node_modules), ceux des
+    fichiers de verrouillage (package-lock.json, hors développement), les paquets PHP (vendor/composer/installed.json,
+    hors développement), les noms et versions écrits dans les bandeaux de licence des fichiers JavaScript (« /*! jQuery
+    v3.7.1 »), et l'EMPREINTE (SHA-256) des fichiers JavaScript sans bandeau — que Phare fait reconnaître ensuite. Rien
+    d'autre : ni contenu de fichier, ni donnée. Les dossiers de données (bases, données Nextcloud…) ne sont pas parcourus.
+
+(lot 178, 30/11) « Dans les réglages, voir les scripts et la crontab, avec la dernière fois exécutée. » À chaque passage,
+    son compte rendu (donnees/tache-phare-versions-conteneurs.json : début, fin, durée, code, message, pour le passage
+    complet et pour le « si-change ») et l'inventaire de ce qui concerne Phare sur l'hôte (donnees/taches-hote.json : les
+    lignes de crontab /etc/cron.d/phare-* et celles qui citent « phare » dans les crontabs d'utilisateur, les services
+    phare-*.service, les scripts lancés). Rien d'autre de l'hôte n'est lu.
+"""
+import fcntl
+import glob
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import datetime
+import threading
+import time
+
+SORTIE = '/mnt/docker-data/docker-shared/phare/donnees/conteneurs-versions.json'
+SORTIE_BIB = '/mnt/docker-data/docker-shared/phare/donnees/conteneurs-bibliotheques.json'   # (lot 175)
+VERROU = '/run/phare-versions-conteneurs.lock'   # (lot 150)
+DOCKER = '/usr/bin/docker'
+DELAI_S = 20          # par conteneur
+MAXI_OCTETS = 8192    # ce qu'on accepte de lire d'un conteneur
+
+# ce que la sonde a le droit de rendre ; tout le reste est ignoré
+LOGICIELS = {
+    'php', 'nginx', 'apache', 'mariadb', 'mysql', 'postgresql', 'redis', 'valkey', 'mongodb', 'memcached', 'haproxy',
+    'traefik', 'nodejs', 'python', 'powershell', 'nextcloud', 'bookstack', 'glpi', 'vaultwarden', 'wordpress',
+}
+DISTROS = {'alpine', 'debian', 'ubuntu'}
+RE_VERSION = re.compile(r'^[0-9A-Za-z][0-9A-Za-z .+~_-]{0,39}$')
+RE_OS = re.compile(r'^[a-z0-9-]{1,30}$')
+RE_OSV = re.compile(r'^[0-9][0-9A-Za-z.]{0,19}$')
+
+# Exécutée DANS le conteneur par « sh » (dash, busybox…) : lecture seule, sans réseau, sans variable d'environnement.
+SONDE = r'''
+PATH=$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+s() { [ -n "$2" ] && printf '%s=%s\n' "$1" "$2"; }
+osid=''
+if [ -r /etc/os-release ]; then
+  osid=$(sed -n 's/^ID=//p' /etc/os-release | head -n 1 | tr -d '"')
+  s os "$osid"
+  s osv "$(sed -n 's/^VERSION_ID=//p' /etc/os-release | head -n 1 | tr -d '"')"
+fi
+# de quelle distribution vient un programme : « alpine », « debian », « ubuntu » ; rien pour un logiciel de son éditeur
+d() {
+  f=$(readlink -f "$1" 2>/dev/null); [ -n "$f" ] || f=$1
+  if command -v apk >/dev/null 2>&1; then
+    p=$(apk info -W "$f" 2>/dev/null | sed -n 's/.* is owned by //p' | head -n 1 | sed 's/-[0-9][^-]*-r[0-9]*$//')
+    [ -n "$p" ] || return 0
+    m=$(awk -v p="$p" 'BEGIN{RS="";FS="\n"}{n="";m="";for(i=1;i<=NF;i++){if($i~/^P:/)n=substr($i,3);if($i~/^m:/)m=$i} if(n==p)print m}' /lib/apk/db/installed 2>/dev/null | head -n 1)
+    case "$m" in *alpinelinux.org*) echo alpine ;; esac
+  elif command -v dpkg >/dev/null 2>&1; then
+    p=$(dpkg -S "$f" 2>/dev/null | head -n 1 | cut -d: -f1)
+    [ -n "$p" ] || return 0
+    m=$(dpkg-query -W -f='${Maintainer}' "$p" 2>/dev/null)
+    case "$m" in *debian.org*|*debian.net*) case "$osid" in ubuntu) echo ubuntu ;; *) echo debian ;; esac ;; *ubuntu.com*|*canonical.com*) echo ubuntu ;; esac
+  fi
+  return 0
+}
+# un programme : son nom chez nous, ses noms sur le disque, la version qu'il annonce (sed), l'option
+v() {
+  k=$1; o=$2; e=$3; shift 3
+  for b in "$@"; do
+    c=$(command -v "$b" 2>/dev/null) || continue
+    x=$("$c" $o 2>&1 </dev/null | sed -n "$e" | head -n 1)
+    if [ -n "$x" ]; then s "$k" "$x"; s "$k.d" "$(d "$c")"; return 0; fi
+  done
+  return 0
+}
+v php -v 's/^PHP \([0-9][0-9.]*\).*/\1/p' php php85 php84 php83 php82 php81 php80 php8 php74 php7 php-fpm php-fpm85 php-fpm84 php-fpm83 php-fpm82 php-fpm81 php-fpm80 php-fpm8 php-fpm7
+v nginx -v 's#.*nginx/\([0-9][0-9.]*\).*#\1#p' nginx
+v apache -v 's#.*Apache/\([0-9][0-9.]*\).*#\1#p' apache2 httpd
+v mariadb --version 's/.*Ver \([0-9][0-9.]*\)-MariaDB.*/\1/p' mariadbd mysqld
+[ -n "$(command -v mysqld 2>/dev/null)" ] && [ -z "$(command -v mariadbd 2>/dev/null)" ] && v mysql --version 's/.*Ver \([0-9][0-9.]*\) .*/\1/p' mysqld
+v postgresql --version 's/.*(PostgreSQL) \([0-9][0-9.]*\).*/\1/p' postgres
+v redis --version 's/^Redis server v=\([0-9][0-9.]*\).*/\1/p' redis-server
+v valkey --version 's/^Valkey server v=\([0-9][0-9.]*\).*/\1/p' valkey-server
+v mongodb --version 's/.*db version v\([0-9][0-9.]*\).*/\1/p' mongod
+v memcached -V 's/^memcached \([0-9][0-9.]*\).*/\1/p' memcached
+v haproxy -v 's/.*version \([0-9][0-9.]*\).*/\1/p' haproxy
+v traefik version 's/^Version: *v\{0,1\}\([0-9][0-9.]*\).*/\1/p' traefik
+v nodejs --version 's/^v\([0-9][0-9.]*\)$/\1/p' node nodejs
+v python --version 's/^Python \([0-9][0-9.]*\).*/\1/p' python3
+v powershell --version 's/^PowerShell \([0-9][0-9.]*\).*/\1/p' pwsh
+# les applications, d'après leurs propres fichiers de version
+for f in /app/www/public/version.php /config/www/nextcloud/version.php /var/www/html/version.php /var/www/nextcloud/version.php; do
+  if [ -r "$f" ]; then x=$(sed -n "s/.*OC_VersionString *= *'\([0-9][0-9.]*\)'.*/\1/p" "$f" 2>/dev/null | head -n 1); [ -n "$x" ] && { s nextcloud "$x"; break; }; fi
+done
+for f in /app/www/version /var/www/bookstack/version; do
+  if [ -r "$f" ]; then x=$(head -n 1 "$f" 2>/dev/null | tr -d ' v' | sed -n 's/^\([0-9][0-9.]*\).*/\1/p'); [ -n "$x" ] && { s bookstack "$x"; break; }; fi
+done
+for f in /var/www/html/glpi/inc/define.php /var/www/glpi/inc/define.php /var/www/html/inc/define.php /usr/share/glpi/inc/define.php; do
+  if [ -r "$f" ]; then x=$(sed -n "s/.*GLPI_VERSION'[, ]*'\([0-9][0-9.]*\).*/\1/p" "$f" 2>/dev/null | head -n 1); [ -n "$x" ] && { s glpi "$x"; break; }; fi
+done
+if [ -x /vaultwarden ]; then x=$(/vaultwarden --version 2>/dev/null </dev/null | sed -n 's/.* \([0-9][0-9.]*\).*/\1/p' | head -n 1); s vaultwarden "$x"; fi
+if [ -r /var/www/html/wp-includes/version.php ]; then s wordpress "$(sed -n "s/.*wp_version *= *'\([0-9][0-9.]*\)'.*/\1/p" /var/www/html/wp-includes/version.php 2>/dev/null | head -n 1)"; fi
+exit 0
+'''
+
+
+def lancer(arguments, delai=DELAI_S, maxi=MAXI_OCTETS):
+    """Lance docker (liste d'arguments, pas de shell) ; rend (code, texte) — le texte est borné, le temps aussi."""
+    try:
+        p = subprocess.Popen([DOCKER] + arguments, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return 1, b''
+    def couper():
+        try:
+            os.killpg(p.pid, signal.SIGKILL)   # le client docker et ce qu'il a lancé
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    garde = threading.Timer(delai, couper)
+    garde.start()
+    try:
+        donnees = p.stdout.read(maxi)
+        p.stdout.close()
+        if len(donnees) >= maxi:
+            couper()
+        p.wait()
+        return p.returncode, donnees
+    finally:
+        garde.cancel()
+
+
+def _date_docker(t):
+    """« 2026-12-16T08:48:49.297916315Z » -> datetime (les nanosecondes ramenées aux microsecondes) ; None si illisible ou nulle."""
+    if not isinstance(t, str) or t.startswith('0001-'):
+        return None
+    m = re.match(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$', t)
+    if not m:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(m.group(1) + (m.group(2) or '')[:7] + ('+00:00' if m.group(3) == 'Z' else m.group(3)))
+    except ValueError:
+        return None
+
+
+def image_construite(identifiant):
+    """(ADRIA, 16/12) L'image du conteneur a-t-elle été CONSTRUITE sur ce serveur ? Rend True, False, ou None si on ne sait pas.
+    Phare en déduit le bon conseil : la reconstruire sur une base à jour, et non changer une étiquette (« adria/portail:1.3 »
+    ressemble au nom d'une image publiée). Deux indices :
+    - stockage classique : une image faite ici n'a pas d'empreinte de registre (RepoDigests vide) ;
+    - stockage containerd (Docker 25 et plus) : toute image a une empreinte ; mais une image faite ici est ÉTIQUETÉE dans la
+      seconde qui suit sa création (portail, phare, glpi : moins d'une seconde), une image tirée au téléchargement, bien après
+      sa construction ailleurs (nginx:stable : 15 jours)."""
+    code, brut = lancer(['inspect', '-f', '{{.Image}}', identifiant], delai=10, maxi=256)
+    img = brut.decode('utf-8', 'replace').strip()
+    if code != 0 or not re.match(r'^sha256:[0-9a-f]{64}$', img):
+        return None
+    code, brut = lancer(['image', 'inspect', '-f', '{{json .RepoDigests}}|{{json .Created}}|{{json .Metadata.LastTagTime}}', img], delai=10, maxi=8192)
+    if code != 0:
+        return None
+    try:
+        empreintes, cree, etiquete = (json.loads(x or 'null') for x in brut.decode('utf-8', 'replace').strip().split('|', 2))
+    except ValueError:
+        return None
+    if not empreintes:
+        return True
+    dc, de = _date_docker(cree), _date_docker(etiquete)
+    if dc is None or de is None:
+        return None
+    return abs((de - dc).total_seconds()) <= 600
+
+
+def lire_conteneur(identifiant):
+    """Les versions d'un conteneur : { os, osv, logiciels, distro, erreur }."""
+    res = {'os': '', 'osv': '', 'logiciels': {}, 'distro': {}, 'erreur': ''}
+    code, brut = lancer(['exec', identifiant, 'sh', '-c', SONDE])
+    texte = brut.decode('utf-8', 'replace')
+    if code != 0 and not texte.strip():
+        # pas de shell (image « scratch », distroless) : au moins son système, sans rien y lancer
+        res['erreur'] = 'sans shell'
+        c2, tar = lancer(['cp', identifiant + ':/etc/os-release', '-'], delai=10, maxi=65536)
+        if c2 == 0 and tar:
+            try:
+                with tarfile.open(fileobj=io.BytesIO(tar), mode='r:') as t:
+                    m = t.getmember('os-release')
+                    if m.isfile() and m.size <= 4096:
+                        for ligne in t.extractfile(m).read().decode('utf-8', 'replace').splitlines():
+                            if ligne.startswith('ID='):
+                                texte += 'os=' + ligne[3:].strip('"') + '\n'
+                            elif ligne.startswith('VERSION_ID='):
+                                texte += 'osv=' + ligne[11:].strip('"') + '\n'
+            except (tarfile.TarError, KeyError, OSError):
+                pass
+    for ligne in texte.splitlines():
+        cle, egal, valeur = ligne.partition('=')
+        valeur = valeur.strip()
+        if not egal or not valeur:
+            continue
+        if cle == 'os':
+            if RE_OS.match(valeur.lower()):
+                res['os'] = valeur.lower()
+        elif cle == 'osv':
+            if RE_OSV.match(valeur):
+                res['osv'] = valeur
+        elif cle.endswith('.d'):
+            if cle[:-2] in LOGICIELS and valeur in DISTROS:
+                res['distro'][cle[:-2]] = valeur
+        elif cle in LOGICIELS and RE_VERSION.match(valeur):
+            res['logiciels'][cle] = valeur
+    return res
+
+
+# ------------------------------------------------------------------ (lot 175) les bibliothèques ---
+RACINE_PROC = '/proc/%d/root'   # la racine d'un conteneur, vue de l'hôte (son processus principal)
+BIB_DELAI_S = 150            # par conteneur : au-delà, la lecture s'arrête (« partiel »)
+BIB_MAXI_ENTREES = 400000    # fichiers et dossiers vus, par conteneur
+BIB_MAXI_JS = 30_000_000     # un fichier JavaScript plus gros n'est pas lu
+BIB_MAXI_JSON = 60_000_000   # fichier de verrouillage, installed.json
+BIB_MAXI_PAQUETS = 25000
+BIB_MAXI_EMPREINTES = 8000
+BIB_MAXI_BANDEAUX = 3000
+# jamais parcourus : le système, les journaux, les bases, la documentation
+BIB_EXCLUS = {
+    'proc', 'sys', 'dev', 'run', 'tmp', 'boot', 'lost+found', 'var/tmp', 'var/cache', 'var/log', 'var/lib/apt', 'var/lib/dpkg',
+    'var/lib/apk', 'var/lib/mysql', 'var/lib/postgresql', 'var/lib/redis', 'var/lib/valkey', 'var/lib/mongodb', 'var/lib/docker',
+    'usr/share/doc', 'usr/share/man', 'usr/share/info', 'usr/share/locale', 'usr/share/i18n', 'usr/share/zoneinfo', 'usr/include',
+    'usr/lib/locale', 'usr/share/nodejs',
+    # les outils de Node.js lui-même (npm, corepack, yarn) : livrés avec Node.js ou son image, ils ne sont pas l'application
+    'usr/local/lib/node_modules/npm', 'usr/local/lib/node_modules/corepack', 'usr/lib/node_modules/npm', 'usr/lib/node_modules/corepack',
+    'usr/local/lib/node_modules/yarn', 'usr/lib/node_modules/yarn',
+}
+# (lot 176) l'image officielle « node » livre Yarn 1 dans /opt/yarn-v<version> : un outil de l'image, jamais lancé par l'application
+RE_EXCLUS_NOM = {'opt': re.compile(r'^yarn-v[0-9.]+$')}
+BIB_NOMS_EXCLUS = {'.git', '.svn', '.hg', '.cache', '.npm', '.yarn', '.pnpm-store', '__pycache__'}
+RE_NOM_PAQUET = re.compile(r'^(?:@[a-z0-9][\w.~-]{0,100}/)?[a-z0-9][\w.~-]{0,100}$', re.I)
+RE_NOM_PHP = re.compile(r'^[a-z0-9][\w.-]{0,100}/[a-z0-9][\w.-]{0,100}$', re.I)
+RE_VERSION_BIB = re.compile(r'^v?([0-9][0-9A-Za-z.+~-]{0,63})$')
+# un commentaire « /*! … », « /** @license … » ou « //! » : un nom, puis sa version dans les 160 premiers caractères
+RE_BANDEAU = re.compile(rb'(?:/\*[*!]|//!)[ \t\r\n*]*(?:@license[ \t]+)?([A-Za-z@][\w@./+-]{1,40}(?:[ \t]+[A-Z][\w.-]{1,20})?)[ \t]*(?:[-:,|]|version[ \t]*:?)?[ \t]*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\b')
+BANDEAUX_SPECIAUX = (
+    # (lot 176) pdf.js l'écrit aussi en commentaire, sans guillemets : « * pdfjsVersion = 6.4.299 »
+    (re.compile(rb'pdfjsVersion\s*=\s*["\']?(\d+\.\d+\.\d+)'), 'pdfjs-dist'),
+    # (lot 176) SheetJS : « function make_xlsx_lib(e){e.version="0.20.3" »
+    (re.compile(rb'make_xlsx_lib\(\w+\)\{\w+\.version\s*=\s*["\'](\d+\.\d+\.\d+)'), 'xlsx'),
+    (re.compile(rb'TinyMCE version (\d+\.\d+\.\d+)'), 'tinymce'),
+    (re.compile(rb'//! moment\.js\s*//! version : (\d+\.\d+\.\d+)'), 'moment'),
+    (re.compile(rb'XLSX\.version\s*=\s*["\'](\d+\.\d+\.\d+)'), 'xlsx'),
+)
+# Nextcloud : « monfichier.js.license » liste les paquets inclus (« - nom » puis « - version: x »)
+RE_LICENCE_NC = re.compile(rb'^- ([@\w./-]{1,214})[ \t]*\r?\n[ \t]+- version: v?([0-9][0-9A-Za-z.+~-]{0,63})', re.M)
+
+
+def _chemin(rel, nom=''):
+    """Le chemin dans le conteneur (rel : relatif à sa racine), borné, sans caractère de contrôle."""
+    p = '/' + '/'.join(x for x in (rel, nom) if x)
+    p = re.sub(r'[\x00-\x1f\x7f]', '?', p)
+    return p if len(p) <= 200 else p[:96] + '…' + p[-96:]
+
+
+def _version(v):
+    m = RE_VERSION_BIB.match(str(v or '').strip())
+    return m.group(1) if m else ''
+
+
+def _lire(nom, dir_fd, maxi):
+    """Un fichier ORDINAIRE, sans suivre de lien (O_NOFOLLOW), lu jusqu'à maxi octets ; None sinon (ou s'il est plus gros)."""
+    try:
+        fd = os.open(nom, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0), dir_fd=dir_fd)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > maxi:
+            return None
+        morceaux = []
+        reste = st.st_size
+        while reste > 0:
+            b = os.read(fd, min(reste, 1 << 20))
+            if not b:
+                break
+            morceaux.append(b)
+            reste -= len(b)
+        return b''.join(morceaux)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def _json(nom, dir_fd, maxi):
+    b = _lire(nom, dir_fd, maxi)
+    if b is None:
+        return None
+    try:
+        return json.loads(b.decode('utf-8', 'replace'))
+    except ValueError:
+        return None
+
+
+class Inventaire:
+    """Ce qu'on trouve dans un conteneur : paquets (exacts), bandeaux (lus dans le code), empreintes (à reconnaître)."""
+
+    def __init__(self):
+        self.paquets = {}      # (eco, nom, version) -> [eco, nom, version, source, chemin]
+        self.bandeaux = {}     # (nom, version) -> [nom, version, chemin]
+        self.empreintes = {}   # sha256 -> [sha256, taille, chemin]
+
+    def paquet(self, eco, nom, version, source, chemin):
+        nom = str(nom or '').strip()
+        v = _version(version)
+        ok = RE_NOM_PAQUET.match(nom) if eco == 'npm' else RE_NOM_PHP.match(nom)
+        if not ok or not v or len(self.paquets) >= BIB_MAXI_PAQUETS:
+            return
+        if eco == 'Packagist':
+            nom = nom.lower()   # les noms composer ne distinguent pas la casse
+        self.paquets.setdefault((eco, nom, v), [eco, nom, v, source, chemin])
+
+    def bandeau(self, nom, version, chemin):
+        nom = re.sub(r'\s+', ' ', nom).strip()
+        if len(self.bandeaux) < BIB_MAXI_BANDEAUX and nom and version:
+            self.bandeaux.setdefault((nom, version), [nom, version, chemin])
+
+
+def _lire_verrou(j, inv, chemin):
+    """package-lock.json : les paquets de l'application, sans ceux du développement."""
+    if not isinstance(j, dict):
+        return
+    paquets = j.get('packages')
+    if isinstance(paquets, dict):                       # lockfileVersion 2 et 3
+        for cle, p in paquets.items():
+            if not cle or not isinstance(p, dict) or p.get('dev') is True or p.get('link') is True:
+                continue
+            nom = p.get('name') if isinstance(p.get('name'), str) else cle.rsplit('node_modules/', 1)[-1]
+            inv.paquet('npm', nom, p.get('version'), 'verrou', chemin)
+        return
+
+    def parcourir(deps):                                 # lockfileVersion 1
+        if not isinstance(deps, dict):
+            return
+        for nom, p in deps.items():
+            if isinstance(p, dict) and p.get('dev') is not True:
+                inv.paquet('npm', nom, p.get('version'), 'verrou', chemin)
+                parcourir(p.get('dependencies'))
+    parcourir(j.get('dependencies'))
+
+
+def _lire_composer(j, inv, chemin):
+    """vendor/composer/installed.json : les paquets PHP, sans ceux du développement."""
+    dev = set()
+    if isinstance(j, dict):
+        dev = {str(x).lower() for x in (j.get('dev-package-names') or []) if isinstance(x, str)}
+        liste = j.get('packages')
+    else:
+        liste = j
+    for p in liste if isinstance(liste, list) else []:
+        if isinstance(p, dict) and isinstance(p.get('name'), str) and p['name'].lower() not in dev:
+            inv.paquet('Packagist', p['name'], p.get('version'), 'composer', chemin)
+
+
+def _lire_js(nom, dir_fd, rel, inv):
+    """Un fichier JavaScript hors node_modules : ses bandeaux de licence ; sans bandeau, son empreinte."""
+    b = _lire(nom, dir_fd, BIB_MAXI_JS)
+    if b is None or len(b) < 200:
+        return
+    chemin = _chemin(rel, nom)
+    vus = False
+    for m in RE_BANDEAU.finditer(b):
+        inv.bandeau(m.group(1).decode('utf-8', 'replace'), m.group(2).decode('ascii', 'replace'), chemin)
+        vus = True
+    for rx, lib in BANDEAUX_SPECIAUX:
+        m = rx.search(b)
+        if m:
+            inv.bandeau(lib, m.group(1).decode('ascii', 'replace'), chemin)
+            vus = True
+    if not vus and len(b) >= 2048 and len(inv.empreintes) < BIB_MAXI_EMPREINTES:
+        h = hashlib.sha256(b).hexdigest()
+        inv.empreintes.setdefault(h, [h, len(b), chemin])
+
+
+def inventorier(racine_fd, delai=BIB_DELAI_S):
+    """Parcourt un système de fichiers (racine_fd : un dossier ouvert) SANS suivre de lien. Rend (Inventaire, entrées, partiel)."""
+    inv = Inventaire()
+    debut = time.monotonic()
+    entrees = 0
+    partiel = False
+    for rel, dossiers, fichiers, dfd in os.fwalk('.', dir_fd=racine_fd, follow_symlinks=False):
+        entrees += len(dossiers) + len(fichiers)
+        if entrees > BIB_MAXI_ENTREES or time.monotonic() - debut > delai:
+            partiel = True
+            dossiers[:] = []
+            break
+        r = rel[2:] if rel.startswith('./') else ('' if rel == '.' else rel)
+        # les données d'une instance Nextcloud (fichier « .ocdata ») : jamais parcourues
+        if '.ocdata' in fichiers:
+            dossiers[:] = []
+            continue
+        dossiers[:] = [d for d in dossiers if d not in BIB_NOMS_EXCLUS and (r + '/' + d if r else d) not in BIB_EXCLUS
+                       and not (r in RE_EXCLUS_NOM and RE_EXCLUS_NOM[r].match(d))]
+        morceaux = r.split('/') if r else []
+        if 'node_modules' in morceaux:
+            i = len(morceaux) - 1 - morceaux[::-1].index('node_modules')
+            reste = morceaux[i + 1:]
+            if not reste or (len(reste) == 1 and reste[0].startswith('@')):
+                continue                                  # node_modules, ou un @scope : on descend dans les paquets
+            if reste[0] == '.pnpm':                       # pnpm : node_modules/.pnpm/<nom>@<version>/node_modules/<nom>
+                if len(reste) == 2:
+                    dossiers[:] = ['node_modules'] if 'node_modules' in dossiers else []
+                elif len(reste) > 2:
+                    dossiers[:] = []
+                continue
+            if len(reste) == 1 or (len(reste) == 2 and reste[0].startswith('@')):
+                if 'package.json' in fichiers:
+                    p = _json('package.json', dfd, 1_000_000)
+                    if isinstance(p, dict):
+                        inv.paquet('npm', p.get('name'), p.get('version'), 'installe', _chemin(r))
+                dossiers[:] = ['node_modules'] if 'node_modules' in dossiers else []   # seulement ses propres dépendances
+                continue
+            dossiers[:] = []
+            continue
+        dans_vendor = 'vendor' in morceaux
+        for f in fichiers:
+            if f == 'package-lock.json' and not dans_vendor and 'node_modules' not in dossiers:
+                _lire_verrou(_json(f, dfd, BIB_MAXI_JSON), inv, _chemin(r, f))
+            elif f == 'installed.json' and r.endswith('vendor/composer'):
+                _lire_composer(_json(f, dfd, BIB_MAXI_JSON), inv, _chemin(r, f))
+            elif f.endswith(('.js', '.mjs', '.cjs')):
+                _lire_js(f, dfd, r, inv)
+            elif f.endswith('.LICENSE.txt'):
+                b = _lire(f, dfd, 2_000_000)
+                if b:
+                    for m in RE_BANDEAU.finditer(b):
+                        inv.bandeau(m.group(1).decode('utf-8', 'replace'), m.group(2).decode('ascii', 'replace'), _chemin(r, f))
+            elif f.endswith('.js.license'):
+                b = _lire(f, dfd, 2_000_000)
+                if b:
+                    for m in RE_LICENCE_NC.finditer(b):
+                        inv.paquet('npm', m.group(1).decode('utf-8', 'replace'), m.group(2).decode('ascii', 'replace'), 'licence', _chemin(r, f))
+    return inv, entrees, partiel
+
+
+def lire_bibliotheques(identifiant):
+    """Les bibliothèques d'un conteneur en marche, lues depuis l'hôte dans /proc/<pid>/root."""
+    res = {'paquets': [], 'bandeaux': [], 'empreintes': [], 'fichiers': 0, 'duree': 0, 'partiel': False, 'erreur': ''}
+    code, brut = lancer(['inspect', '--format', '{{.State.Pid}}', identifiant], delai=15, maxi=64)
+    try:
+        pid = int(brut.decode('ascii', 'replace').strip() or '0')
+    except ValueError:
+        pid = 0
+    if code != 0 or pid <= 0:
+        res['erreur'] = 'conteneur introuvable'
+        return res
+    try:
+        racine_fd = os.open(RACINE_PROC % pid, os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_CLOEXEC', 0))
+    except OSError:
+        res['erreur'] = 'système de fichiers illisible'
+        return res
+    debut = time.monotonic()
+    try:
+        inv, entrees, partiel = inventorier(racine_fd)
+    except OSError as e:
+        res['erreur'] = 'lecture interrompue (%s)' % e.__class__.__name__
+        return res
+    finally:
+        os.close(racine_fd)
+    res.update(paquets=sorted(inv.paquets.values()), bandeaux=sorted(inv.bandeaux.values()), empreintes=sorted(inv.empreintes.values(), key=lambda x: x[2]),
+               fichiers=entrees, duree=round(time.monotonic() - debut, 1), partiel=partiel)
+    return res
+
+
+def ecrire(chemin, doc):
+    """Écrit le fichier d'un coup (fichier temporaire puis renommage), lisible par Phare."""
+    dossier = os.path.dirname(chemin)
+    fd, temporaire = tempfile.mkstemp(prefix='.' + os.path.basename(chemin) + '.', dir=dossier)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(doc, f, ensure_ascii=True, separators=(',', ':'))
+        # (lot 277) les droits posés sur le fichier OUVERT, pas par son chemin : le dossier de données est aussi celui du
+        # conteneur, qui pourrait remplacer le temporaire par un lien vers un fichier de l'hôte entre l'écriture et le chmod
+        os.fchmod(f.fileno(), 0o644)
+    os.replace(temporaire, chemin)
+
+
+def lire_json(chemin):
+    """(lot 277) Relit un fichier JSON du dossier de données sans suivre de lien et sans bloquer sur autre chose qu'un
+    fichier ordinaire : le conteneur peut écrire dans ce dossier, ce script tourne en root sur l'hôte."""
+    fd = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0))
+    with os.fdopen(fd, 'r', encoding='utf-8') as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise OSError('pas un fichier ordinaire : ' + chemin)
+        return json.load(f)
+
+
+def ancienne_lecture_bib():
+    try:
+        doc = lire_json(SORTIE_BIB)   # (lot 277) sans suivre de lien
+        return {c['id']: c for c in doc.get('conteneurs', []) if isinstance(c, dict) and isinstance(c.get('id'), str)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def passe_bibliotheques(lignes, si_change, maintenant):
+    """(lot 175) Les bibliothèques des conteneurs en marche ; en « si-change », seulement les nouveaux ou recréés."""
+    avant = ancienne_lecture_bib() if si_change else None
+    if si_change and avant is None:
+        si_change = False
+    try:
+        os.nice(10)   # en douceur : le serveur sert d'abord ses applications
+    except OSError:
+        pass
+    conteneurs = []
+    relus = 0
+    for identifiant, nom, statut in lignes:
+        nom = nom.split(',')[0].strip()
+        if not re.match(r'^[0-9a-f]{12}$', identifiant) or not re.match(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$', nom):
+            continue
+        if si_change:
+            if identifiant in avant:
+                conteneurs.append(avant[identifiant])
+                continue
+            if pas_encore_pret(statut):
+                continue
+        r = lire_bibliotheques(identifiant)
+        relus += 1
+        r.update(nom=nom, id=identifiant, lu=maintenant)
+        conteneurs.append(r)
+    if si_change and not relus and not (set(avant) - {c['id'] for c in conteneurs}):
+        return 0
+    if not os.path.isdir(os.path.dirname(SORTIE_BIB)):
+        return 0
+    ecrire(SORTIE_BIB, {'lu': maintenant, 'hote': socket.gethostname(), 'version': 1, 'conteneurs': conteneurs})
+    print('bibliothèques : %d conteneurs, écrit dans %s' % (len(conteneurs), SORTIE_BIB))
+    for c in conteneurs:
+        print('  %-28s %5d paquets, %4d bandeaux, %5d empreintes, %7d entrées, %5.1f s%s%s' % (
+            c['nom'], len(c['paquets']), len(c['bandeaux']), len(c['empreintes']), c['fichiers'], c['duree'],
+            ' PARTIEL' if c['partiel'] else '', ' — ' + c['erreur'] if c['erreur'] else ''))
+    return relus
+
+
+# ------------------------------------------------------- (lot 178) compte rendu et inventaire des tâches de l'hôte ---
+# Réglages › Tâches planifiées de Phare : Phare, dans son conteneur, ne voit ni la crontab ni systemd. Ce lecteur, root et
+# lancé toutes les deux minutes, les lui décrit — SEULEMENT ce qui concerne Phare : les fichiers /etc/cron.d/phare-*, les
+# lignes qui citent « phare » dans les crontabs d'utilisateur, les services /etc/systemd/system/phare-*.service, et les
+# scripts que ces lignes lancent (taille, date). Et il écrit son propre compte rendu à chaque passage.
+CRON_D = '/etc/cron.d'
+CRONTABS = ('/var/spool/cron/crontabs', '/var/spool/cron')
+SYSTEMD = '/etc/systemd/system'
+RE_CRON_SYS = re.compile(r'^(@\w+|\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(\S+)\s+(.+)$')     # avec l'utilisateur (cron.d)
+RE_CRON_UTIL = re.compile(r'^(@\w+|\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(.+)$')            # crontab d'un utilisateur
+
+
+def maintenant_iso():
+    return datetime.datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def _lignes(chemin):
+    try:
+        if os.path.islink(chemin) or not os.path.isfile(chemin) or os.path.getsize(chemin) > 262144:
+            return []
+        with open(chemin, encoding='utf-8', errors='replace') as f:
+            return [x.strip() for x in f.read().splitlines()]
+    except OSError:
+        return []
+
+
+def _systemctl(*arguments):
+    outil = shutil.which('systemctl') or '/bin/systemctl'
+    try:
+        r = subprocess.run([outil] + list(arguments), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
+        return r.stdout.decode('utf-8', 'replace').strip()
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def _depuis_systemd(nom):
+    """L'heure où le service est devenu actif, en ISO (systemd récent : « @1764496761 » ; sinon le texte, sans fuseau)."""
+    t = _systemctl('show', '-p', 'ActiveEnterTimestamp', '--value', '--timestamp=unix', nom)
+    if t.startswith('@') and t[1:].isdigit():
+        return datetime.datetime.fromtimestamp(int(t[1:])).astimezone().isoformat(timespec='seconds')
+    t = _systemctl('show', '-p', 'ActiveEnterTimestamp', '--value', nom)
+    m = re.match(r'^\w{3} (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)', t)
+    if m:
+        return datetime.datetime.strptime(m.group(1), '%Y-%m-%d %H:%M:%S').astimezone().isoformat(timespec='seconds')
+    return ''
+
+
+def inventaire_hote():
+    taches = []
+    for f in sorted(glob.glob(os.path.join(CRON_D, 'phare-*'))):
+        for l in _lignes(f):
+            if not l or l.startswith('#') or re.match(r'^[A-Za-z_][A-Za-z0-9_]*=', l):
+                continue
+            m = RE_CRON_SYS.match(l)
+            if m:
+                taches.append({'source': f, 'utilisateur': m.group(2)[:40], 'planif': m.group(1)[:60], 'commande': m.group(3)[:300]})
+    for d in CRONTABS:
+        if not os.path.isdir(d):
+            continue
+        for u in sorted(os.listdir(d)):
+            if not re.match(r'^[A-Za-z0-9_.-]{1,40}$', u):
+                continue
+            for l in _lignes(os.path.join(d, u)):
+                if not l or l.startswith('#') or 'phare' not in l.lower():
+                    continue
+                m = RE_CRON_UTIL.match(l)
+                if m:
+                    taches.append({'source': 'crontab de ' + u, 'utilisateur': u, 'planif': m.group(1)[:60], 'commande': m.group(2)[:300]})
+    services = []
+    for f in sorted(glob.glob(os.path.join(SYSTEMD, 'phare-*.service'))):
+        nom = os.path.basename(f)
+        desc = next((l.split('=', 1)[1].strip() for l in _lignes(f) if l.startswith('Description=')), '')
+        services.append({'nom': nom, 'description': desc[:160], 'actif': _systemctl('is-active', nom)[:20],
+                         'demarrage': _systemctl('is-enabled', nom)[:20], 'depuis': _depuis_systemd(nom)})
+    scripts, vus = [], set()
+    for t in taches:
+        for p in re.findall(r'(/[\w./-]+)', t['commande']):
+            if p in vus or len(scripts) >= 20:
+                continue
+            vus.add(p)
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                scripts.append({'chemin': p, 'taille': st.st_size,
+                                'modifie': datetime.datetime.fromtimestamp(st.st_mtime).astimezone().isoformat(timespec='seconds')})
+    return {'lu': maintenant_iso(), 'hote': socket.gethostname(), 'taches': taches, 'services': services, 'scripts': scripts}
+
+
+def ecrire_compte_rendu(mode, debut, debut_iso, code, message, cadence_s=None, base_s=None):
+    """Le compte rendu de CE passage, à côté de celui de l'autre mode (complet / si-change)."""
+    chemin = os.path.join(os.path.dirname(SORTIE), 'tache-phare-versions-conteneurs.json')
+    try:
+        doc = lire_json(chemin)   # (lot 277) sans suivre de lien
+        if not isinstance(doc, dict):
+            doc = {}
+    except (OSError, ValueError):
+        doc = {}
+    doc['id'] = 'phare-versions-conteneurs'
+    doc['hote'] = socket.gethostname()
+    cr = {'debut': debut_iso, 'fin': maintenant_iso(), 'dureeMs': int((time.time() - debut) * 1000), 'code': int(code), 'message': str(message)[:300]}
+    if cadence_s:                                # (ADRIA, 09/12) la fréquence appliquée : Phare sait qu'elle est réglable
+        cr['cadence'], cr['base'] = int(cadence_s), int(base_s)
+    doc['complet' if mode == 'complet' else 'siChange'] = cr
+    ecrire(chemin, doc)
+
+
+# (ADRIA, 09/12) LA FRÉQUENCE réglée dans Phare (Réglages › Tâches planifiées) : la crontab passe à son rythme de base (le
+# passage complet toutes les heures à :17, le « si-change » toutes les deux minutes) et le script saute les passages en
+# trop. donnees/cadence-versions et donnees/cadence-versions-si : un nombre de secondes écrit par Phare ; absent ou
+# illisible, la fréquence d'origine (six heures, deux minutes).
+CADENCES = {'complet': ('cadence-versions', 6 * 3600, 3600), 'si-change': ('cadence-versions-si', 120, 120)}
+
+
+def cadence(mode):
+    """(secondes voulues, rythme de base) pour ce mode."""
+    fichier, defaut, base = CADENCES[mode]
+    c = defaut
+    try:
+        with open(os.path.join(os.path.dirname(SORTIE), fichier), encoding='ascii', errors='replace') as f:
+            brut = f.read(16).strip()
+        if brut.isdigit() and len(brut) <= 7:
+            c = int(brut)
+    except OSError:
+        pass
+    return max(base, min(c, 7 * 86400)), base
+
+
+def trop_tot(mode, c):
+    """Le dernier passage de ce mode a fini il y a moins que la fréquence voulue (moins une marge pour l'horloge de cron)."""
+    marge = 120 if mode == 'complet' else 20
+    try:
+        with open(os.path.join(os.path.dirname(SORTIE), 'tache-phare-versions-conteneurs.json'), encoding='utf-8') as f:
+            fin = json.load(f)['complet' if mode == 'complet' else 'siChange']['fin']
+        ecoule = time.time() - datetime.datetime.fromisoformat(fin).timestamp()
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return 0 <= ecoule < c - marge
+
+
+RE_DEMARRE = re.compile(r'^Up (\d+) seconds?\b')
+
+
+def pas_encore_pret(statut):
+    """(lot 150) un conteneur qui démarre : relu au passage suivant, quand ses programmes répondent."""
+    return ('health: starting' in statut) or statut.startswith('Up Less than') or bool(RE_DEMARRE.match(statut) and int(RE_DEMARRE.match(statut).group(1)) < 30)
+
+
+def ancienne_lecture():
+    """La dernière lecture écrite : { id -> entrée }, ou None si elle manque ou est illisible."""
+    try:
+        doc = lire_json(SORTIE)   # (lot 277) sans suivre de lien
+        return {c['id']: c for c in doc.get('conteneurs', []) if isinstance(c, dict) and isinstance(c.get('id'), str)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def main():
+    if os.geteuid() != 0:
+        print('à lancer en root (sudo)', file=sys.stderr)
+        return 1
+    mode = 'si-change' if '--si-change' in sys.argv[1:] else 'complet'
+    # (ADRIA, 09/12) pas encore l'heure (fréquence réglée dans Phare) : rien d'autre que l'inventaire des tâches, tenu à
+    # jour toutes les deux minutes par le « si-change » (Phare y lit la crontab). « --maintenant » passe outre.
+    cad, base = cadence(mode)
+    if cad > base and '--maintenant' not in sys.argv[1:] and trop_tot(mode, cad):
+        if mode == 'si-change' and os.path.isdir(os.path.dirname(SORTIE)):
+            try:
+                ecrire(os.path.join(os.path.dirname(SORTIE), 'taches-hote.json'), inventaire_hote())
+            except OSError:
+                pass
+        return 0
+    # (lot 150) un seul passage à la fois (le passage complet des six heures et ceux des deux minutes peuvent se croiser)
+    verrou = open(VERROU, 'w')
+    try:
+        fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+    # (lot 178) chaque passage laisse son compte rendu et l'inventaire des tâches de l'hôte, même en échec
+    debut, debut_iso, compte, code = time.time(), maintenant_iso(), {'message': ''}, 1
+    try:
+        code = passage(compte)
+    except Exception as e:                       # l'imprévu : dit dans le compte rendu, puis relevé tel quel
+        compte['message'] = 'erreur imprévue : ' + e.__class__.__name__
+        raise
+    finally:
+        if os.path.isdir(os.path.dirname(SORTIE)):
+            try:
+                ecrire_compte_rendu(mode, debut, debut_iso, code, compte['message'], cad, base)
+            except OSError:
+                pass
+            try:
+                ecrire(os.path.join(os.path.dirname(SORTIE), 'taches-hote.json'), inventaire_hote())
+            except OSError:
+                pass
+    return code
+
+
+def passage(compte):
+    si_change = '--si-change' in sys.argv[1:]
+    code, brut = lancer(['ps', '--format', '{{.ID}}\t{{.Names}}\t{{.Status}}'], delai=20, maxi=65536)
+    lignes = [x.split('\t') for x in brut.decode('utf-8', 'replace').splitlines() if x.count('\t') >= 2]
+    if code != 0 or not lignes:
+        # Docker ne répond pas : on n'écrit rien, l'ancien fichier vieillit et Phare le dit
+        print('docker ps ne répond pas : rien écrit', file=sys.stderr)
+        compte['message'] = 'docker ps ne répond pas : rien lu'
+        return 1
+    avant = ancienne_lecture() if si_change else None
+    if si_change and avant is None:
+        si_change = False   # pas de lecture à compléter : tout lire
+    maintenant = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
+    conteneurs = []
+    relus = 0
+    for identifiant, nom, statut in lignes:
+        nom = nom.split(',')[0].strip()
+        if not re.match(r'^[0-9a-f]{12}$', identifiant) or not re.match(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$', nom):
+            continue
+        if si_change:
+            if identifiant in avant:
+                conteneurs.append(avant[identifiant])   # déjà lu : tel quel
+                continue
+            if pas_encore_pret(statut):
+                continue                                # relu au passage suivant (il manque encore à la lecture)
+        r = lire_conteneur(identifiant)
+        relus += 1
+        conteneurs.append({'nom': nom, 'id': identifiant, 'os': r['os'], 'osv': r['osv'], 'logiciels': r['logiciels'], 'distro': r['distro'], 'erreur': r['erreur'], 'lu': maintenant,
+                           'construite': image_construite(identifiant)})   # (ADRIA) image faite ici (sans empreinte de registre)
+    rien_de_neuf = False
+    if si_change:
+        partis = set(avant) - {c['id'] for c in conteneurs}
+        rien_de_neuf = not relus and not partis          # le fichier des versions n'est pas touché
+    if not rien_de_neuf:
+        _, v = lancer(['version', '--format', '{{.Server.Version}}'], delai=10)
+        moteur = v.decode('utf-8', 'replace').strip()
+        doc = {'lu': maintenant, 'hote': socket.gethostname(),
+               'docker': moteur if re.match(r'^[0-9][0-9A-Za-z.+~_-]{0,39}$', moteur) else '', 'conteneurs': conteneurs}
+        dossier = os.path.dirname(SORTIE)
+        if not os.path.isdir(dossier):
+            print('dossier absent : ' + dossier, file=sys.stderr)
+            compte['message'] = 'dossier de données de Phare absent'
+            return 1
+        ecrire(SORTIE, doc)
+        avec = sum(1 for c in conteneurs if c['logiciels'] or c['os'])
+        print('%d conteneurs lus, %d avec des versions ; écrit dans %s' % (len(conteneurs), avec, SORTIE))
+        for c in conteneurs:
+            print('  %-28s %s %s  %s' % (c['nom'], c['os'] or '-', c['osv'], ', '.join(k + ' ' + x + (' [' + c['distro'][k] + ']' if k in c['distro'] else '') for k, x in c['logiciels'].items()) or c['erreur'] or 'rien de connu'))
+    # (lot 175) puis les bibliothèques (leur propre fichier, leur propre « si-change »)
+    relus_bib = 0
+    if '--sans-bibliotheques' not in sys.argv[1:]:
+        relus_bib = passe_bibliotheques(lignes, '--si-change' in sys.argv[1:], maintenant) or 0
+    if rien_de_neuf and not relus_bib:
+        compte['message'] = 'rien de neuf (%d conteneurs en marche)' % len(lignes)
+    else:
+        compte['message'] = '%d conteneur%s relu%s sur %d%s' % (relus, 's' if relus > 1 else '', 's' if relus > 1 else '', len(lignes),
+                                                              (', bibliothèques de %d' % relus_bib) if relus_bib else '')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

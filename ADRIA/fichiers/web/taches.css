@@ -1,0 +1,100 @@
+/* (lot 178) Réglages › Tâches planifiées (taches.js) : en-tête (comptes, bascule A/B), A « par machine », B « tableau ». */
+.tc-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 4px 0 14px; }
+.tc-chiffres { display: flex; flex-wrap: wrap; gap: 6px; }
+.tc-chiffre { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--bord); background: var(--fond-carte); font-size: 12.5px; color: var(--texte-doux); }
+.tc-chiffre[data-r="erreur"] { border-color: var(--etat-critique); color: var(--etat-critique); font-weight: 600; }
+.tc-chiffre[data-r="retard"] { border-color: var(--etat-alerte); color: var(--etat-alerte); font-weight: 600; }
+.tc-bascule { margin-left: auto; display: inline-flex; border: 1px solid var(--bord-fort); border-radius: 9px; overflow: hidden; }
+.tc-bascule button { padding: 6px 12px; border: 0; background: var(--fond-carte); color: var(--texte-doux); font: inherit; font-size: 13px; cursor: pointer; }
+.tc-bascule button + button { border-left: 1px solid var(--bord-fort); }
+.tc-bascule button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--fond-carte)); color: var(--texte); font-weight: 600; }
+.tc-bascule button:focus-visible, .tc-filtres button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tc-lu { font-size: 12px; color: var(--texte-faible); }
+
+/* la pastille d'un résultat : rond vert, octogone rouge, carré orange, cercle vide (en attente, inactif) */
+.tc-pastille { flex: none; display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--etat-inconnu); }
+.tc-pastille[data-r="ok"] { background: var(--etat-ok); }
+.tc-pastille[data-r="erreur"] { background: var(--etat-critique); border-radius: 0; clip-path: var(--forme-critique); width: 12px; height: 12px; }
+.tc-pastille[data-r="retard"] { background: var(--etat-alerte); border-radius: 2px; }
+.tc-pastille[data-r="attente"], .tc-pastille[data-r="inactif"] { background: transparent; border: 2px solid var(--texte-faible); width: 10px; height: 10px; }
+.tc-pastille[data-r="inactif"] { opacity: .55; }
+.tc-pastille[data-r="encours"] { background: var(--accent); animation: tc-bat 1.2s ease-in-out infinite; }
+@keyframes tc-bat { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .tc-pastille[data-r="encours"] { animation: none; } }
+
+/* A — par machine */
+.tc-groupe { margin: 0 0 18px; }
+.tc-groupe h4 { margin: 0 0 4px; font-size: 14.5px; }
+.tc-note { margin: 0 0 8px; font-size: 12.5px; color: var(--texte-faible); }
+.tc-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.tc-tache { border: 1px solid var(--bord); border-left: 3px solid var(--etat-ok); border-radius: 9px; background: var(--fond-carte); }
+.tc-tache[data-r="erreur"] { border-left-color: var(--etat-critique); }
+.tc-tache[data-r="retard"] { border-left-color: var(--etat-alerte); }
+.tc-tache[data-r="attente"], .tc-tache[data-r="inconnu"], .tc-tache[data-r="inactif"] { border-left-color: var(--bord-fort); }
+.tc-tache[data-r="encours"] { border-left-color: var(--accent); }
+.tc-tache > details > summary { display: grid; gap: 3px; padding: 8px 12px; cursor: pointer; list-style: none; }
+.tc-tache > details > summary::-webkit-details-marker { display: none; }
+.tc-tache > details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+.tc-l1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.tc-l1 strong { font-size: 13.5px; font-weight: 600; }
+.tc-quand { margin-left: auto; font-size: 12px; color: var(--texte-doux); }
+.tc-l2 { display: flex; flex-wrap: wrap; gap: 2px 14px; padding-left: 19px; font-size: 12.5px; color: var(--texte-doux); min-width: 0; }
+.tc-res { min-width: 0; overflow-wrap: anywhere; }
+.tc-tache[data-r="erreur"] .tc-res { color: var(--etat-critique); font-weight: 600; }
+.tc-tache[data-r="retard"] .tc-res { color: var(--etat-alerte); font-weight: 600; }
+.tc-pro { color: var(--texte-faible); }
+.tc-scripts { margin: 8px 0 0; font-size: 12px; color: var(--texte-faible); overflow-wrap: anywhere; }
+.tc-vide { padding: 8px 12px; font-size: 12.5px; color: var(--texte-faible); }
+
+/* le détail déplié */
+.tc-detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; padding: 4px 12px 10px 31px; font-size: 12.5px; }
+.tc-detail dt { color: var(--texte-faible); }
+.tc-detail dd { margin: 0; color: var(--texte); overflow-wrap: anywhere; }
+.tc-mono { font-family: var(--police-mono, Consolas, "Cascadia Mono", monospace); font-size: 12px; }
+
+/* B — tableau */
+.tc-filtres { display: inline-flex; gap: 6px; margin: 0 0 10px; }
+.tc-filtres button { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--bord-fort); background: var(--fond-carte); color: var(--texte-doux); font: inherit; font-size: 12.5px; cursor: pointer; }
+.tc-filtres button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--fond-carte)); color: var(--texte); font-weight: 600; }
+.tc-filtres button:disabled { opacity: .5; cursor: default; }
+.tc-cadre { overflow: auto; max-height: 70vh; border: 1px solid var(--bord); border-radius: 10px; background: var(--fond-carte); }
+.tc-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tc-table th { position: sticky; top: 0; z-index: 1; text-align: left; padding: 7px 10px; background: var(--fond-doux); color: var(--texte-faible); font-weight: 700; font-size: 11.5px; letter-spacing: .03em; text-transform: uppercase; border-bottom: 1px solid var(--bord); white-space: nowrap; }
+.tc-table td { padding: 6px 10px; border-bottom: 1px solid var(--bord); vertical-align: top; }
+.tc-ligne { cursor: pointer; }
+.tc-ligne:hover { background: var(--fond-doux); }
+.tc-ligne:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tc-ligne[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 7%, var(--fond-carte)); }
+.tc-nom { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.tc-ou { color: var(--texte-faible); white-space: nowrap; }
+.tc-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tc-ligne[data-r="erreur"] .tc-res { color: var(--etat-critique); font-weight: 700; }
+.tc-ligne[data-r="retard"] .tc-res { color: var(--etat-alerte); font-weight: 700; }
+.tc-sous td { background: var(--fond-doux); }
+.tc-sous .tc-detail { padding-left: 10px; }
+.tc-msg { margin: 2px 0 6px; font-size: 12.5px; }
+@media (max-width: 700px) { .tc-bascule { margin-left: 0; } .tc-quand { margin-left: 0; flex-basis: 100%; } .tc-l2 { padding-left: 0; } .tc-detail { padding-left: 12px; grid-template-columns: 1fr; } }
+
+/* (ADRIA, 09/12) la fréquence d'une tâche, changée ici : le bouton « Modifier » et son formulaire */
+.tc-modif { padding: 1px 8px; border: 1px solid var(--bord-fort); border-radius: 999px; background: var(--fond-carte); color: var(--texte-doux); font: inherit; font-size: 11.5px; cursor: pointer; }
+.tc-modif:hover { border-color: var(--accent); color: var(--texte); }
+.tc-modif:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tc-q .tc-modif { margin-left: 8px; }
+.tc-edit { margin: 0; padding: 8px 12px 10px 31px; border-top: 1px dashed var(--bord); font-size: 12.5px; }
+.tc-sous .tc-edit { padding-left: 10px; border-top: 0; }
+.tc-edit-l1 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tc-edit input { width: 7.5em; padding: 4px 6px; border: 1px solid var(--bord-fort); border-radius: 6px; background: var(--fond-carte); color: var(--texte); font: inherit; }
+.tc-edit select { padding: 4px 6px; border: 1px solid var(--bord-fort); border-radius: 6px; background: var(--fond-carte); color: var(--texte); font: inherit; }
+.tc-edit input:focus-visible, .tc-edit select:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.tc-btn { padding: 4px 12px; border: 1px solid var(--bord-fort); border-radius: 7px; background: var(--fond-carte); color: var(--texte); font: inherit; cursor: pointer; }
+.tc-btn-ok { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+.tc-btn:disabled { opacity: .55; cursor: default; }
+.tc-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tc-edit-aide { margin: 6px 0 0; color: var(--texte-faible); }
+.tc-edit-err { margin: 4px 0 0; color: var(--etat-critique); font-weight: 600; }
+.tc-edit-err:empty { display: none; }
+
+/* (lot 277) les boutons qu'une tâche propose (le certificat du contrôleur UniFi à accepter) */
+.tc-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 6px 0 10px 34px; }
+.tc-actions .tc-note { margin: 0; }
+@media (max-width: 720px) { .tc-actions { margin-left: 12px; } }

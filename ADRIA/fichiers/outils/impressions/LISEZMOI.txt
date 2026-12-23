@@ -1,0 +1,46 @@
+﻿Phare — impressions par personne (serveur d'impression)
+=====================================================
+
+Ce que ça fait
+  Sur le serveur d'impression (à l'ADRIA : SRV-IMPRESSION, d'où les imprimantes sont déployées par GPO), une tâche
+  « Phare - impressions » (compte SYSTEM, toutes les 15 minutes) lit le journal Windows des impressions
+  (Microsoft-Windows-PrintService/Operational, événement 307 : une impression terminée) et envoie à Phare, en HTTPS,
+  les impressions nouvelles depuis le dernier envoi.
+
+  Par impression, seuls partent : la date, le compte de la personne, la file et le nombre de pages. Ni le titre du
+  document, ni le poste. Phare n'en garde que le cumul par jour, par file et par personne, pendant 400 jours.
+
+  Dans Phare : fiche de l'imprimante, carte « Impressions par personne » — une barre par jour (par mois sur un an)
+  empilée par personne (les cinq qui impriment le plus, les autres en gris ; le détail au survol), puis le classement
+  (pages, impressions, part des pages). Périodes : 7 jours, 30 jours, 1 an. Visible seulement une fois connecté.
+  Une file est rattachée à l'imprimante par l'adresse IP de son port.
+
+  Compter les impressions par personne, c'est un suivi de l'activité des salariés : la CNIL demande qu'ils en soient
+  informés.
+
+Le dossier
+  Installer-Phare-Impressions.ps1   l'installeur (à lancer sur le serveur d'impression)
+  Phare-Impressions.ps1             le script d'envoi (copié par l'installeur)
+  phare-taches-jeton.txt            le jeton : LE MÊME que pour les tâches planifiées (à ajouter, secret)
+
+Installer
+  1. Mettre les deux scripts dans le même dossier que phare-taches-jeton.txt — par exemple le partage des tâches
+     planifiées, \\SRV-AD\NETLOGON\phare-taches.
+  2. Sur SRV-IMPRESSION, PowerShell en administrateur :
+       powershell -ExecutionPolicy Bypass -File \\SRV-AD\NETLOGON\phare-taches\Installer-Phare-Impressions.ps1
+     Il active le journal des impressions (50 Mo), pose la tâche et fait un premier envoi. Il doit finir par une ligne
+     « [ok] … envoyées à Phare ».
+  Les impressions sont comptées à partir de là : le journal était désactivé, il n'y a pas d'historique avant.
+
+Vérifier sur le serveur
+  Le dernier envoi :   Get-Content "C:\Program Files\Phare\impressions\phare-impressions-dernier.txt"
+  Sans rien envoyer :  powershell -ExecutionPolicy Bypass -File "C:\Program Files\Phare\impressions\Phare-Impressions.ps1" -Essai
+  Le journal de l'installeur : C:\Windows\Temp\phare-impressions-installation.log
+
+Retirer
+  powershell -ExecutionPolicy Bypass -File Installer-Phare-Impressions.ps1 -Desinstaller
+  (le journal des impressions reste activé ; pour le couper : wevtutil sl Microsoft-Windows-PrintService/Operational /e:false)
+
+Côté Phare (srv-docker)
+  Pas de réglage en plus : la réception utilise la section « tachesServeurs » de config.json (actif, jeton, sources).
+  Les envois sont rangés dans donnees/impressions/<adresse du serveur>.json.

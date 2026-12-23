@@ -1,0 +1,1343 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phare — supervision</title>
+<!-- l'icône des onglets : le phare du logo, simplifié pour 16 à 32 px (02/11) -->
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="recherche.css">
+<link rel="stylesheet" href="incidents.css">
+<link rel="stylesheet" href="accueil.css">
+<link rel="stylesheet" href="bonjour.css">
+<link rel="stylesheet" href="carte-geo.css">
+<link rel="stylesheet" href="plan.css">
+<link rel="stylesheet" href="tele.css">
+<link rel="stylesheet" href="connexion.css">
+<link rel="stylesheet" href="securite.css">
+<link rel="stylesheet" href="services.css">
+<link rel="stylesheet" href="colonnes.css">
+<link rel="stylesheet" href="assistant.css">
+<link rel="stylesheet" href="taches.css">
+<link rel="stylesheet" href="wifi.css">
+<link rel="stylesheet" href="branchements.css">
+<link rel="stylesheet" href="hyperviseurs.css">
+<link rel="stylesheet" href="conso.css">
+</head>
+<body>
+<!-- Menu à gauche plutôt que bandeau d'onglets : la place d'y nommer chaque vue,
+     d'y montrer le nombre d'alertes, et de garder les outils sous la main.
+     Sur un téléphone, il redevient une barre en haut (accueil.css). -->
+<div class="appli">
+<nav class="rail" aria-label="Navigation principale">
+  <!-- (lot 129, « restyliser le menu : nouveau logo, nouvel affichage » ; choisi sur maquettes : « A — Nuit », blanc en
+       thème clair) le phare blanc sur un carré indigo-violet, son faisceau qui pulse ; la recherche en champ sous le logo ;
+       les onglets sous « Surveiller » et « Explorer » ; Mode télé, Thème et Couleurs en trois tuiles -->
+  <div class="marque">
+    <svg class="logo logo-carre" viewBox="0 0 40 40" aria-hidden="true">
+      <defs><linearGradient id="logoDegrade" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5563f0"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+      <rect width="40" height="40" rx="11" fill="url(#logoDegrade)"/>
+      <path class="logo-rayon" d="M22.6 13.6L38 8.2v11z" fill="#fff"/>
+      <path d="M16.3 11.8a3.7 3.7 0 0 1 7.4 0z" fill="#fff"/>
+      <rect x="16.7" y="11.8" width="6.6" height="3.9" rx=".8" fill="#ffe7a3"/>
+      <rect x="15" y="15.7" width="10" height="1.9" rx=".95" fill="#fff"/>
+      <path d="M16.7 17.6h6.6l1.9 14.6H14.8z" fill="#fff"/>
+      <path d="M16.15 21.8h7.7l.45 3.4h-8.6z" fill="url(#logoDegrade)"/>
+      <rect x="11" y="32.2" width="18" height="2.3" rx="1.15" fill="#fff"/>
+    </svg>
+    <div class="titres">
+      <span class="mot-phare">Phare</span>
+      <span class="sous">Supervision réseau</span>
+      <span class="org-nom" id="orgNom">Phare</span>
+    </div>
+  </div>
+
+  <!-- Recherche globale (Ctrl+K ou « / ») : une machine, une adresse, une MAC,
+       un site, une alerte ou une action, depuis n'importe quel écran. -->
+  <button class="bouton-txt" id="btnRecherche" type="button" aria-haspopup="dialog" aria-expanded="false"
+          aria-keyshortcuts="Control+K /" title="Rechercher une machine, une adresse, un site, une alerte ou une action (Ctrl+K ou /)">
+    <span class="bt-ic" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg></span>
+    <span class="bt-lib">Rechercher</span>
+    <kbd class="bt-kbd" aria-hidden="true">Ctrl K</kbd>
+  </button>
+
+  <div class="etat-global" id="etatGlobal" data-etat="inconnu">
+    <span class="pastille" aria-hidden="true"></span>
+    <span class="libelle">Connexion…</span>
+  </div>
+
+  <div class="vues">
+    <div class="r-section" aria-hidden="true">Surveiller</div>
+    <button class="onglet actif" data-vue="ensemble" type="button">
+      <svg class="o-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>
+      <span class="o-lib">Vue d'ensemble</span><span class="o-court">Accueil</span>
+    </button>
+    <button class="onglet" data-vue="alertes" type="button">
+      <svg class="o-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>
+      <span class="o-lib">Alertes</span><span class="o-court">Alertes</span>
+      <span class="o-badge" id="badgeAlertes" hidden></span>
+    </button>
+    <button class="onglet" data-vue="machines" type="button">
+      <svg class="o-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
+      <span class="o-lib">Machines</span><span class="o-court">Machines</span>
+    </button>
+    <button class="onglet" data-vue="securite" type="button">
+      <svg class="o-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.6-7 10-4-1.4-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+      <span class="o-lib">Sécurité</span><span class="o-court">Sécurité</span>
+      <span class="o-badge" id="badgeSecurite" hidden></span>
+    </button>
+    <!-- (13/11) les pannes des services en ligne : Microsoft 365, TeamViewer… (services.js) -->
+    <button class="onglet" data-vue="services" type="button">
+      <svg class="o-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5a4.5 4.5 0 0 1-.7-8.95A6 6 0 0 1 17.8 8.6 4.95 4.95 0 0 1 17.5 18.5z"/><path d="M8.5 14h2l1.2-2.4 1.6 4.4 1.2-2h1.5"/></svg>
+      <span class="o-lib">Services en ligne</span><span class="o-court">Services</span>
+      <span class="o-badge" id="badgeServices" hidden></span>
+    </button>
+    <div class="r-section" aria-hidden="true">Explorer</div>
+    <button class="onglet" data-vue="carte" type="button">
+      <svg class="o-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M6.5 6.5l3.4 3.4M17.5 6.5l-3.4 3.4M6.5 17.5l3.4-3.4M17.5 17.5l-3.4-3.4"/></svg>
+      <span class="o-lib">Carte du réseau</span><span class="o-court">Carte</span>
+    </button>
+    <button class="onglet" data-vue="releve" type="button">
+      <svg class="o-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/></svg>
+      <span class="o-lib">Relevé réseau</span><span class="o-court">Relevé</span>
+    </button>
+    <!-- (lot 243) comment lire Phare : plans, surveillance, étoile, logo du routeur, fonctionnement général -->
+    <button class="onglet" data-vue="aide" type="button">
+      <svg class="o-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9"/><path d="M12 17h.01"/></svg>
+      <span class="o-lib">Aide</span><span class="o-court">Aide</span>
+    </button>
+  </div>
+
+  <div class="rail-espace"></div>
+
+  <!-- Les outils ont la même allure que les onglets du dessus : un pictogramme,
+       un libellé et, à droite, la valeur du réglage (« clair », « standard »,
+       « en pause »). Un réglage n'est pas un onglet : il ne se remplit plus de
+       couleur comme s'il était la page ouverte. -->
+  <div class="outils" role="group" aria-label="Outils">
+
+    <!-- La découverte balaye tout le parc : on doit pouvoir l'arrêter d'un clic
+         pendant une intervention, sans arrêter la surveillance ni Phare. -->
+    <button class="bouton-txt" id="btnDecouverte" type="button" aria-pressed="false">
+      <span class="bt-ic" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/></svg></span>
+      <span class="bt-lib">Découverte</span>
+      <span class="bt-val">active</span>
+    </button>
+
+    <!-- Connexion par l'annuaire : visible seulement si elle est activée. Le
+         bouton dit qui est connecté ; un clic propose de se déconnecter. -->
+    <button class="bouton-txt" id="btnCompte" type="button" hidden>
+      <span class="bt-ic" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>
+      <span class="bt-lib">Se connecter</span>
+    </button>
+  </div>
+
+  <!-- (lot 129) l'affichage en trois tuiles : un pictogramme et l'état du réglage (« Clair », « Standard ») ; le nom du
+       réglage reste lu par les lecteurs d'écran -->
+  <div class="r-reglages" role="group" aria-label="Affichage">
+    <!-- Mode télé : l'essentiel sur un seul écran, lisible de loin (tele.js).
+         Aussi par l'adresse ?tele=1, pour une télé qui ouvre Phare toute seule. -->
+    <button class="bouton-txt" id="btnTele" type="button" title="Afficher Phare sur une télé : grand, sombre, sans défilement (Échap pour sortir)">
+      <span class="bt-ic" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
+      <span class="bt-lib">Mode télé</span>
+    </button>
+
+    <!-- Chaque bouton dit dans quel état il est : l'ancien thème affichait
+         toujours le même pictogramme, impossible de savoir où l'on en était. -->
+    <button class="bouton-txt" id="btnTheme" type="button">
+      <span class="bt-ic" aria-hidden="true"></span>
+      <span class="bt-lib">Thème</span>
+      <span class="bt-val">auto</span>
+    </button>
+    <button class="bouton-txt" id="btnCouleurs" type="button" aria-pressed="false">
+      <span class="bt-ic" aria-hidden="true"></span>
+      <span class="bt-lib">Couleurs</span>
+      <span class="bt-val">standard</span>
+    </button>
+  </div>
+  <!-- l'horloge et le pouls (un battement à chaque état reçu) : la preuve que
+       l'écran est vivant, visible depuis toutes les vues -->
+  <!-- (lot 123) le lien « Nouvelle interface » est parti avec elle -->
+  <div class="rail-pied"><span class="pouls" id="pouls" title="Rafraîchissement"></span><span class="horloge" id="horloge">--:--:--</span></div>
+</nav>
+
+<main class="page" id="page" hidden>
+  <div id="vueEnsemble" class="accueil">
+  <!-- Vue d'ensemble (refonte du 12/11/2026, sa demande : « tu vois comment
+       améliorer la vue d'ensemble ? … vas-y, fais tout »). Mesuré avant : 4,6
+       écrans de haut à 1080p, « À traiter » sous la ligne de flottaison, les
+       mêmes informations deux ou trois fois. Maintenant, du plus pressé au
+       moins pressé : 1. l'état du moment (une phrase, cinq tuiles) ; 2. la carte
+       des sites et ce qu'il faut traiter, côte à côte ; 3. le suivi rapproché,
+       en bandeau ; 4. ce qui vient (échéances datées, tendance sur 30 jours) ;
+       5. la santé de l'infrastructure et le journal ; 6. le parc, en onglets —
+       chaque information une seule fois. Les identifiants que remplissent
+       app.js et accueil.js sont conservés ; la télé emprunte toujours
+       #bilanSites, #bilanServeurs et #alertesUne. -->
+  <header class="ac-tete">
+    <div class="ac-titre">
+      <h1>Vue d'ensemble</h1>
+      <p class="ac-date" id="acDate"></p>
+    </div>
+    <!-- la situation en une phrase : ce qui ne va pas, le plus grave d'abord -->
+    <p class="ve-phrase" id="vePhrase" data-etat="inconnu" role="status"><span class="ve-ph-g" aria-hidden="true">…</span><span class="ve-ph-t">Lecture en cours…</span></p>
+  </header>
+
+  <!-- 1. MAINTENANT : sites, serveurs, datacenters, Wi-Fi, depuis 24 heures -->
+  <section class="entete-etat ve-tuiles" aria-label="L'état du moment">
+    <article class="bilan" id="bilanSites" data-etat="inconnu">
+      <div class="bi-anneau" id="biAnneauSites"></div>
+      <div class="bi-textes">
+        <span class="bi-lib"><svg class="bi-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 12.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>Sites et liaisons</span>
+        <div class="bi-haut">
+          <span class="bi-glyphe" aria-hidden="true"></span>
+          <strong class="bi-etat">—</strong>
+        </div>
+        <p class="bi-resume">Lecture en cours…</p>
+        <p class="bi-dispo" hidden></p>
+        <p class="bi-recent" hidden></p>
+        <div class="bi-actions">
+          <button type="button" class="bi-bouton" id="bilanSitesVoir">Voir la carte</button>
+          <span class="bi-acq" hidden></span>
+        </div>
+      </div>
+    </article>
+
+    <article class="bilan" id="bilanServeurs" data-etat="inconnu">
+      <div class="bi-anneau" id="biAnneauServeurs"></div>
+      <div class="bi-textes">
+        <span class="bi-lib"><svg class="bi-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"/></svg>Serveurs</span>
+        <div class="bi-haut">
+          <span class="bi-glyphe" aria-hidden="true"></span>
+          <strong class="bi-etat">—</strong>
+        </div>
+        <p class="bi-resume">Lecture en cours…</p>
+        <p class="bi-recent" hidden></p>
+        <div class="bi-actions">
+          <button type="button" class="bi-bouton" id="bilanServeursVoir">Voir les alertes</button>
+          <span class="bi-acq" hidden></span>
+        </div>
+      </div>
+    </article>
+
+    <!-- Les bornes puis les switchs UniFi ADOPTÉS qui répondent au contrôleur, chacun
+         sa tuile comme avant (12/11, sa demande : « remets le nombre de switchs et de
+         bornes Wi-Fi séparés, et enlève le datacenter d'en haut ») ; un clic les
+         liste, celles et ceux hors ligne d'abord. Les datacenters restent dans la
+         santé de l'infrastructure, sur la carte, et dans la phrase d'état s'ils basculent. -->
+    <!-- (12/11, sa précision : « je voulais un seul rond, comme sur les sites et les
+         serveurs ») — le même anneau : vert en ligne, rouge hors ligne, orange à régler -->
+    <article class="bilan" id="bilanBornes" data-etat="inconnu">
+      <div class="bi-anneau" id="biAnneauBornes"></div>
+      <div class="bi-textes">
+        <span class="bi-lib"><svg class="bi-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 9a14 14 0 0 1 19 0M6 12.5a9 9 0 0 1 12 0M9.5 16a4 4 0 0 1 5 0M12 19.5h.01"/></svg>Bornes Wi-Fi</span>
+        <div class="bi-haut">
+          <span class="bi-glyphe" aria-hidden="true"></span>
+          <strong class="bi-etat">—</strong>
+        </div>
+        <p class="bi-resume">Lecture du contrôleur…</p>
+        <div class="bi-actions">
+          <button type="button" class="bi-bouton" id="bilanBornesVoir">Voir les bornes</button>
+        </div>
+      </div>
+    </article>
+    <article class="bilan" id="bilanSwitchs" data-etat="inconnu">
+      <div class="bi-anneau" id="biAnneauSwitchs"></div>
+      <div class="bi-textes">
+        <span class="bi-lib"><svg class="bi-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10"/></svg>Switchs</span>
+        <div class="bi-haut">
+          <span class="bi-glyphe" aria-hidden="true"></span>
+          <strong class="bi-etat">—</strong>
+        </div>
+        <p class="bi-resume">Lecture du contrôleur…</p>
+        <div class="bi-actions">
+          <button type="button" class="bi-bouton" id="bilanSwitchsVoir">Voir les switchs</button>
+        </div>
+      </div>
+    </article>
+    <!-- (16/11, sa demande : « les conteneurs ici, à la place des alertes, avec des ronds ») les conteneurs
+         Docker du serveur qui héberge Phare, à la place de « Depuis 24 heures » : le même anneau — vert en
+         marche, orange à surveiller, rouge tombé ; un clic ouvre la fiche du serveur. L'historique des
+         alertes reste dans l'onglet Historique des alertes et sous « Voir l'historique ». -->
+    <article class="bilan" id="bilanConteneurs" data-etat="inconnu">
+      <div class="bi-anneau" id="biAnneauConteneurs"></div>
+      <div class="bi-textes">
+        <span class="bi-lib"><svg class="bi-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8"/></svg>Docker</span>
+        <div class="bi-haut">
+          <span class="bi-glyphe" aria-hidden="true"></span>
+          <strong class="bi-etat">—</strong>
+        </div>
+        <p class="bi-resume">Lecture en cours…</p>
+        <div class="bi-actions">
+          <button type="button" class="bi-bouton" id="bilanConteneursVoir">Voir les conteneurs</button>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <!-- 2. la carte des sites (contours IGN, centres des communes ; « Liste » rend
+       le tableau des sites) et ce qu'il faut traiter, côte à côte -->
+  <div class="ve-pilote">
+    <section class="carte ac-carte" id="acCarte" aria-labelledby="titreSites">
+      <div class="acc-tete">
+        <h2 id="titreSites">Les sites <span class="compte" id="siteCompte"></span></h2>
+        <div class="acc-outils">
+          <span class="acc-legende" aria-hidden="true">
+            <span class="acc-l" data-etat="ok"><span class="acc-pt"></span>en ordre</span>
+            <span class="acc-l" data-etat="alerte"><span class="acc-pt">!</span>à surveiller</span>
+            <span class="acc-l" data-etat="critique"><span class="acc-pt">✕</span>critique</span>
+          </span>
+          <span class="segment" role="group" aria-label="Affichage des sites">
+            <button type="button" id="acModeCarte" aria-pressed="true">Carte</button>
+            <button type="button" id="acModeListe" aria-pressed="false">Liste</button>
+          </span>
+        </div>
+      </div>
+      <div class="acc-carte" id="acCarteCorps"></div>
+      <div class="acc-liste" id="acListe" hidden>
+        <div class="tableau-enveloppe">
+          <table class="tableau tableau-clic">
+            <thead><tr><th>Site</th><th>Type</th><th>Équipements</th><th>Adresse</th></tr></thead>
+            <tbody id="sites"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="acc-sans" id="acSansCommune" hidden></div>
+      <!-- établissements fermés, oubliés depuis leur plan : on peut les rétablir -->
+      <div class="acc-sans acc-oublies" id="acSitesOublies" hidden></div>
+    </section>
+
+    <section class="carte alertes-une" id="alertesUne" data-niveau="ok" aria-labelledby="titreATraiter">
+      <h2 id="titreATraiter">À traiter <span class="compte" id="alertesUneCompte"></span>
+        <span class="ac-sous">l'urgent d'abord</span>
+        <button type="button" class="au-voir" id="alertesUneVoir" hidden>Tout voir</button></h2>
+      <div id="alertesUneListe"></div>
+      <!-- ce qui n'est pas urgent : alertes de fond et prises en charge (pas sur la télé) -->
+      <div class="au-suite" id="alertesUneSuite"></div>
+    </section>
+  </div>
+
+  <!-- 3. Suivi rapproché : les machines épinglées, en bandeau ; « Détailler »
+       rend les cartes et leurs jauges. Un clic ouvre la fiche. -->
+  <section class="carte suivi" id="epingles" aria-labelledby="titreEpingles" hidden>
+    <div class="suivi-tete">
+      <h2 id="titreEpingles">Suivi rapproché <span class="compte" id="epinglesCompte"></span></h2>
+      <div class="ep-bande" id="epinglesBande"></div>
+      <button type="button" class="ep-detailler" id="epinglesDetailler" aria-expanded="false" aria-controls="epinglesCorps">Détailler</button>
+    </div>
+    <div class="ep-grille" id="epinglesCorps" hidden></div>
+  </section>
+
+  <!-- 3 bis (ADRIA, 23/12, « juste en dessous du suivi rapproché »). la consommation électrique du parc (conso.js) ; cachée tant qu'il n'y a pas deux mesures -->
+  <section class="carte ve-conso" id="veConso" aria-labelledby="titreConso" hidden>
+    <h2 id="titreConso">Consommation électrique du parc <span class="ac-sous">tous les appareils allumés que Phare connaît</span><span class="tend-periodes" id="consoPeriodes"></span></h2>
+    <div class="ve-prix" id="consoPrix"></div>
+    <div class="ve-couts" id="consoCouts"></div>
+    <div class="fc-groupes" id="consoCorps"></div>
+    <p class="ve-conso-note" id="consoNote"></p>
+    <details class="ve-conso-detail" id="consoDetail" hidden><summary>Comment c'est calculé</summary><div id="consoDetailCorps"></div></details>
+  </section>
+
+  <!-- 4. ce qui vient : les échéances datées, et la tendance sur 30 jours -->
+  <div class="ac-rangee ve-avenir">
+    <section class="carte ve-echeances" id="veEcheances" aria-labelledby="titreEcheances">
+      <h2 id="titreEcheances">Échéances <span class="compte" id="veEchCompte"></span><span class="ac-sous">ce qui arrive, daté</span></h2>
+      <div id="veEchCorps"><p class="sd-attente">Lecture en cours…</p></div>
+    </section>
+    <section class="carte ve-tendance" id="veTendance" aria-labelledby="titreTendance">
+      <h2 id="titreTendance">Tendance <span class="ac-sous">sur 30 jours</span></h2>
+      <div id="veTendCorps"><p class="sd-attente">Lecture de l’historique…</p></div>
+    </section>
+  </div>
+
+  <!-- 5. la santé de l'infrastructure et le journal -->
+  <div class="ac-rangee ve-sante">
+    <section class="carte sante" aria-labelledby="titreSante">
+      <h2 id="titreSante">Santé de l'infrastructure
+        <button type="button" class="sante-tout" id="santeTout" aria-controls="sante" hidden>Tout replier</button></h2>
+      <div id="sante"></div>
+    </section>
+
+    <section class="carte journal" aria-labelledby="titreJournal">
+      <h2 id="titreJournal">Derniers événements <span class="compte" id="journalCompte"></span></h2>
+      <ol class="journal-liste" id="journal"></ol>
+      <button type="button" class="ac-lien" id="acVoirHistorique">Tout l'historique et la disponibilité →</button>
+    </section>
+  </div>
+
+  <!-- 6. le parc, en onglets : ce qui se consulte sans urgence. Les onglets sont
+       posés par accueil.js ; un onglet sans rien à montrer ne paraît pas. -->
+  <section class="carte ve-parc" id="veParc" aria-labelledby="titreParc">
+    <div class="ve-parc-tete">
+      <h2 id="titreParc">Le parc</h2>
+      <div class="ve-onglets" id="veOnglets" role="tablist" aria-label="Le parc"></div>
+    </div>
+    <div class="ve-panneaux" id="vePanneaux">
+      <div class="ve-panneau" id="vePanPostes" data-onglet="postes" role="tabpanel" hidden>
+        <!-- Conformité des postes : chiffrement, correctifs, administration en clair, inventaire ;
+             chaque ligne ouvre la liste des machines concernées -->
+        <section class="carte conformite" data-carte="conformite" aria-label="Conformité des postes" hidden>
+          <h2>Conformité des postes <span class="compte" id="confCompte"></span></h2>
+          <div id="conformite"></div>
+        </section>
+        <!-- Fin des correctifs de sécurité, recensée dans l'annuaire (comptes actifs) -->
+        <section class="carte cyclevie" data-carte="cyclevie" aria-label="Fin de support des systèmes" hidden>
+          <h2>Fin de support <span class="compte" id="cvCompte"></span></h2>
+          <div id="cycleVie"></div>
+        </section>
+        <!-- (12/11) Les ordinateurs que GLPI connaît et que Phare n'a jamais vus sur le réseau :
+             leur nombre par âge du dernier inventaire ; la liste se charge au dépliage -->
+        <section class="carte glpi-absents" data-carte="glpiAbsents" aria-label="Ordinateurs de GLPI jamais vus sur le réseau" hidden>
+          <h2>Dans GLPI, jamais vus sur le réseau <span class="compte" id="gaCompte"></span></h2>
+          <div id="glpiAbsents"></div>
+        </section>
+      </div>
+      <div class="ve-panneau" id="vePanConsommables" data-onglet="consommables" role="tabpanel" hidden>
+        <!-- Consommables d'imprimante à commander : une liste d'achats, pas des alertes -->
+        <section class="carte consommables" data-carte="consommables" aria-label="Consommables à commander" hidden>
+          <h2>Consommables à commander <span class="compte" id="consoCompte"></span></h2>
+          <div id="consommables"></div>
+        </section>
+      </div>
+      <div class="ve-panneau" id="vePanSwitchs" data-onglet="switchs" role="tabpanel" hidden>
+        <!-- Versions logicielles des switchs, par modèle : ceux à mettre à jour -->
+        <section class="carte versions" data-carte="versions" aria-label="Versions logicielles des switchs" hidden>
+          <h2>Logiciel des switchs <span class="compte" id="versionsCompte"></span></h2>
+          <div id="versionsSwitchs"></div>
+        </section>
+      </div>
+      <div class="ve-panneau" id="vePanCertificats" data-onglet="certificats" role="tabpanel" hidden>
+        <section class="carte certificats" data-carte="certificats" aria-label="Certificats" hidden>
+          <h2>Certificats <span class="compte" id="certCompte"></span></h2>
+          <div id="certificats"></div>
+        </section>
+      </div>
+      <div class="ve-panneau" id="vePanReseau" data-onglet="reseau" role="tabpanel" hidden>
+        <!-- Ce qui se surveille sans sonner : chaque ligne mène au détail -->
+        <section class="carte ac-reseau" id="acReseau" aria-labelledby="titreReseau">
+          <h2 id="titreReseau">Réseau</h2>
+          <div id="acReseauCorps"></div>
+          <span hidden><span id="kSansMetriques">—</span></span>
+        </section>
+        <!-- Vus par les switchs (LLDP), jamais relevés -->
+        <section class="carte inconnus" data-carte="inconnus" aria-label="Vus par les switchs, jamais relevés" hidden>
+          <h2>Vus par les switchs, jamais relevés <span class="compte" id="inconnusCompte"></span></h2>
+          <div id="voisinsInconnus"></div>
+        </section>
+      </div>
+      <div class="ve-panneau" id="vePanParc" data-onglet="parc" role="tabpanel" hidden>
+        <section class="carte parc" data-carte="parc" aria-label="Parc par système">
+          <h2>Parc par système</h2>
+          <div id="parc" class="barres"></div>
+        </section>
+        <!-- Les courbes détaillées du parc, sur la période choisie -->
+        <section class="carte tendances" id="tendances" aria-label="Évolution du parc">
+          <h2>Évolution du parc <span class="compte" id="tendancesInfo"></span><span class="tend-periodes" id="tendancesPeriodes"></span></h2>
+          <div class="tendances-grille" id="tendancesCorps"></div>
+        </section>
+      </div>
+    </div>
+    <!-- gardée pour app.js (rendrePrevisions) : les disques qui se remplissent sont dans « Échéances » -->
+    <div hidden>
+      <section class="carte previsions" data-carte="previsions" aria-label="Disques qui se remplissent" hidden>
+        <h2>Disques qui se remplissent <span class="compte">au rythme des 7 derniers jours</span></h2>
+        <div id="previsions"></div>
+      </section>
+    </div>
+  </section>
+  </div><!-- /vueEnsemble -->
+
+  <section id="vueCarte" class="carte carte-topo" aria-label="Carte du réseau" hidden>
+    <!-- Deux lectures du réseau : la carte (où sont les sites, sur le Plan IGN,
+         jusqu'à la rue) et le schéma (qui dépend de quoi, autour du cœur). -->
+    <div class="cg-tete">
+      <h2 id="carteTitre">Carte du réseau</h2>
+      <div class="segment" role="group" aria-label="Lecture de la carte">
+        <button type="button" id="cgModeCarte" aria-pressed="true">Carte</button>
+        <button type="button" id="cgModeSchema" aria-pressed="false">Schéma</button>
+      </div>
+    </div>
+
+    <div class="cg-env" id="cgEnv">
+      <div class="cg-carte" id="cgCarte" tabindex="0" role="application"
+           aria-label="Carte des sites — glisser pour déplacer, molette ou + et − pour zoomer, flèches pour se déplacer">
+        <div class="cg-tuiles" id="cgTuiles" aria-hidden="true"></div>
+        <div class="cg-balises" id="cgBalises"></div>
+        <div class="cg-outils" role="group" aria-label="Échelle de la carte">
+          <button type="button" id="cgPlus" aria-label="Zoomer" title="Zoomer (touche +)">+</button>
+          <button type="button" id="cgMoins" aria-label="Dézoomer" title="Dézoomer (touche −)">−</button>
+          <button type="button" id="cgTout" title="Voir tous les sites (touche 0)">Tout voir</button>
+          <div class="cg-fonds" id="cgFond" role="group" aria-label="Fond de carte">
+            <button type="button" data-fond="sobre" aria-pressed="true" title="Fond sobre : routes, noms et côte seulement">Sobre</button>
+            <button type="button" data-fond="detaille" aria-pressed="false" title="Le Plan IGN complet : relief, bois, bâtiments">Plan</button>
+            <button type="button" data-fond="satellite" aria-pressed="false" title="Photographies aériennes de l’IGN">Satellite</button>
+          </div>
+          <button type="button" id="cgPlacer" aria-pressed="false" title="Placer un site à la souris : tirer son épingle sur le bâtiment (position GPS et adresse la plus proche)">Placer</button>
+        </div>
+        <p class="cg-legende" aria-hidden="true">
+          <span class="acc-l"><span class="acc-pt"></span>en ordre</span>
+          <span class="acc-l" data-etat="alerte"><span class="acc-pt">!</span>à surveiller</span>
+          <span class="acc-l" data-etat="critique"><span class="acc-pt">✕</span>critique</span>
+        </p>
+        <p class="cg-source">© IGN — Plan IGN v2 · Licence Ouverte</p>
+        <p class="cg-hors" id="cgHors" hidden>Fond de carte indisponible : le serveur de Phare n’atteint pas l’IGN. Les sites restent placés.</p>
+        <div class="cg-bulle" id="cgBulle" hidden role="dialog" aria-modal="false"></div>
+      </div>
+      <aside class="cg-cote" aria-label="Liste des sites">
+        <label class="cg-cherche"><span class="visuellement-cache">Chercher un site</span>
+          <input type="search" id="cgFiltre" placeholder="Chercher un site, une commune…" autocomplete="off"></label>
+        <p class="cg-compte" id="cgCompte"></p>
+        <ul class="cg-liste" id="cgListe"></ul>
+      </aside>
+    </div>
+
+    <div id="carteSchema" hidden>
+      <p class="carte-zoom-ligne">
+        <span class="compte">sites groupés par pôle, autour du cœur réseau</span>
+        <span class="carte-zoom" role="group" aria-label="Échelle du schéma">
+          <button type="button" id="carteZoomMoins" aria-label="Dézoomer" title="Dézoomer (touche -)">−</button>
+          <span id="carteZoomTaux" aria-live="polite">100 %</span>
+          <button type="button" id="carteZoomPlus" aria-label="Zoomer" title="Zoomer (touche +)">+</button>
+          <button type="button" id="carteZoomRaz" hidden title="Revenir à la vue d’ensemble (touche 0)">Recadrer</button>
+        </span>
+      </p>
+      <div class="carte-svg-env"><svg id="carteSvg" role="img" aria-label="Plan du réseau — molette pour zoomer, glisser pour déplacer"></svg></div>
+      <p class="carte-aide">Molette pour zoomer, glisser pour déplacer, double-clic pour agrandir. Au clavier : <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> et les flèches.</p>
+      <div class="carte-legende" id="carteLegende"></div>
+    </div>
+  </section>
+
+  <section id="vuePlan" class="carte carte-plan" aria-label="Plan du site" hidden>
+    <!-- en-tête du plan (02/11) : le nom et sa ligne d'identité à gauche, les
+         gestes groupés à droite — ils passent dessous plutôt que de se mêler au nom -->
+    <div class="pl-tete">
+      <button type="button" class="btn-retour" id="planRetour">← Carte</button>
+      <div class="pl-titre">
+        <h2 id="planNom">Site</h2>
+        <p class="pl-meta" id="planMeta"></p>
+      </div>
+      <!-- (lot 183) la vue d'origine, ou « Branchements » : qui est branché où, en arbre (branchements.js) ; gardé par compte -->
+      <div class="pl-vues" id="planVues" role="group" aria-label="Présentation du site">
+        <button type="button" data-vue="plan" aria-pressed="true">Plan</button>
+        <button type="button" data-vue="branchements" aria-pressed="false" title="Qui est branché où : chaque switch, ses ports, ses bornes et leurs clients Wi-Fi">Branchements</button>
+        <!-- (lot 251) sur la page d'un datacenter : quelle VM tourne sur quel ESXi, ses cartes réseau et ses VLAN (hyperviseurs.js) -->
+        <button type="button" data-vue="hyperviseurs" aria-pressed="false" data-dc="1" title="Quelle VM tourne sur quel ESXi : les cartes réseau des ESXi, leurs VLAN, et l’état de chaque VM">Hyperviseurs</button>
+      </div>
+      <div class="pl-actions">
+        <button type="button" class="au-voir" id="planRenommer">Renommer</button>
+        <button type="button" class="au-voir" id="planAdresse">Donner l’adresse</button>
+        <button type="button" class="au-voir" id="planRelever">Relever ce site</button>
+        <button type="button" class="au-voir au-oublier" id="planOublier">Oublier ce site</button>
+      </div>
+      <!-- un bâtiment à plusieurs réseaux (même adresse) : le bâtiment, puis un onglet par réseau -->
+      <div class="pl-reseaux" id="planReseaux" role="group" aria-label="Réseaux du bâtiment" hidden></div>
+    </div>
+    <div class="plan-corps" id="planCorps"></div>
+    <!-- Bulle d'un port de switch : ce qui est branché derrière la prise. Elle
+         vit HORS de #planCorps pour survivre au redessin du plan, qui a lieu à
+         chaque nouvel inventaire : sinon elle se refermait sous les yeux. -->
+    <div class="bulle-port" id="bullePort" role="dialog" aria-modal="false" aria-labelledby="bullePortTitre" hidden>
+      <div class="bp-tete">
+        <strong id="bullePortTitre">Port</strong>
+        <button type="button" class="bouton-ic" id="bullePortFermer" aria-label="Fermer la bulle du port">✕</button>
+      </div>
+      <div class="bp-corps" id="bullePortCorps"></div>
+    </div>
+  </section>
+
+  <section id="vueMachines" class="carte" aria-label="Machines" hidden>
+    <!-- (12/11, « ce menu, tu peux le refaire entièrement pour qu'il soit encore plus propre »)
+         En tête : le titre et la barre (recherche, état, export). Dessous, deux colonnes : à
+         gauche les catégories, rangées par groupes ; à droite la catégorie en quelques
+         pastilles (chacune un filtre) et la liste. Page étroite : les catégories en une ligne. -->
+    <div class="m-tete">
+    <h2>Machines <span class="compte" id="machinesCompte"></span></h2>
+    <div class="releve-barre m-barre">
+      <label class="m-cherche"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+        <input id="mFiltre" type="text" placeholder="Rechercher : nom, adresse, site, service, n° de série…" aria-label="Rechercher une machine" /></label>
+      <select id="mEtat" aria-label="État"><option value="">Tous les états</option><option value="ok">En ligne</option><option value="injoignable">Injoignables</option><option value="alerte">En alerte</option><option value="nouveaux">Apparus en 7 jours</option>
+        <optgroup label="Conformité des postes"><option value="conf-bitlocker">BitLocker non activé</option><option value="conf-support">Sans correctifs de sécurité</option><option value="conf-bientot">Correctifs : fin dans moins de 6 mois</option><option value="conf-clair">Administration en clair (Telnet, VNC)</option><option value="conf-inventaire">Inventaire GLPI de plus de 30 jours</option></optgroup>
+        <optgroup label="Sécurité" id="mOptSecu"><option value="sec-logiciels">Logiciel à risque (GLPI)</option><option value="sec-smb1">SMBv1 encore accepté</option><option value="sec-infra">Version vulnérable (iLO, ESXi…)</option><option value="sec-ftp">FTP en clair</option><option value="sec-agent05">Agent NSClient++ à mettre à jour</option><option value="sec-snmpdef">Communauté SNMP par défaut</option><option value="sec-snmpimpr">Imprimante en SNMP « public »</option></optgroup>
+        <optgroup label="Ménage"><option value="absents">Absents depuis plus de 7 jours</option></optgroup></select>
+      <label class="m-check"><input type="checkbox" id="mServeurs" /> Surveillés seulement</label>
+      <a class="btn-secondaire m-export" id="mExport" href="/api/export" download>Exporter en CSV</a>
+    </div>
+    </div>
+    <div class="m-corps">
+      <nav class="m-familles" id="mFamilles" aria-label="Catégories de machines"></nav>
+      <div class="m-liste">
+        <!-- la sélection en quelques chiffres, chacun un filtre (03/11) -->
+        <!-- (lot 95) à droite des pastilles, au-dessus du tableau : les colonnes — en choisir, les ordonner, rétablir celles d'origine (colonnes.js) -->
+        <div class="m-resume-ligne">
+          <div class="m-resume" id="mResume" role="group" aria-label="Résumé de la catégorie affichée"></div>
+          <!-- (lot 108) cocher des machines dans n'importe quelle liste, pour les oublier d'un coup -->
+          <button type="button" class="btn-secondaire m-colbtn m-selection" id="mSelection" aria-pressed="false" title="Cocher des machines qui ne répondent plus, pour les oublier d’un coup — ou directement Ctrl + clic sur une ligne, Maj + clic pour une plage">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l2.8 2.8L16.5 9"/></svg>
+            <span class="m-sel-lib">Sélectionner</span>
+          </button>
+          <span class="m-colwrap">
+            <button type="button" class="btn-secondaire m-colbtn" id="mColonnes" aria-haspopup="dialog" aria-expanded="false" aria-controls="mColPanel" title="Choisir les colonnes du tableau">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M15 4v16"/></svg>
+              Colonnes <span class="m-colbtn-n" id="mColonnesN" aria-hidden="true"></span>
+            </button>
+            <div class="m-colpanel" id="mColPanel" role="dialog" aria-label="Colonnes du tableau" tabindex="-1" hidden></div>
+          </span>
+        </div>
+        <span class="releve-msg" id="mInfo">Les machines apparaissent au fil des relevés.</span>
+        <!-- le ménage : cocher des absents, les oublier d'un coup (choix de l'exploitant, rien d'automatique) -->
+        <div class="m-menage" id="mMenage" role="group" aria-label="Machines cochées, à oublier" hidden></div>
+        <div class="tableau-enveloppe releve-res">
+          <table class="tableau tableau-clic tableau-machines">
+            <thead><tr id="mEntete"></tr></thead>
+            <tbody id="mCorps"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Sécurité (03/11) : les failles connues du parc — avis du CERT-FR qui le
+       concernent, logiciels à risque des postes (GLPI), versions de
+       l'infrastructure, exposition du réseau, sites les plus exposés (securite.js). -->
+  <!-- (lot 119, 26/11, « quand on clique sur une machine, la vue détaillée sur une nouvelle page, comme la nouvelle
+       interface ») la fiche d'une machine en page entière : retour, titre, état, actions ; ses cartes sur deux colonnes
+       (app.js, ouvrirHote, rendreHoteDetail). L'adresse « #machine/<ip> » la rouvre. -->
+  <section id="vueFiche" class="fiche-page" aria-labelledby="fpNom" hidden>
+    <header class="fp-tete">
+      <nav class="fp-fil" aria-label="Fil d’Ariane">
+        <button type="button" class="fp-retour" id="fpRetour">← Machines</button>
+        <span class="fp-fil-sep" aria-hidden="true">›</span>
+        <span id="fpFilNom"></span>
+      </nav>
+      <div class="fp-titre-ligne">
+        <span class="fp-ic" id="fpIcone" aria-hidden="true"></span>
+        <div class="fp-titres">
+          <h2 id="fpNom" tabindex="-1"></h2>
+          <p class="fp-sous" id="fpSous"></p>
+        </div>
+        <div class="fp-puces" id="fpPuces"></div>
+      </div>
+      <div class="fp-actions" id="fpActions" role="toolbar" aria-label="Actions sur cette machine"></div>
+    </header>
+    <div class="fp-corps" id="fpCorps"></div>
+  </section>
+
+  <section id="vueSecurite" class="securite" aria-label="Sécurité" hidden>
+    <header class="sec-tete">
+      <h2>Sécurité du parc</h2>
+      <p class="sec-sous" id="secSous">Les failles connues, d’après le CERT-FR, GLPI et ce que Phare lit sur le réseau.</p>
+    </header>
+    <div class="sec-chiffres" id="secChiffres"></div>
+    <!-- (13/11, suite de « refais mieux les autres menus ») Une page par onglet : les avis du
+         CERT-FR, les postes et leurs logiciels, l'infrastructure et les sites, le BPDU Guard.
+         Tout s'empilait sur une seule page : 12,7 écrans à 1920 × 1000, dont 6 pour les prises. -->
+    <div class="inc-onglets sec-onglets" id="secOnglets" role="tablist" aria-label="Sécurité du parc">
+      <button type="button" role="tab" id="secOngletVeille" data-onglet="veille" aria-selected="true" aria-controls="secPanVeille">Avis du CERT-FR <span class="a-o-n" id="secVeilleCompte"></span></button>
+      <button type="button" role="tab" id="secOngletPostes" data-onglet="postes" aria-selected="false" aria-controls="secPanPostes" tabindex="-1">Mises à jour et hygiène <span class="a-o-n" id="secPostesCompte"></span></button>
+      <button type="button" role="tab" id="secOngletInfra" data-onglet="infra" aria-selected="false" aria-controls="secPanInfra" tabindex="-1">Infrastructure et sites</button>
+      <button type="button" role="tab" id="secOngletConteneurs" data-onglet="conteneurs" aria-selected="false" aria-controls="secPanConteneurs" tabindex="-1">Conteneurs <span class="a-o-n" id="secContCompte"></span></button>
+      <button type="button" role="tab" id="secOngletBpdu" data-onglet="bpdu" aria-selected="false" aria-controls="secPanBpdu" tabindex="-1">BPDU Guard</button>
+      <button type="button" role="tab" id="secOngletWifi" data-onglet="wifi" aria-selected="false" aria-controls="secPanWifi" tabindex="-1">Wi-Fi <span class="a-o-n" id="secWifiCompte"></span></button>
+    </div>
+    <div class="sec-panneau" id="secPanVeille" data-onglet="veille" role="tabpanel" aria-labelledby="secOngletVeille">
+      <section class="carte sec-carte sec-veille" aria-labelledby="secTVeille">
+        <h3 id="secTVeille">Failles signalées par le CERT-FR qui vous concernent</h3>
+        <div id="secVeille"></div>
+      </section>
+    </div>
+    <div class="sec-panneau" id="secPanPostes" data-onglet="postes" role="tabpanel" aria-labelledby="secOngletPostes" hidden>
+      <section class="carte sec-carte" aria-labelledby="secTLog">
+        <h3 id="secTLog">Logiciels à risque sur les postes <span class="compte" id="secLogCompte"></span></h3>
+        <div id="secLogiciels"></div>
+      </section>
+      <section class="carte sec-carte" aria-labelledby="secTExpo">
+        <h3 id="secTExpo">Hygiène et exposition</h3>
+        <div id="secExposition"></div>
+      </section>
+    </div>
+    <div class="sec-panneau" id="secPanInfra" data-onglet="infra" role="tabpanel" aria-labelledby="secOngletInfra" hidden>
+      <section class="carte sec-carte" aria-labelledby="secTInfra">
+        <h3 id="secTInfra">Versions de l’infrastructure</h3>
+        <div id="secInfra"></div>
+      </section>
+      <section class="carte sec-carte" aria-labelledby="secTSites">
+        <h3 id="secTSites">Sites les plus exposés</h3>
+        <div id="secSites"></div>
+      </section>
+    </div>
+    <!-- (lot 118, 24/11) les versions des logiciels DANS les conteneurs Docker, celles qui ne sont plus suivies ou que le
+         CERT-FR vise (moteur/Versions.ps1, securite.js) -->
+    <div class="sec-panneau" id="secPanConteneurs" data-onglet="conteneurs" role="tabpanel" aria-labelledby="secOngletConteneurs" hidden>
+      <section class="carte sec-carte sec-veille" aria-labelledby="secTCont">
+        <h3 id="secTCont">Versions dans les conteneurs</h3>
+        <p class="sec-sous" id="secContSous"></p>
+        <div class="sec-ct-filtres" id="secContFiltres" role="group" aria-label="Filtrer les conteneurs"></div>
+        <div id="secConteneurs"></div>
+      </section>
+    </div>
+    <div class="sec-panneau" id="secPanBpdu" data-onglet="bpdu" role="tabpanel" aria-labelledby="secOngletBpdu" hidden>
+      <!-- les prises des bornes Wi-Fi, vues pour le BPDU Guard (03/11, securite.js) -->
+      <section class="carte sec-carte sec-bpdu" aria-labelledby="secTBpdu">
+        <div class="sec-b-tete">
+          <h3 id="secTBpdu">Prises des bornes Wi-Fi et BPDU Guard <span class="compte" id="secBpduCompte"></span></h3>
+          <button type="button" class="btn-secondaire sec-b-export" id="secBpduExport" hidden>Exporter en CSV</button>
+        </div>
+        <p class="sec-sous">Le BPDU Guard coupe une prise dès qu’un switch s’y annonce. Sur la prise d’une borne seule, il protège sans risque ; si un switch, une borne relais ou un appareil se cache derrière la prise, il couperait des bornes.</p>
+        <div id="secBpdu"></div>
+      </section>
+      <!-- toutes les prises des switchs lus, pour le BPDU Guard (05/11, securite.js) -->
+      <section class="carte sec-carte sec-bpdu" aria-labelledby="secTPorts">
+        <div class="sec-b-tete">
+          <h3 id="secTPorts">Toutes les prises des switchs et BPDU Guard <span class="compte" id="secPortsCompte"></span></h3>
+          <!-- (13/11) un site à la fois : c'est ainsi qu'on active le BPDU Guard -->
+          <select id="secPortsSite" class="sec-b-site" aria-label="Site des switchs à afficher" hidden><option value="">Tous les sites</option></select>
+          <button type="button" class="btn-secondaire sec-b-export" id="secPortsExport" hidden>Exporter en CSV</button>
+        </div>
+        <p class="sec-sous">Sans risque : rien de branché, ou un seul appareil identifié (poste, imprimante, téléphone, borne seule…). À éviter : liaison montante, switch ou routeur derrière, port SFP, ou libellé qui le dit. À vérifier : appareil que Phare n’identifie pas — ce peut être le lien vers le routeur —, petit switch caché probable. Activez-le d’abord sur une prise d’un switch de chaque modèle, et vérifiez que tout reste en ligne.</p>
+        <div id="secPorts"></div>
+      </section>
+    </div>
+    <!-- (lot 179, 30/11) les réglages Wi-Fi des sites UniFi comparés à un site modèle choisi — une information
+         (wifi.js ; /api/wifi-conformite ; moteur/WifiConformite.ps1) -->
+    <div class="sec-panneau" id="secPanWifi" data-onglet="wifi" role="tabpanel" aria-labelledby="secOngletWifi" hidden>
+      <section class="carte sec-carte sec-veille" aria-labelledby="secTWifi">
+        <h3 id="secTWifi">Réglages Wi-Fi des sites UniFi</h3>
+        <p class="sec-sous" id="wifiSous"></p>
+        <div id="wifiCorps"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- (13/11) Services en ligne : les pannes des services dont le parc dépend, d'après leurs pages
+       de statut publiques (Microsoft 365, Azure, TeamViewer, Cloudflare…), relues toutes les 5 minutes
+       par le serveur (moteur/ServicesEnLigne.ps1) ; une panne qui touche le service devient une alerte (services.js). -->
+  <section id="vueServices" class="services" aria-label="Services en ligne" hidden>
+    <header class="sv-tete">
+      <h2>Services en ligne</h2>
+      <p class="sv-sous" id="svSous">Les pannes des services dont le parc dépend, d’après les pages de statut publiques de leurs éditeurs.</p>
+    </header>
+    <div class="sv-verdict" id="svVerdict" data-etat="inconnu" aria-live="polite"></div>
+    <div class="sv-grille" id="svGrille"></div>
+    <div class="sv-bas">
+      <section class="carte sv-recents" aria-labelledby="svTRecents">
+        <h3 id="svTRecents">Terminés depuis 48 heures</h3>
+        <div id="svRecents"></div>
+      </section>
+      <section class="carte sv-reglages" aria-labelledby="svTSuivis">
+        <h3 id="svTSuivis">Services suivis</h3>
+        <p class="sv-aide">Un service suivi est relu toutes les 5 minutes ; une panne qui le touche vraiment devient une alerte, et passe au mur. Les incidents mineurs, ou qui ne touchent qu’un à-côté (forum, site web), sont seulement montrés ici.</p>
+        <ul class="sv-suivis" id="svSuivis"></ul>
+      </section>
+    </div>
+  </section>
+
+  <section id="vueAlertes" class="carte" aria-label="Alertes" hidden>
+    <!-- (12/11, « le menu des alertes aussi, si tu penses pouvoir l'améliorer visuellement
+         ou autre, vas-y ») Une page par onglet : ce qui est EN COURS (à traiter, de fond,
+         pris en charge — en colonnes alignées), ce qui REVIENT SOUVENT, l'HISTORIQUE
+         (incidents.js) et les RÉGLAGES (résumé du matin, fenêtres de maintenance). Ces
+         blocs s'empilaient sous la liste : 2,5 écrans. -->
+    <div class="a-tete">
+      <h2>Alertes</h2>
+      <div class="inc-onglets" role="tablist" aria-label="Les alertes">
+        <button type="button" role="tab" id="aOngletActives" aria-selected="true" aria-controls="aPanneauActives">En cours <span class="a-o-n" id="alertesCompte"></span></button>
+        <button type="button" role="tab" id="aOngletRecurrents" aria-selected="false" aria-controls="aPanneauRecurrents" tabindex="-1" hidden>Revient souvent <span class="a-o-n" id="recCompte"></span></button>
+        <button type="button" role="tab" id="aOngletHistorique" aria-selected="false" aria-controls="incHistorique" tabindex="-1">Historique et disponibilité</button>
+        <button type="button" role="tab" id="aOngletReglages" aria-selected="false" aria-controls="aPanneauReglages" tabindex="-1">Réglages</button>
+      </div>
+    </div>
+    <div id="aPanneauActives" class="a-panneau" role="tabpanel" aria-labelledby="aOngletActives">
+    <!-- Les trois états d'une alerte, chacun un filtre ; puis site, catégorie, texte,
+         regroupement : quinze alertes d'un même site coupé se traitent ensemble. -->
+    <div class="a-barre">
+      <div class="a-segments" id="aSegments" role="group" aria-label="Filtrer par état de l’alerte"></div>
+      <div class="releve-barre a-filtres">
+        <!-- (gardé pour la recherche Ctrl K et les liens : ses valeurs pilotent les pastilles) -->
+        <select id="aGravite" aria-label="État" hidden><option value="">Toutes</option><option value="urgent">À traiter</option><option value="fond">De fond</option><option value="pris">Prises en charge</option><option value="vives">En attente (non acquittées)</option><option value="critique">Critiques</option><option value="alerte">Alertes</option><option value="acquittees">Acquittées</option></select>
+        <select id="aSite" aria-label="Site"><option value="">Tous les sites</option></select>
+        <select id="aFamille" aria-label="Catégorie d’équipement"><option value="">Toutes les catégories</option></select>
+        <input id="aTexte" type="text" placeholder="Filtrer (raison, nom, adresse, ticket…)" aria-label="Filtrer les alertes par texte" autocomplete="off" />
+        <label class="a-regroupe" for="aGroupe">Regrouper
+          <select id="aGroupe"><option value="">non</option><option value="site">par site</option><option value="type">par type</option></select>
+        </label>
+      </div>
+    </div>
+    <p class="releve-msg a-info" id="aInfo"></p>
+    <div id="alertes" class="alertes-liste"></div>
+    <!-- Sélection multiple : un seul commentaire pour toutes les alertes cochées.
+         Elle ne vise que ce qui est AFFICHÉ : une alerte masquée par un filtre
+         n'est jamais acquittée à l'insu de l'exploitant. La barre n'apparaît qu'avec
+         une sélection, ancrée au bas de l'écran : cocher ne déplace pas la liste. -->
+    <div class="a-selection" id="aSelection" hidden>
+      <span class="a-sel-compte" id="aSelCompte" aria-live="polite"></span>
+      <button type="button" class="btn-primaire" id="aAcquitterSel" disabled>Prendre en charge la sélection</button>
+      <button type="button" class="btn-secondaire" id="aViderSel" hidden>Désélectionner</button>
+    </div>
+    </div>
+
+    <!-- Ce qui revient souvent (05/11) : trois apparitions au moins en 7 jours,
+         ouvert ou non — un problème à régler une fois, pas douze incidents. -->
+    <div id="aPanneauRecurrents" class="a-panneau" role="tabpanel" aria-labelledby="aOngletRecurrents" hidden>
+    <section class="maint recurrents" id="recBloc" aria-label="Ce qui revient souvent" hidden>
+      <p class="maint-aide">Les problèmes apparus au moins trois fois en 7 jours, ouverts ou non, du plus au moins revenu. Le détail montre chaque retour à son heure. En prendre un en charge couvre ses retours pendant 7 jours (24 h s’il est critique), et la télé ne clignote plus pour lui.</p>
+      <!-- (lot 152, maquette C choisie le 27/11) le classement à gauche, le détail de la ligne choisie à droite -->
+      <div class="rec-deux">
+        <ul class="rec-classement" id="recListe" role="listbox" aria-label="Ce qui revient le plus"></ul>
+        <section class="rec-detail" id="recDetail" aria-live="polite" aria-label="Détail du problème choisi"></section>
+      </div>
+    </section>
+    </div>
+
+    <div id="aPanneauReglages" class="a-panneau" role="tabpanel" aria-labelledby="aOngletReglages" hidden>
+    <!-- (lot 163, maquette A choisie le 27/11 : « c'est très brouillon, j'ai du mal à me retrouver ») un menu à gauche — les six
+         sections et leur état en une ligne —, une section à la fois à droite (app.js, montrerReglage, rgEtat) -->
+    <div class="rg">
+      <nav class="rg-menu" aria-label="Réglages">
+        <button type="button" class="rg-item" data-rg="notif" aria-controls="rgPage-notif"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><b>Notifications</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="canal" aria-controls="rgPage-canal"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg><b>Canal d’envoi</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="resume" aria-controls="rgPage-resume"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><b>Résumé du matin</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="maint" aria-controls="rgPage-maint"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg><b>Fenêtres de maintenance</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="acces" aria-controls="rgPage-acces"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M18 5l2 2"/></svg><b>Accès aux équipements</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="cons" aria-controls="rgPage-cons"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg><b>Conservation des données</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="tele" aria-controls="rgPage-tele"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><b>Télé</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="glpi" aria-controls="rgPage-glpi"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20M7 8h6M7 12h10"/></svg><b>GLPI</b><small class="rg-etat"></small></button>
+        <button type="button" class="rg-item" data-rg="taches" aria-controls="rgPage-taches"><svg class="rg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b>Tâches planifiées</b><small class="rg-etat"></small></button>
+      </nav>
+      <div class="rg-pages">
+      <div class="rg-page" id="rgPage-notif" data-rg="notif">
+    <!-- (lot 148) Les notifications au choix : quelles alertes partent sur Teams et par courriel, en essai d'abord
+         vers une adresse de test (app.js, dessinerNotifications ; lot 163 : en trois temps, quand / quoi / essayer) -->
+    <section class="maint notif-choix" id="ntBloc" aria-labelledby="ntTitre">
+      <h3 id="ntTitre">Notifications <span class="compte" id="ntEtat"></span></h3>
+      <p class="maint-aide">Ce qui part sur Teams et par courriel, et quand. Le relais SMTP, les destinataires et les webhooks Teams : <button type="button" class="rg-lien" data-rg-aller="canal">Canal d’envoi</button>.</p>
+      <div id="ntCorps"><p class="maint-aide">Lecture du réglage…</p></div>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-canal" data-rg="canal" hidden>
+    <!-- (lot 149, lot 163 : sa page) le canal d'envoi : relais SMTP, destinataires, webhooks Teams (app.js, dessinerCanal) -->
+    <section class="maint canal-envoi" id="canalBloc" aria-labelledby="canalTitre">
+      <h3 id="canalTitre">Canal d’envoi</h3>
+      <p class="maint-aide">Par où partent les notifications et le résumé du matin. Les adresses et le Teams de test sont dans <button type="button" class="rg-lien" data-rg-aller="notif">Notifications</button>, « Essayer ».</p>
+      <div id="ntCanal" class="nt-canal-bloc"></div>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-resume" data-rg="resume" hidden>
+    <!-- Le résumé du matin (05/11) : ce qui s'est passé depuis la veille au soir,
+         chaque matin par courriel ou dans Teams. L'aperçu, et un essai d'envoi. -->
+    <section class="maint resume-matin" id="rmBloc" aria-labelledby="rmTitre">
+      <h3 id="rmTitre">Résumé du matin <span class="compte" id="rmEtat"></span></h3>
+      <p class="maint-aide" id="rmAide"></p>
+      <div id="rmReglage" class="rm-reglage"></div>
+      <div class="rm-actions">
+        <button type="button" class="btn-secondaire" id="rmApercu" aria-expanded="false" aria-controls="rmTexte">Voir le résumé de cette nuit</button>
+        <button type="button" class="btn-secondaire" id="rmEssai" hidden>M’envoyer un essai maintenant</button>
+        <span class="releve-msg" id="rmMsg" aria-live="polite"></span>
+      </div>
+      <pre class="rm-texte" id="rmTexte" hidden></pre>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-maint" data-rg="maint" hidden>
+    <!-- Fenêtres de maintenance : des silences RÉCURRENTS (redémarrages du
+         dimanche, sauvegarde de nuit…), qu'on n'a plus à poser ni à lever. -->
+    <section class="maint" id="maintBloc" aria-labelledby="maintTitre">
+      <h3 id="maintTitre">Fenêtres de maintenance <span class="compte" id="maintCompte"></span></h3>
+      <p class="maint-aide">Pendant une fenêtre, les alertes des machines visées restent visibles mais ne pèsent pas sur l’état général et ne déclenchent ni courriel, ni Teams, ni ticket.</p>
+      <div id="maintListe" class="maint-liste"></div>
+      <form id="maintForm" class="maint-form" autocomplete="off">
+        <div class="maint-champ">
+          <label for="maintNom">Nom</label>
+          <input type="text" id="maintNom" maxlength="80" required placeholder="Redémarrages hebdomadaires" />
+        </div>
+        <div class="maint-champ maint-large">
+          <label for="maintCibles">Cibles</label>
+          <input type="text" id="maintCibles" required placeholder="10.10.1.0/24, 10.10.254.51, site:Ty Masse, ou * pour tout" />
+        </div>
+        <fieldset class="maint-jours">
+          <legend>Jours</legend>
+          <label><input type="checkbox" value="1" />lun</label><label><input type="checkbox" value="2" />mar</label><label><input type="checkbox" value="3" />mer</label><label><input type="checkbox" value="4" />jeu</label><label><input type="checkbox" value="5" />ven</label><label><input type="checkbox" value="6" />sam</label><label><input type="checkbox" value="7" />dim</label>
+        </fieldset>
+        <div class="maint-champ">
+          <label for="maintDebut">De</label>
+          <input type="time" id="maintDebut" required value="22:00" />
+        </div>
+        <div class="maint-champ">
+          <label for="maintFin">à</label>
+          <input type="time" id="maintFin" required value="02:00" />
+        </div>
+        <button type="submit" class="btn-primaire">Ajouter la fenêtre</button>
+        <p class="dl-erreur" id="maintErreur" hidden></p>
+      </form>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-cons" data-rg="cons" hidden>
+    <!-- (lot 151) Conservation des données : ce que Phare occupe, la place de son disque, combien de temps il garde son
+         journal et ses courbes, le plafond du cache de la carte (app.js, rendreConservation ; Stockage.ps1) -->
+    <section class="maint conservation" id="consBloc" aria-labelledby="consTitre">
+      <h3 id="consTitre">Conservation des données <span class="compte" id="consEtat"></span></h3>
+      <p class="maint-aide">Phare efface tout seul ce qui dépasse ces durées. Les alertes passées vivent dans le journal : c’est lui qui fait l’historique et la disponibilité, d’où ses 90 jours au moins. Les sauvegardes de chaque mise à jour, sur le serveur, sont limitées aux 30 dernières.</p>
+      <ul class="cons-postes" id="consPostes"><li class="maint-aide">Mesure en cours…</li></ul>
+      <form id="consForm" class="cons-form" autocomplete="off"></form>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-tele" data-rg="tele" hidden>
+    <!-- (lot 171, « si la télé change d'IP, je peux le régler depuis l'interface web ? ») les adresses des télés en lecture
+         libre (donnees/tele.json, en plus de config.json), appliquées à chaud ; les télés tombées sur l'écran de connexion
+         (assistant.js, rendreTeleAcces ; /api/tele-acces) -->
+    <section class="maint" id="teleAccesBloc" aria-labelledby="teleAccesTitre">
+      <h3 id="teleAccesTitre">Télé</h3>
+      <p class="maint-aide">Les télés voient Phare sans se connecter, en lecture seule, depuis leur adresse. Si une télé change d’adresse, autorisez la nouvelle ici : c’est pris en compte tout de suite. Une télé en mode télé qui tombe sur l’écran de connexion est proposée ci-dessous. Une réservation DHCP évite qu’elle change d’adresse.</p>
+      <div id="teleAcces"></div>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-glpi" data-rg="glpi" hidden>
+    <!-- (lot 172, « GLPI avec l'API, et l'option de réglage dans l'interface web ») l'API REST de GLPI : adresse, jetons,
+         lecture des postes, tickets des alertes ; essai de connexion (reglages-glpi.js ; /api/glpi ; donnees/glpi.json) -->
+    <section class="maint" id="glpiBloc" aria-labelledby="glpiTitre">
+      <h3 id="glpiTitre">GLPI</h3>
+      <p class="maint-aide">Phare lit GLPI par son API REST : les postes, leurs logiciels et leur chiffrement, et peut y ouvrir un ticket pour chaque alerte. Appliqué tout de suite, sans redémarrer. Les jetons ne quittent le serveur qu’à l’œil, et chaque affichage est noté au journal.</p>
+      <div id="glpiReglages"></div>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-taches" data-rg="taches" hidden>
+    <!-- (lot 178, « voir les scripts que tu fais tourner et la crontab, avec la dernière fois exécutée et tout ») les tâches
+         de l'hôte Docker (crontab, services), des serveurs DHCP et les travaux de fond de Phare ; deux présentations au
+         choix du compte (taches.js ; /api/taches ; moteur/Taches.ps1) -->
+    <section class="maint taches" id="tachesBloc" aria-labelledby="tachesTitre">
+      <h3 id="tachesTitre">Tâches planifiées</h3>
+      <p class="maint-aide">Ce qui tourne pour Phare : sur le serveur Docker (sa crontab et ses services, lus par le lecteur du serveur), sur les serveurs DHCP, et dans Phare lui-même. Pour chacune : quand elle passe, la dernière fois, sa durée, son résultat, et la prochaine.</p>
+      <div id="tachesCorps"><p class="maint-aide">Lecture…</p></div>
+    </section>
+      </div>
+
+      <div class="rg-page" id="rgPage-acces" data-rg="acces" hidden>
+    <!-- (lot 155) Accès aux équipements : les communautés SNMP et les mots de passe de l'agent NSClient++, plusieurs, dans
+         leur ordre d'essai ; les secrets partent au serveur et n'en reviennent jamais (app.js, dessinerAcces ; Acces.ps1) -->
+    <section class="maint acces" id="accBloc" aria-labelledby="accTitre">
+      <h3 id="accTitre">Accès aux équipements <span class="compte" id="accEtat"></span></h3>
+      <p class="maint-aide">Les communautés SNMP et les mots de passe de l’agent NSClient++ que Phare essaie, dans cet ordre ; chaque équipement retient celui qui lui répond. L’œil affiche une valeur trente secondes (c’est noté au journal, à votre nom). Pour en changer, ajoutez la nouvelle, puis retirez l’ancienne quand plus rien n’y répond.</p>
+      <div id="accCorps" class="acc-corps"><p class="maint-aide">Lecture des accès…</p></div>
+    </section>
+      </div>
+      </div>
+    </div>
+    </div>
+    <div id="incHistorique" class="inc" role="tabpanel" aria-labelledby="aOngletHistorique" hidden></div>
+  </section>
+
+  <!-- (lot 243, « une aide sur la gauche : comment fonctionnent les plans, les équipements surveillés, comment les surveiller,
+       l'étoile, le logo du routeur sur les switchs, et comment fonctionne le site globalement »)
+       (lot 245, « ça donne pas envie de lire, et comment on met en surveillé ? des petites indications avec des "photos" des
+       boutons » + « qu'on puisse oublier des équipements aussi, toutes les choses utiles pour l'administration au quotidien »)
+       Refaite en guide : une tâche par carte, des étapes numérotées, de VRAIES captures de Phare (web/aide/, prises sur une
+       copie des données de production, en clair ET en sombre — la bonne s'affiche selon le thème). -->
+  <section id="vueAide" class="aide" aria-label="Aide" hidden>
+    <header class="aide-tete">
+      <!-- (lot 246, « le haut, pas terrible ») un bandeau, et les gestes en tuiles alignées, chacune avec l'icône de sa carte -->
+      <div class="aide-bandeau">
+        <span class="aide-bandeau-ic" aria-hidden="true">?</span>
+        <div>
+          <h2>Phare au quotidien</h2>
+          <p>Phare relève le réseau tout seul et prévient quand quelque chose ne va pas. Choisissez ce que vous voulez faire : le geste est expliqué pas à pas, avec les vrais boutons.</p>
+        </div>
+      </div>
+      <h3 class="aide-sommaire-t">Je veux…</h3>
+      <nav class="aide-sommaire" aria-label="Je veux…">
+        <a href="#aide-surveiller"><span class="aide-ic" aria-hidden="true">★</span><span><b>Surveiller</b><small>un équipement</small></span></a>
+        <a href="#aide-oublier"><span class="aide-ic" aria-hidden="true">🗑</span><span><b>Oublier</b><small>un ou plusieurs équipements</small></span></a>
+        <a href="#aide-silence"><span class="aide-ic" aria-hidden="true">🔇</span><span><b>Couper les alertes</b><small>pendant une intervention</small></span></a>
+        <a href="#aide-alerte"><span class="aide-ic" aria-hidden="true">✋</span><span><b>Traiter une alerte</b><small>la prendre en charge</small></span></a>
+        <a href="#aide-renommer"><span class="aide-ic" aria-hidden="true">✎</span><span><b>Renommer, classer</b><small>un appareil mal nommé</small></span></a>
+        <a href="#aide-plan"><span class="aide-ic" aria-hidden="true">⌂</span><span><b>Lire un plan</b><small>étoile, logo du routeur</small></span></a>
+        <a href="#aide-branchements"><span class="aide-ic" aria-hidden="true">⇄</span><span><b>Voir les branchements</b><small>la baie, port par port</small></span></a>
+        <a href="#aide-carte"><span class="aide-ic" aria-hidden="true">⌖</span><span><b>Placer un site</b><small>sur la carte</small></span></a>
+        <a href="#aide-courbes"><span class="aide-ic" aria-hidden="true">〰</span><span><b>Lire les courbes</b><small>et leurs trous</small></span></a>
+      </nav>
+    </header>
+
+    <div class="aide-grille">
+      <article id="aide-surveiller" class="aide-tache aide-large">
+        <h3><span class="aide-ic" aria-hidden="true">★</span>Surveiller un équipement</h3>
+        <p class="aide-chapo">Surveillé = Phare le vérifie <b>toutes les 30 secondes</b> et lance une <b>alerte</b> s’il ne répond plus. Les autres équipements sont seulement relevés : un PC éteint le soir ne déclenche rien.</p>
+        <ol class="aide-etapes">
+          <li><span class="aide-txt"><b>Le retrouver</b> : onglet <b>Machines</b>, taper son nom ou son adresse (ou <kbd>Ctrl</kbd> + <kbd>K</kbd> de n’importe où).</span><span class="aide-cap" style="--l:398px"><img class="aide-c" src="aide/recherche.png" width="398" height="47" alt="Le champ de recherche de Machines, avec « PORTAILRH » tapé" loading="lazy"><img class="aide-s" src="aide/recherche-sombre.png" width="398" height="47" alt="Le champ de recherche de Machines, avec « PORTAILRH » tapé" loading="lazy"></span></li>
+          <li><span class="aide-txt"><b>Ouvrir sa fiche</b> : un clic sur sa ligne (ou sur lui dans un plan).</span><span class="aide-cap" style="--l:740px"><img class="aide-c" src="aide/ligne-portailrh.png" width="740" height="46" alt="La ligne de PORTAILRH dans la liste des machines" loading="lazy"><img class="aide-s" src="aide/ligne-portailrh-sombre.png" width="740" height="46" alt="La ligne de PORTAILRH dans la liste des machines" loading="lazy"></span></li>
+          <li><span class="aide-txt"><b>Cliquer sur « Surveiller »</b>, dans la barre de boutons en haut de la fiche. Encadré en bleu = déjà surveillé ; un nouveau clic arrête la surveillance.</span><span class="aide-cap" style="--l:680px"><img class="aide-c" src="aide/barre-actions.png" width="680" height="52" alt="La barre de la fiche : Silence, Surveiller (enfoncé), Épingler, Renommer, Classer, Oublier" loading="lazy"><img class="aide-s" src="aide/barre-actions-sombre.png" width="680" height="52" alt="La barre de la fiche : Silence, Surveiller (enfoncé), Épingler, Renommer, Classer, Oublier" loading="lazy"></span></li>
+          <li><span class="aide-txt"><b>C’est fait</b> : la fiche affiche « Surveillée », et une <b class="aide-etoile">★</b> suit son nom partout (listes, plans, recherche).</span><span class="aide-cap" style="--l:162px"><img class="aide-c" src="aide/fiche-puces.png" width="162" height="40" alt="Les étiquettes de la fiche : En ligne, Surveillée" loading="lazy"><img class="aide-s" src="aide/fiche-puces-sombre.png" width="162" height="40" alt="Les étiquettes de la fiche : En ligne, Surveillée" loading="lazy"></span></li>
+        </ol>
+        <dl class="aide-variantes">
+          <div><dt>Épingler</dt><dd>en plus de surveiller, la met en <b>suivi rapproché</b> sur la page d’accueil.</dd></div>
+          <div><dt>Pop-up télé</dt><dd>si la machine ne répond plus, une <b>grande fenêtre</b> s’ouvre sur la télé. Encadré en bleu = activé.</dd></div>
+          <div><dt>Surveillés seulement</dt><dd>la case en haut de Machines n’affiche qu’eux.</dd></div>
+        </dl>
+      </article>
+
+      <article id="aide-oublier" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">🗑</span>Oublier un équipement</h3>
+        <p class="aide-chapo">Pour un appareil <b>remplacé ou sorti du parc</b> : il quitte les listes, les plans et les alertes.</p>
+        <ol class="aide-etapes">
+          <li><span class="aide-txt">Sur sa fiche, <b>Oublier</b>.</span><span class="aide-cap" style="--l:110px"><img class="aide-c" src="aide/oublier.png" width="110" height="48" alt="Le bouton Oublier, rouge" loading="lazy"><img class="aide-s" src="aide/oublier-sombre.png" width="110" height="48" alt="Le bouton Oublier, rouge" loading="lazy"></span></li>
+          <li><span class="aide-txt"><b>Cliquer une 2<sup>e</sup> fois</b> dans les 4 secondes pour confirmer (sinon rien ne se passe).</span><span class="aide-cap" style="--l:178px"><img class="aide-c" src="aide/oublier-arme.png" width="178" height="48" alt="Le bouton devenu « Confirmer l’oubli ? »" loading="lazy"><img class="aide-s" src="aide/oublier-arme-sombre.png" width="178" height="48" alt="Le bouton devenu « Confirmer l’oubli ? »" loading="lazy"></span></li>
+        </ol>
+        <p class="aide-astuce"><b>Plusieurs d’un coup</b> : dans Machines, <b>Sélectionner</b>, cocher (<kbd>Maj</kbd> + clic pour une plage), puis <b>Oublier la sélection</b> (ou <kbd>Suppr</kbd>, deux fois). Le filtre <b>« Absents depuis plus de 7 jours »</b> les rassemble.
+          <span class="aide-cap" style="--l:133px"><img class="aide-c" src="aide/selectionner.png" width="133" height="43" alt="Le bouton Sélectionner de Machines" loading="lazy"><img class="aide-s" src="aide/selectionner-sombre.png" width="133" height="43" alt="Le bouton Sélectionner de Machines" loading="lazy"></span>
+          <span class="aide-cap" style="--l:300px"><img class="aide-c" src="aide/filtre-etat.png" width="300" height="49" alt="La liste des états, où se trouve « Absents depuis plus de 7 jours »" loading="lazy"><img class="aide-s" src="aide/filtre-etat-sombre.png" width="300" height="49" alt="La liste des états, où se trouve « Absents depuis plus de 7 jours »" loading="lazy"></span></p>
+        <p class="aide-note">Seul un appareil qui ne répond plus se coche. Un appareil oublié qui répond encore <b>revient tout seul</b> au relevé suivant.</p>
+      </article>
+
+      <article id="aide-silence" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">🔇</span>Couper les alertes pendant une intervention</h3>
+        <p class="aide-chapo">Un redémarrage prévu, un switch qu’on change : pas d’alerte pour rien.</p>
+        <ol class="aide-etapes">
+          <li>Sur la fiche, <b>Silence</b> (ou la touche <kbd>S</kbd>).</li>
+          <li><span class="aide-txt">Choisir une <b>durée</b> (1 h à 3 jours), écrire un <b>motif</b>, puis <b>Mettre en silence</b>.</span><span class="aide-cap" style="--l:282px"><img class="aide-c" src="aide/silence.png" width="282" height="90" alt="Le formulaire Silence : durée, motif, bouton Mettre en silence" loading="lazy"><img class="aide-s" src="aide/silence-sombre.png" width="282" height="90" alt="Le formulaire Silence : durée, motif, bouton Mettre en silence" loading="lazy"></span></li>
+          <li>Le silence s’arrête seul à la fin de la durée. Pour le lever avant : <b>Lever le silence</b>, au même endroit.</li>
+        </ol>
+      </article>
+
+      <article id="aide-alerte" class="aide-tache aide-large">
+        <h3><span class="aide-ic" aria-hidden="true">✋</span>Traiter une alerte</h3>
+        <ol class="aide-etapes">
+          <li>Onglet <b>Alertes</b> : ce qui ne va pas <b>maintenant</b>, la plus grave en haut. Un clic sur l’alerte ouvre la fiche de l’équipement.</li>
+          <li class="aide-pleine"><span class="aide-txt"><b>Prendre en charge</b> : les collègues voient que vous vous en occupez (nom et note).</span><span class="aide-cap" style="--l:1145px"><img class="aide-c" src="aide/alerte.png" width="1145" height="101" alt="Une alerte : USW Flex déconnecté du contrôleur UniFi, avec le bouton Prendre en charge" loading="lazy"><img class="aide-s" src="aide/alerte-sombre.png" width="1145" height="101" alt="Une alerte : USW Flex déconnecté du contrôleur UniFi, avec le bouton Prendre en charge" loading="lazy"></span></li>
+          <li>Plusieurs alertes de la même panne (un site coupé) : les <b>cocher</b> à gauche et les prendre en charge d’un coup.</li>
+        </ol>
+        <p class="aide-note">« ↻ 4 fois en 7 jours » : l’alerte revient souvent, la cause est peut-être ailleurs (câble, alimentation). Les défauts sans urgence (versions à mettre à jour, réglages) ne sont pas ici mais dans <b>Sécurité</b>, avec comment corriger.</p>
+      </article>
+
+      <article id="aide-renommer" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">✎</span>Renommer, classer</h3>
+        <ul class="aide-liste">
+          <li><b>Renommer</b> (touche <kbd>R</kbd>) : donner un nom parlant à un appareil sans nom (« Copieur accueil »). Il remplace le nom relevé partout.</li>
+          <li><b>Classer</b> : corriger sa catégorie (imprimante, caméra, poste…) quand Phare s’est trompé.</li>
+          <li><b>Voir le bâtiment</b> : ouvre le plan de son site, l’équipement mis en évidence.</li>
+        </ul>
+      </article>
+
+      <article id="aide-plan" class="aide-tache aide-large">
+        <h3><span class="aide-ic" aria-hidden="true">⌂</span>Lire le plan d’un site</h3>
+        <p class="aide-chapo"><b>Carte</b> → un clic sur un site. Le plan se lit de haut en bas :</p>
+        <ol class="aide-etapes">
+          <li><span class="aide-txt"><b>Le verdict</b> : tout va bien, ou ce qui ne va pas (à prendre en charge d’un clic).</span><span class="aide-cap" style="--l:640px"><img class="aide-c" src="aide/plan-verdict.png" width="640" height="84" alt="Le verdict : Tout est en ordre sur ce site" loading="lazy"><img class="aide-s" src="aide/plan-verdict-sombre.png" width="640" height="84" alt="Le verdict : Tout est en ordre sur ce site" loading="lazy"></span></li>
+          <li><span class="aide-txt"><b>Les chiffres</b> : équipements en ligne, éteints, surveillés…</span><span class="aide-cap" style="--l:600px"><img class="aide-c" src="aide/plan-chiffres.png" width="600" height="48" alt="Les chiffres du site : 18 équipements, 5 en ligne, 13 éteints ou absents, 3 surveillés" loading="lazy"><img class="aide-s" src="aide/plan-chiffres-sombre.png" width="600" height="48" alt="Les chiffres du site : 18 équipements, 5 en ligne, 13 éteints ou absents, 3 surveillés" loading="lazy"></span></li>
+          <li><b>Les équipements</b>, du routeur aux switchs puis à ce qui y est branché. Pastille <span class="aide-p" data-etat="ok">●</span> en ligne · <span class="aide-p" data-etat="alerte">●</span> à regarder · <span class="aide-p" data-etat="critique">●</span> surveillé qui ne répond plus · <span class="aide-p" data-etat="eteint">●</span> éteint ou absent (non surveillé).</li>
+        </ol>
+        <div class="aide-deux">
+          <div>
+            <p><b class="aide-etoile">★</b> à côté d’un nom = <b>surveillé</b>.<br>Le <b>petit routeur</b> à côté d’un switch = <b>c’est lui qui est branché au routeur Orange</b> du site : tout Internet du site passe par lui.</p>
+            <span class="aide-cap" style="--l:740px"><img class="aide-c" src="aide/ligne-switch.png" width="740" height="46" alt="La ligne du switch SW5301 : une étoile et le petit logo du routeur après son nom" loading="lazy"><img class="aide-s" src="aide/ligne-switch-sombre.png" width="740" height="46" alt="La ligne du switch SW5301 : une étoile et le petit logo du routeur après son nom" loading="lazy"></span>
+          </div>
+          <div>
+            <p>Sur sa fiche, la même chose en clair, avec le port :</p>
+            <span class="aide-cap" style="--l:186px"><img class="aide-c" src="aide/puce-routeur.png" width="186" height="40" alt="L’étiquette « Relié au routeur · port 1 »" loading="lazy"><img class="aide-s" src="aide/puce-routeur-sombre.png" width="186" height="40" alt="L’étiquette « Relié au routeur · port 1 »" loading="lazy"></span>
+          </div>
+        </div>
+      </article>
+
+      <article id="aide-branchements" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">⇄</span>Voir les branchements</h3>
+        <ol class="aide-etapes">
+          <li><span class="aide-txt">En haut du plan, <b>Branchements</b> : le bâtiment en schéma de baie.</span><span class="aide-cap" style="--l:178px"><img class="aide-c" src="aide/bascule-plan.png" width="178" height="45" alt="La bascule Plan / Branchements" loading="lazy"><img class="aide-s" src="aide/bascule-plan-sombre.png" width="178" height="45" alt="La bascule Plan / Branchements" loading="lazy"></span></li>
+          <li><span class="aide-txt">Chaque switch en <b>façade</b>, port par port, et des <b>câbles</b> numérotés vers les équipements. Survoler un port dit ce qui y est branché.</span><span class="aide-cap" style="--l:532px"><img class="aide-c" src="aide/facade.png" width="532" height="94" alt="La façade du switch SW5301 : port 1 encerclé (routeur), port 2 jaune (PoE), ports vides en pointillés" loading="lazy"><img class="aide-s" src="aide/facade-sombre.png" width="532" height="94" alt="La façade du switch SW5301 : port 1 encerclé (routeur), port 2 jaune (PoE), ports vides en pointillés" loading="lazy"></span></li>
+        </ol>
+        <p class="aide-note"><b>Jaune</b> = délivre du PoE · <b>cerclé</b> = le routeur · <b>▲</b> = vers le switch du dessus · <b>pointillés</b> = rien de branché. Un <b>petit switch non géré</b> (cadre en pointillés) est déduit quand plusieurs appareils arrivent par une seule prise. <b>Modifier la disposition</b> : déplacer, poser des baies ; tout s’enregistre seul.</p>
+      </article>
+
+      <article id="aide-carte" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">⌖</span>Placer un site sur la carte</h3>
+        <ol class="aide-etapes">
+          <li><span class="aide-txt">Sur la <b>Carte</b>, bouton <b>Placer</b> (en haut à gauche, sous les fonds de carte).</span><span class="aide-cap" style="--l:84px"><img class="aide-c" src="aide/placer.png" width="84" height="48" alt="Le bouton Placer de la carte" loading="lazy"><img class="aide-s" src="aide/placer-sombre.png" width="84" height="48" alt="Le bouton Placer de la carte" loading="lazy"></span></li>
+          <li>Zoomer, passer en <b>Satellite</b>, puis <b>tirer l’épingle</b> du site sur son bâtiment.</li>
+          <li>Phare propose la <b>position GPS</b> et l’<b>adresse</b> la plus proche : <b>Enregistrer</b>.</li>
+        </ol>
+      </article>
+
+      <article id="aide-courbes" class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">〰</span>Lire les courbes</h3>
+        <ul class="aide-liste">
+          <li>Dans la fiche : temps de réponse, mémoire et processeur, disques, ports… sur 24 h, 7 jours, 30 jours ou un an.</li>
+          <li>Survoler la courbe donne la valeur à cette heure-là.</li>
+          <li>Une courbe <b>interrompue</b> = Phare n’a <b>pas pu mesurer</b> à ce moment (agent arrêté, équipement injoignable) : c’est un vrai trou, à regarder.</li>
+        </ul>
+      </article>
+
+      <article class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">?</span>D’où viennent les équipements</h3>
+        <p>Phare <b>relève</b> chaque réseau de site (ping, ports, nom, fabricant) et lit le contrôleur <b>UniFi</b>, les switchs <b>HP/Aruba</b> (SNMP), les agents des <b>serveurs</b>, <b>GLPI</b>, l’annuaire et le <b>DHCP</b>. Un réseau absent ? Onglet <b>Relevé</b> : choisir le sous-réseau, <b>Lancer le relevé</b>.</p>
+      </article>
+
+      <article class="aide-tache">
+        <h3><span class="aide-ic" aria-hidden="true">⌨</span>Raccourcis</h3>
+        <ul class="aide-liste aide-touches">
+          <li><kbd>Ctrl</kbd> + <kbd>K</kbd> ou <kbd>/</kbd> chercher une machine, une adresse, un site</li>
+          <li><kbd>1</kbd> … <kbd>7</kbd> changer d’onglet</li>
+          <li><kbd>R</kbd> renommer · <kbd>S</kbd> silence (sur une fiche)</li>
+          <li><kbd>Échap</kbd> fermer · <kbd>?</kbd> tous les raccourcis</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section id="vueReleve" class="carte carte-releve" aria-label="Relevé réseau" hidden>
+    <h2>Relevé réseau <span class="compte">balayage d'un sous-réseau que vous choisissez</span></h2>
+    <div class="releve-barre">
+      <select id="releveCidr" aria-label="Sous-réseau à relever"></select>
+      <input id="releveCidrLibre" type="text" placeholder="ou un CIDR, ex. 10.10.8.0/24" />
+      <button id="releveLancer" class="btn-primaire" type="button">Lancer le relevé</button>
+      <button id="releveStop" class="btn-secondaire" type="button" hidden>Arrêter</button>
+      <span class="releve-msg" id="releveMsg">Choisissez un sous-réseau, puis lancez le relevé.</span>
+    </div>
+    <div class="releve-progres" id="releveProgresEnv" hidden><div class="releve-jauge" id="releveJauge"></div></div>
+    <p class="releve-fond" id="releveFond" hidden></p>
+    <div class="tableau-enveloppe releve-res">
+      <table class="tableau">
+        <thead><tr><th>Adresse</th><th>Nom</th><th>Type</th><th>Services détectés</th><th>Latence</th></tr></thead>
+        <tbody id="releveHotes"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Dialogue d'acquittement : un formulaire posé par-dessus la page, et non
+       deux boîtes du navigateur à la suite, qui ne montraient pas l'alerte,
+       n'acceptaient aucune mise en forme et ne se laissaient pas annuler à moitié. -->
+    <div class="dialogue" id="dlgAcq" hidden role="dialog" aria-modal="true" aria-labelledby="dlgAcqTitre">
+    <form id="dlgAcqForm">
+      <header class="dl-tete">
+        <h2 id="dlgAcqTitre">Prendre en charge cette alerte</h2>
+        <button type="button" class="bouton-ic" id="dlgAcqFermer" aria-label="Fermer">✕</button>
+      </header>
+      <div class="dl-corps">
+        <div class="dl-alerte" id="dlgAcqAlerte" data-etat="alerte">
+          <span class="pastille" aria-hidden="true"></span>
+          <div>
+            <div class="dl-raison" id="dlgAcqRaison"></div>
+            <div class="dl-cible" id="dlgAcqCible"></div>
+          </div>
+        </div>
+        <!-- en lot : les alertes concernées, pour savoir ce qu'on signe -->
+        <ul class="dl-lot" id="dlgAcqLot" hidden></ul>
+        <p class="dl-note" id="dlgAcqNoteAide">L’alerte restera suivie et visible, mais cessera de peser sur l’état
+          général : elle passera en retrait, avec votre nom. Rien n’est masqué.</p>
+        <label class="dl-champ" for="dlgAcqQui">Qui prend en charge <span class="dl-oblig">(obligatoire)</span></label>
+        <input type="text" id="dlgAcqQui" name="qui" maxlength="60" required autocomplete="off"
+               placeholder="Vos initiales ou votre nom" />
+        <label class="dl-champ" for="dlgAcqNote">Commentaire <span class="dl-fac">(facultatif)</span></label>
+        <textarea id="dlgAcqNote" name="note" maxlength="300" rows="3"
+                  placeholder="Cause connue, numéro de ticket, intervention prévue…"></textarea>
+        <p class="dl-erreur" id="dlgAcqErreur" hidden></p>
+      </div>
+      <footer class="dl-pied">
+        <button type="button" class="btn-secondaire" id="dlgAcqAnnuler">Annuler</button>
+        <button type="submit" class="btn-primaire" id="dlgAcqOk">Acquitter</button>
+      </footer>
+    </form>
+  </div>
+
+  <!-- Renommer un site : les établissements changent de nom, l'annuaire garde
+       longtemps l'ancien. Le nom saisi ici prime sur celui qui est déduit. -->
+  <div class="dialogue" id="dlgSite" hidden role="dialog" aria-modal="true" aria-labelledby="dlgSiteTitre">
+    <form id="dlgSiteForm">
+      <header class="dl-tete">
+        <h2 id="dlgSiteTitre">Renommer ce site</h2>
+        <button type="button" class="bouton-ic" id="dlgSiteFermer" aria-label="Fermer">✕</button>
+      </header>
+      <div class="dl-corps">
+        <div class="dl-alerte" data-etat="">
+          <div>
+            <div class="dl-raison" id="dlgSiteActuel"></div>
+            <div class="dl-cible" id="dlgSiteCidr"></div>
+          </div>
+        </div>
+        <p class="dl-note">Le nom saisi remplace celui que Phare déduit de l’annuaire et du DHCP,
+          partout : carte, plan, tableau des machines. Il est conservé même si l’annuaire
+          continue d’annoncer l’ancien.</p>
+        <label class="dl-champ" for="dlgSiteNom">Nouveau nom</label>
+        <input type="text" id="dlgSiteNom" maxlength="80" autocomplete="off" placeholder="Nom de l’établissement" />
+        <p class="dl-erreur" id="dlgSiteErreur" hidden></p>
+        <!-- (lot 289) un réseau qui n'est pas un site physique : hors de l'anneau, de la carte et des liaisons, toujours surveillé -->
+        <label class="m-check dl-case-site" for="dlgSiteNonPhysique"><input type="checkbox" id="dlgSiteNonPhysique" /> Ce n’est pas un site physique</label>
+        <p class="dl-note">Routeur 4G de secours, VPN mobile, stockage, téléphonie, second réseau d’un même bâtiment :
+          le réseau reste relevé et surveillé, mais il n’est plus compté parmi les sites (accueil, carte, télé).</p>
+        <!-- (lot 290) le site physique dont il fait partie : ses alertes comptent sur ce site (carte, anneau) -->
+        <div id="dlgSitePartie" hidden>
+          <label class="dl-champ" for="dlgSitePartieDe">Il fait partie du site</label>
+          <select id="dlgSitePartieDe" class="dl-select"></select>
+          <p class="dl-note">Par exemple la téléphonie (VLAN 100) de la Direction générale : ses alertes paraissent sur ce site.</p>
+        </div>
+      </div>
+      <footer class="dl-pied">
+        <button type="button" class="btn-secondaire" id="dlgSiteAuto" hidden>Revenir au nom automatique</button>
+        <button type="button" class="btn-secondaire" id="dlgSiteAnnuler">Annuler</button>
+        <button type="submit" class="btn-primaire">Enregistrer</button>
+      </footer>
+    </form>
+  </div>
+
+  <aside id="siteDetail" class="tiroir" hidden aria-label="Détail du site">
+    <div class="tiroir-tete">
+      <span id="sdIcone" class="tiroir-ic" aria-hidden="true"></span>
+      <div class="tiroir-titres">
+        <strong id="sdNom">Site</strong>
+        <span id="sdCidr" class="cidr"></span>
+      </div>
+      <button id="sdFermer" class="bouton-ic" type="button" aria-label="Fermer">✕</button>
+    </div>
+    <div class="tiroir-corps" id="sdCorps"></div>
+  </aside>
+
+  <footer class="pied">
+    <span id="piedGenere">—</span>
+    <span class="badge-demo" id="badgeDemo" hidden>démonstration</span>
+    <span class="espace"></span>
+    <span class="erreur" id="piedErreur" hidden></span>
+    <span id="piedVersion">Phare</span>
+  </footer>
+</main>
+</div><!-- /appli -->
+<!-- Hors de <main> : la page reste masquée tant qu'aucun état n'est arrivé, et en
+     lecture protégée il n'en arrive aucun avant la connexion. Le voile, partagé
+     par tous les dialogues, et la connexion doivent donc vivre en dehors. -->
+<div class="voile" id="voile" hidden></div>
+<!-- Connexion par l'annuaire (comptes du domaine) -->
+  <div class="dialogue" id="dlgCnx" hidden role="dialog" aria-modal="true" aria-labelledby="dlgCnxTitre">
+    <form id="dlgCnxForm" autocomplete="on">
+      <header class="dl-tete">
+        <h2 id="dlgCnxTitre">Se connecter</h2>
+        <button type="button" class="bouton-ic" id="dlgCnxFermer" aria-label="Fermer">✕</button>
+      </header>
+      <div class="dl-corps">
+        <p class="dl-note" id="dlgCnxPourquoi">Avec votre compte du domaine : chaque action (acquittement, renommage, maintenance…) portera votre nom.</p>
+        <label class="dl-champ" for="dlgCnxUtil">Identifiant</label>
+        <input type="text" id="dlgCnxUtil" name="username" maxlength="64" required autocomplete="username" placeholder="prenom.nom" />
+        <label class="dl-champ" for="dlgCnxMdp">Mot de passe</label>
+        <input type="password" id="dlgCnxMdp" name="password" maxlength="256" required autocomplete="current-password" />
+        <p class="dl-erreur" id="dlgCnxErreur" role="alert" hidden></p>
+      </div>
+      <footer class="dl-pied">
+        <button type="button" class="btn-secondaire" id="dlgCnxAnnuler">Annuler</button>
+        <button type="submit" class="btn-primaire" id="dlgCnxOk">Se connecter</button>
+      </footer>
+    </form>
+  </div>
+
+
+<div class="chargement" id="chargement"><span class="halo"></span><p>Lecture de l'annuaire…</p></div>
+
+<!-- Écran de connexion (lecture réservée aux comptes du domaine, 02/11) : hors de
+     <main> comme le chargement — aucun état n'arrive avant la connexion. Le
+     dialogue #dlgCnx reste pour une ACTION demandée sans session. -->
+<section class="ecran-cnx" id="ecranCnx" hidden aria-labelledby="ecCnxTitre">
+  <!-- Le décor (image seule) : ciel, lune, et la mer avec la côte, un îlot et
+       son phare, un voilier, les balises du chenal — positions et rythmes dans
+       connexion.css. -->
+  <div class="ec-decor" aria-hidden="true">
+    <svg class="ec-defs" width="0" height="0" focusable="false">
+      <symbol id="ecOnde" viewBox="0 0 48 6" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M0 4.5C3 4.5 3 1.5 6 1.5S9 4.5 12 4.5 15 1.5 18 1.5 21 4.5 24 4.5 27 1.5 30 1.5 33 4.5 36 4.5 39 1.5 42 1.5 45 4.5 48 4.5"/></symbol>
+      <clipPath id="ecSphere"><circle cx="10" cy="29" r="6"/></clipPath>
+    </svg>
+    <span class="ec-etoiles"></span>
+    <span class="ec-astres"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <span class="ec-filante"></span>
+    <span class="ec-lune"></span>
+    <div class="ec-mer">
+      <span class="ec-reflet-phare"></span>
+      <span class="ec-sillage"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="ec-cote"><svg viewBox="0 0 300 40" preserveAspectRatio="none"><path class="mat" vector-effect="non-scaling-stroke" d="M92 11V1"/><path class="terre" d="M0 40V17C16 16 30 11 48 12.5 64 14 78 9 98 10.5 118 12 134 15.5 156 16.5 182 18 204 22 228 26 252 30 276 35 300 40Z"/></svg><i></i><i></i><i></i><i></i><i></i><b></b></span>
+      <span class="ec-ilot"><svg viewBox="0 0 44 24"><path class="roc" d="M0 24C3 20 7 18.5 11 19.2 14 16.5 19 16 22 17.6 26 16.4 31 17.2 34 19.4 38 19.6 41 21.6 44 24Z"/><path class="tour" d="M19.6 17.6 20.3 7.6h3.4l.7 10ZM19.3 7.6h5.4v-.9h-5.4ZM20.2 4.6 22 2.9l1.8 1.7Z"/><path class="lanterne" d="M20.5 6.7V4.6h3v2.1Z"/></svg><i class="feu"></i><i class="reflet"></i></span>
+      <svg class="ec-vague v1"><use href="#ecOnde"/></svg><svg class="ec-vague v2"><use href="#ecOnde"/></svg><svg class="ec-vague v3"><use href="#ecOnde"/></svg>
+      <svg class="ec-vague v4"><use href="#ecOnde"/></svg><svg class="ec-vague v5"><use href="#ecOnde"/></svg><svg class="ec-vague v6"><use href="#ecOnde"/></svg>
+      <span class="ec-bateau"><span class="ec-flotte"><svg viewBox="0 0 30 26"><path class="n-voile" d="M14.3 4.2V19H5.2Z"/><path class="n-foc" d="M15.7 6.4V19h7.8Z"/><path class="n-mat" d="M15 19.6V2.6"/><path class="n-coque" d="M3.4 19.4h23.6l-3.6 4.3H6Z"/></svg><i class="tete"></i><i class="cote"></i></span></span>
+      <span class="ec-bouee verte"><span class="ec-flotte"><svg viewBox="0 0 20 40"><path class="b-mat" d="M10 17.5V9.5"/><path class="b-vert" d="M7.6 9.2 10 4.6l2.4 4.6ZM6 32.4 10 16.6l4 15.8Z"/><path class="b-coque" d="M3.4 32.2h13.2l-1.2 2.8H4.6Z"/></svg><i class="feu"></i></span><i class="reflet"></i><i class="ride"></i></span>
+      <span class="ec-bouee rouge"><span class="ec-flotte"><svg viewBox="0 0 20 40"><path class="b-mat" d="M10 18.2V9"/><path class="b-rouge" d="M7.7 4.8h4.6V9H7.7ZM6.2 18.2h7.6v14H6.2Z"/><path class="b-coque" d="M3.4 32.2h13.2l-1.2 2.8H4.6Z"/></svg><i class="feu"></i></span><i class="reflet"></i><i class="ride"></i></span>
+      <span class="ec-bouee cardinale"><span class="ec-flotte"><svg viewBox="0 0 20 40"><path class="b-mat" d="M10 14.2v-3.6"/><path class="b-noir" d="M10 2.4l2.5 3.7h-5ZM7.5 6.9h5L10 10.6ZM6.8 14.2h6.4v6H6.8ZM6.8 26.4h6.4v5.8H6.8Z"/><path class="b-jaune" d="M6.8 20.2h6.4v6.2H6.8Z"/><path class="b-coque" d="M3.4 32.2h13.2l-1.2 2.8H4.6Z"/></svg><i class="feu"></i></span><i class="reflet"></i><i class="ride"></i></span>
+      <span class="ec-bouee saine"><span class="ec-flotte"><svg viewBox="0 0 20 40"><path class="b-mat" d="M10 23V10.7"/><circle class="b-rouge" cx="10" cy="8.4" r="2.3"/><g clip-path="url(#ecSphere)"><path class="b-blanc" d="M4 23h12v12H4Z"/><path class="b-rouge" d="M5.6 23h2.2v12H5.6ZM9 23h2v12H9ZM12.2 23h2.2v12h-2.2Z"/></g></svg><i class="feu"></i></span><i class="reflet"></i><i class="ride"></i></span>
+    </div>
+  </div>
+  <div class="ec-contenu">
+    <div class="ec-marque">
+      <div class="ec-phare" aria-hidden="true">
+        <span class="ec-feu"><span class="ec-faisceau a"></span><span class="ec-faisceau b"></span><span class="ec-halo"></span><span class="ec-eclat"></span></span>
+        <svg class="ec-logo" viewBox="0 0 42 42">
+          <path class="logo-faisceau" d="M21 13L3 7v12z"/>
+          <path class="logo-faisceau" d="M21 13l18-6v12z"/>
+          <path class="logo-tour" d="M17.5 17h7l2 19h-11z"/>
+          <path class="logo-lampe" d="M18 11h6v6h-6z"/>
+          <path class="logo-tour" d="M21 7.5V11M15.5 24h11M15 30h12M12 36h18"/>
+        </svg>
+      </div>
+      <h1>Phare</h1>
+      <p class="ec-sous">Supervision du réseau</p>
+      <p class="ec-org" id="ecCnxOrg"></p>
+    </div>
+    <form class="ec-carte" id="ecCnxForm" autocomplete="on" novalidate>
+      <h2 class="ec-titre" id="ecCnxTitre">Connexion</h2>
+      <p class="ec-note" id="ecCnxNote">Avec votre compte du domaine.</p>
+      <label class="ec-champ" for="ecCnxUtil">Identifiant</label>
+      <div class="ec-saisie">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+        <input type="text" id="ecCnxUtil" name="username" maxlength="64" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="prenom.nom" required />
+      </div>
+      <label class="ec-champ" for="ecCnxMdp">Mot de passe</label>
+      <div class="ec-saisie">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></svg>
+        <input type="password" id="ecCnxMdp" name="password" maxlength="256" autocomplete="current-password" required />
+        <button type="button" class="ec-oeil" id="ecCnxVoir" aria-pressed="false" aria-label="Afficher le mot de passe">
+          <svg class="ouvert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg class="ferme" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l16 16"/><path d="M9.9 6A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.7 3.4M6.2 7.6A16.5 16.5 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.1-1"/><path d="M10 10a3 3 0 0 0 4 4"/></svg>
+        </button>
+      </div>
+      <p class="ec-maj" id="ecCnxMaj" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l7 8h-4v5H9v-5H5z"/><path d="M9 20h6"/></svg>Majuscules verrouillées</p>
+      <p class="ec-erreur" id="ecCnxErreur" role="alert" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg><span id="ecCnxErreurTexte"></span></p>
+      <button type="submit" class="ec-bouton" id="ecCnxOk"><span class="ec-roue" aria-hidden="true"></span><span id="ecCnxOkLib">Se connecter</span></button>
+      <p class="ec-pied"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/></svg><span id="ecCnxReserve">Vérifié par l’annuaire du domaine</span></p>
+    </form>
+  </div>
+</section>
+
+<script>
+/* Garde-fou posé AVANT les scripts : s'il vivait dans app.js, une erreur de
+   syntaxe dans app.js l'empêcherait d'exister. Sans lui, la moindre faute
+   laissait l'écran de chargement tourner sans fin et sans un mot. */
+window.addEventListener('error', function (ev) {
+  var z = document.getElementById('chargement');
+  if (!z || z.hidden) return;
+  z.dataset.etat = 'panne';
+  z.textContent = '';
+  var t = document.createElement('p'); t.className = 'ch-titre'; t.textContent = 'L’interface n’a pas pu démarrer';
+  var d = document.createElement('p'); d.className = 'ch-detail';
+  d.textContent = (ev.message || 'erreur inconnue') +
+    (ev.filename ? ' — ' + String(ev.filename).split('/').pop() + ' ligne ' + ev.lineno : '');
+  var a = document.createElement('p'); a.className = 'ch-aide';
+  a.textContent = 'Rechargez la page. Si cela se reproduit, signalez ce message au service informatique.';
+  z.append(t, d, a);
+});
+</script>
+<script src="carte.js"></script>
+<script src="app.js"></script>
+<script src="colonnes.js"></script>
+<script src="recherche.js"></script>
+<script src="incidents.js"></script>
+<script src="accueil.js"></script>
+<script src="bonjour.js"></script>
+<script src="carte-geo.js"></script>
+<script src="tele.js"></script>
+<script src="securite.js"></script>
+<script src="assistant.js"></script>
+<script src="reglages-glpi.js"></script>
+<script src="taches.js"></script>
+<script src="wifi.js"></script>
+<script src="branchements.js"></script>
+<script src="hyperviseurs.js"></script>
+<script src="conso.js"></script>
+<script src="services.js"></script>
+</body>
+</html>
