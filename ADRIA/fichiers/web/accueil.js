@@ -1848,14 +1848,26 @@
     boite.dataset.ronds = String(voulues.length);
     return liste;
   }
+  function remplirRond(carte, cle, etat) {
+    try { if (indicateur(cle)) rendreIndicateur(carte, cle, etat); else if (cle.startsWith('sante:')) rendreRondSante(carte, cle.slice(6), etat); else { const f = famDe(cle); if (f) rendreRondFamille(carte, f, etat); } }
+    catch (e) { /* un rond illisible n'empêche pas les autres */ }
+  }
+  /* (ADRIA, 23/12, « choisir les petits ronds qu'on souhaite voir apparaître » sur la télé) la carte d'un rond, pour qui veut son anneau
+     et ses mots : la télé (tele.js) et son réglage (assistant.js). Celles d'origine sont dans la page, à jour même cachées ; les
+     autres sont tenues ici, hors de la page, sans toucher aux ronds de l'accueil. */
+  const cartesTele = new Map();
+  function carteTele(cle, etat) {
+    const o = rondOrigine(cle); if (o) return $a(o[1]);
+    if (!rondValide(cle)) return null;
+    let c = cartesTele.get(cle); if (!c) { c = carteRondNeuve(cle); cartesTele.set(cle, c); }
+    if (etat) remplirRond(c, cle, etat);
+    return c;
+  }
   let signatureRonds = '';
   function rendreRondsPerso(etat, focus) {
     construireRondsUi();
     const liste = appliquerRonds();
-    if (etat) for (const [cle, carte] of cartesRonds) {
-      try { if (indicateur(cle)) rendreIndicateur(carte, cle, etat); else if (cle.startsWith('sante:')) rendreRondSante(carte, cle.slice(6), etat); else { const f = famDe(cle); if (f) rendreRondFamille(carte, f, etat); } }
-      catch (e) { /* un rond illisible n'empêche pas les autres */ }
-    }
+    if (etat) for (const [cle, carte] of cartesRonds) remplirRond(carte, cle, etat);
     // en édition, les commandes ne sont refaites que si la rangée a changé (ou après un geste) : refaites à chaque état
     // (toutes les 5 s), elles feraient perdre le clavier
     const sig = liste.join('|');
@@ -1991,7 +2003,7 @@
   }
   /* glisser un rond par sa poignée (lot 145) : la carte suit la souris, ses voisines S'ÉCARTENT en glissant pour lui
      faire place à mesure qu'elle avance ; lâchée, elle rejoint sa place en glissant, puis la rangée se range sans bouger */
-  function glisserRond(ev, carte, i, liste, cartes) {
+  function glisserRond(ev, carte, i, liste, cartes, fini) {   // (fini : à qui rendre le nouvel ordre ; sans lui, ce sont les ronds de l'accueil)
     if (ev.button !== 0) return;
     ev.preventDefault();
     const poignee = ev.currentTarget, doux = !moinsDAnimations();
@@ -2025,7 +2037,7 @@
       const ranger = () => {
         for (const c of cartes) { c.style.transition = 'none'; c.style.transform = ''; }
         carte.classList.remove('re-glisse');
-        if (cible !== i) { const l = liste.slice(); l.splice(cible, 0, l.splice(i, 1)[0]); appel('rondsPrefs', egalDefaut(l) ? [] : l); rendreRondsPerso(dernier, { cle: liste[i], quoi: 're-poignee' }); }
+        if (cible !== i) { const l = liste.slice(); l.splice(cible, 0, l.splice(i, 1)[0]); if (fini) fini(l, liste[i]); else { appel('rondsPrefs', egalDefaut(l) ? [] : l); rendreRondsPerso(dernier, { cle: liste[i], quoi: 're-poignee' }); } }
         requestAnimationFrame(() => { for (const c of cartes) c.style.transition = ''; });
       };
       if (doux && aBouge) {
@@ -2113,6 +2125,8 @@
   }
 
   window.PhareAccueil = {
+    // (ADRIA, 23/12) les ronds de la télé : ce qui peut en être un, son nom, sa carte, et la même façon de les déplacer
+    rondsTele: { max: RONDS_MAX, catalogue: (etat) => catalogueRonds(etat || dernier || {}), nom: nomRond, valide: rondValide, carte: carteTele, glisser: glisserRond },
     // donner l'adresse d'un site, depuis la liste des sites, son plan ou la carte du réseau
     situer(site, autres) { chargerGeo().then(() => { if (geo) situer(site, autres); }); },
     /* (lot 241, « déplacer les sites à la souris sur la carte pour les mettre vraiment sur le bâtiment, et que tu m'adaptes

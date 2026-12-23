@@ -191,6 +191,8 @@ $Partage.GlpiAbsents = '{}'
 # dernière fois — noté par le serveur web, guetté par la collecte (03/11)
 $Partage.TeleVue      = [hashtable]::Synchronized(@{})
 $Partage.TeleAdresses = @()
+$Partage.TeleRonds    = @()   # (ADRIA, 23/12) les ronds choisis pour elle (Réglages › Télé), dans l'ordre ; vide : elle choisit
+$Partage.TelePaysage  = 'littoral'   # (ADRIA, 23/12) et son paysage : littoral ou panorama
 $Partage.TeleDepart   = Get-Date
 $Partage.CheminEmpreintes = Join-Path (Join-Path $Racine $NomDonnees) 'annuaire-empreintes.json'
 $Partage.Empreintes = [hashtable]::Synchronized(@{})
@@ -234,6 +236,7 @@ $collecte = {
         . (Join-Path $Racine 'moteur\Conteneurs.ps1')
         . (Join-Path $Racine 'moteur\Dhcp.ps1')
         . (Join-Path $Racine 'moteur\TachesServeurs.ps1')   # (ADRIA, modification locale) les tâches planifiées des serveurs Windows
+        . (Join-Path $Racine 'moteur\EtatPostes.ps1')       # (ADRIA, 23/12) l'état des PC, envoyé par eux-mêmes (actif, veille, écrans)
         . (Join-Path $Racine 'moteur\Versions.ps1')
         . (Join-Path $Racine 'moteur\Stockage.ps1')   # (lot 151) conservation, place du disque, cache de la carte
         . (Join-Path $Racine 'moteur\Acces.ps1')      # (lot 155) communautés SNMP et mots de passe d'agent réglés dans la page
@@ -731,9 +734,9 @@ if ($muettes.Count) {
         $cheminVeille = Join-Path $dossierDonnees 'veille.json'
         $cheminKev = Join-Path $dossierDonnees 'kev.json'
         $veilleAvis = [ordered]@{}   # ref -> avis (90 jours)
-        $kevCache = @{ lu = $null; ids = @(); rancon = @() }
+        $kevCache = @{ lu = $null; ids = @(); rancon = @(); produits = @{} }   # (ADRIA, 23/12) produits : ce que vise chaque faille
         if ([IO.File]::Exists($cheminVeille)) { try { foreach ($av in @([IO.File]::ReadAllText($cheminVeille) | ConvertFrom-Json -Depth 20)) { if ($av.ref) { $veilleAvis[[string]$av.ref] = $av } } } catch {} }
-        if ([IO.File]::Exists($cheminKev)) { try { $kj = [IO.File]::ReadAllText($cheminKev) | ConvertFrom-Json; $kevCache = @{ lu = [string]$kj.lu; ids = @($kj.ids); rancon = @($kj.rancon) } } catch {} }
+        if ([IO.File]::Exists($cheminKev)) { try { $kj = [IO.File]::ReadAllText($cheminKev) | ConvertFrom-Json; $kpr = @{}; $kpp = $kj.PSObject.Properties['produits']; if ($kpp -and $kpp.Value) { foreach ($kq in $kpp.Value.PSObject.Properties) { $kpr[$kq.Name] = [string]$kq.Value } }; $kevCache = @{ lu = [string]$kj.lu; ids = @($kj.ids); rancon = @($kj.rancon); produits = $kpr } } catch {} }
         $veilleActive = -not $Demo
         # (lot 175) les bibliothèques des conteneurs (jsDelivr, OSV) : comme la veille, sauf pour l'éprouver (PHARE_BIB_ESSAI=1)
         $bibActive = (-not $Demo) -or $env:PHARE_BIB_ESSAI -eq '1'
@@ -1633,6 +1636,7 @@ if ($muettes.Count) {
         $versionsLues = $null; $versionsLuA = [datetime]::MinValue; $finsSupport = $null
         $versionsBilan = $null; $avisConteneurs = @{}; $versionsSigV = ''   # (lot 150) l'empreinte des versions lues
         $bilanGlpiVersion = $null   # (lot 279) la version de GLPI que le dernier bilan connaissait
+        $scriptsConteneurs = Read-ScriptsConteneurs (& $section 'scriptsConteneurs')   # (ADRIA, 23/12) les scripts du serveur que la page indique
         # (lot 151) le dernier résultat de la veille (donnees/veille-dernier.json) : les avis des conteneurs et la liste de
         # l'onglet Sécurité, dès le démarrage — sans lui, les alertes de version se fermaient puis se rouvraient
         $cheminVeilleDernier = Join-Path $dossierDonnees 'veille-dernier.json'
@@ -1674,6 +1678,8 @@ if ($muettes.Count) {
         # /api/taches-serveur) : relues chaque minute dans donnees/taches-serveurs/, posées sur la machine qui les a envoyées
         $dossierTachesSrvJ = Join-Path $dossierDonnees 'taches-serveurs'
         $tachesSrvLuA = [datetime]::MinValue
+        # (ADRIA, 23/12) l'état envoyé par les PC (EtatPostes.ps1, POST /api/etat-poste), relu toutes les 30 secondes
+        $dossierEtatPcJ = Join-Path $dossierDonnees 'etat-postes'; $etatPcLuA = [datetime]::MinValue
         # Les SERVICES EN LIGNE (13/11, ServicesEnLigne.ps1) : leurs pages de statut publiques, lues toutes
         # les 5 minutes. Gardés dans les données : les services suivis (le catalogue a ses valeurs
         # d'office), le moment où Phare a vu chaque incident pour la première fois, et les incidents
@@ -4412,8 +4418,9 @@ if ($muettes.Count) {
                                 # les logiciels à risque de chaque poste (Securite.ps1, 03/11) ; une
                                 # lecture des logiciels manquée garde ceux de la fois d'avant
                                 if ($rg.logicielsOk) {
-                                    $glpiInstallations = $rg.logiciels; $glpiCatalogue = @($rg.catalogue)
-                                    $anaL = Get-AnalyseLogiciels -Installations $glpiInstallations
+                                    # (ADRIA, 23/12) les programmes seulement, pas les paquets Windows du même nom, restés à une vieille version
+                                    $glpiInstallations = Get-InstallationsReelles -Installations $rg.logiciels; $glpiCatalogue = @($rg.catalogue)
+                                    $anaL = Get-AnalyseLogiciels -Installations $glpiInstallations -Anciens (Get-InventairesAnciens -Fiches $glpiFiches -Maintenant $maintenant)
                                     $etatSecurite.logiciels = @($anaL.resume)
                                     $etatSecurite.postesLogiciels = [int]$anaL.postes
                                     $etatSecurite.logicielsLus = $maintenant.ToString('o')
@@ -4538,15 +4545,17 @@ if ($muettes.Count) {
                         # la prenne — catalogue sans GLPI, avis de GLPI effacés, alerte « Conteneur glpi » refermée puis rouverte
                         if ($conteneursEtat -and [string]$bilanGlpiVersion -ne [string]$glpiVersion) {
                             try {
-                                $versionsBilan = Get-BilanVersionsConteneurs -Etat $conteneursEtat -Lus $versionsLues -Fins $finsSupport -AvisParCle $avisConteneurs -Maintenant $maintenant -VersionsConnues @{ glpi = [string]$glpiVersion }
+                                $versionsBilan = Get-BilanVersionsConteneurs -Etat $conteneursEtat -Lus $versionsLues -Fins $finsSupport -AvisParCle $avisConteneurs -Maintenant $maintenant -VersionsConnues @{ glpi = [string]$glpiVersion } -Scripts $scriptsConteneurs
                                 $bilanGlpiVersion = [string]$glpiVersion
                                 $versionsSigV = (@(foreach ($cV in @($versionsBilan.conteneurs)) { if ([string]$cV.etat -eq 'running') { foreach ($pV in @($cV.composants)) { if ($pV.v) { "$($cV.nom):$($pV.k)=$($pV.v)" } } } }) | Sort-Object) -join '|'
                             } catch {}
                         }
-                        $relireKev = (-not $kevCache.lu) -or (((Get-Date) - [datetime]$kevCache.lu).TotalHours -ge 20)
+                        $relireKev = (-not $kevCache.lu) -or (-not $kevCache.produits.Count) -or (((Get-Date) - [datetime]$kevCache.lu).TotalHours -ge 20)
                         $vuniV = if ($etatUnifi.Contains('versionControleur')) { [string]$etatUnifi.versionControleur } else { '' }
-                        $catV = @(Get-CataloguePourVeille -Hotes $hotes -LogicielsGlpi $glpiCatalogue -Installations $glpiInstallations -VersionsGlpi $glpiVersion -VersionUnifi $vuniV -Conteneurs @(Get-LogicielsConteneursVeille -Bilan $versionsBilan) -Autocoms @($autocoms.Values))   # (lot 238) + les autocoms
-                        $pV = @{ connus = @($veilleAvis.Keys); avis = @($veilleAvis.Values); catalogue = $catV; kev = $kevCache; relireKev = $relireKev; jours = 60 }
+                        $catV = @(Get-CataloguePourVeille -Hotes $hotes -LogicielsGlpi $glpiCatalogue -Installations $glpiInstallations -VersionsGlpi $glpiVersion -VersionUnifi $vuniV -Conteneurs @(Get-LogicielsConteneursVeille -Bilan $versionsBilan) -Autocoms @($autocoms.Values) -Anciens (Get-InventairesAnciens -Fiches $glpiFiches -Maintenant $maintenant))   # (lot 238) + les autocoms
+                        $pV = @{ connus = @($veilleAvis.Keys); avis = @($veilleAvis.Values); catalogue = $catV; kev = $kevCache; relireKev = $relireKev; jours = 60
+                            # (ADRIA, 23/12) un Mac ou un appareil mobile dans GLPI ? Sinon, ce qui ne vise qu'eux est ignoré
+                            autresSystemes = [bool]@($glpiFiches.Values | Where-Object { $_.fiche -and [string]$_.fiche.os -match '(?i)mac ?os|os x|darwin|android|\bi(pad)?os\b' }).Count }
                         $psV = & $nouveauTravail $script:TravailVeille
                         $null = $psV.AddArgument($pV)
                         $veilleEnVol = @{ ps = $psV; async = $psV.BeginInvoke(); echeance = $maintenant.AddMinutes(15) }
@@ -4589,7 +4598,7 @@ if ($muettes.Count) {
                                             # (« a » : version inconnue, l'équipement est à vérifier — 06/11)
                                             $vusAv[[string]$rc.ip] = [bool]$c.a
                                             if (-not $rc.Contains('failles')) { $rc.failles = [System.Collections.Generic.List[object]]::new() }
-                                            $rc.failles.Add([ordered]@{ ref = [string]$av.ref; p = $(if ($estConteneurV) { [string]$pr.produit + ' (conteneur ' + ($idc.Substring(1) -split '\|')[0] + ')' } else { [string]$pr.produit }); v = [string]$c.v; x = [bool]@($av.exploitees).Count; a = [bool]$c.a })
+                                            $rc.failles.Add([ordered]@{ ref = [string]$av.ref; p = $(if ($estConteneurV) { [string]$pr.produit + ' (conteneur ' + ($idc.Substring(1) -split '\|')[0] + ')' } else { [string]$pr.produit }); v = [string]$c.v; x = [bool]@($pr.exploitees).Count; a = [bool]$c.a })
                                         }
                                         if ($pr -is [System.Collections.IDictionary] -and $pr.Contains('cibles')) { $pr.Remove('cibles') }
                                     }
@@ -5133,7 +5142,7 @@ if ($muettes.Count) {
                 # par les fenêtres normales, dit ce qui est « habituel » pour CE lien.
                 if (($maintenant - $dernierLat).TotalMinutes -ge 5) {
                     $dernierLat = $maintenant
-                    $pcConso = @{}; $pcEcrans = @{}   # (ADRIA, 23/12) les PC allumés de cette fenêtre : nom -> W estimés, et ses écrans (un PC branché et en Wi-Fi compte une fois)
+                    $pcConso = @{}; $pcEcrans = @{}; $pcVeille = @{}   # (ADRIA, 23/12) les PC allumés de cette fenêtre : nom -> W estimés, ses écrans, et s'il est en veille (un PC branché et en Wi-Fi compte une fois)
                     # (lot 288, « tous les équipements du parc ») l'historique de CHAQUE machine pinguée, plus seulement de
                     # quelques types ; et une fenêtre toute perdue s'écrit à 100 % de pertes : la coupure se voit sur la
                     # courbe (elle ne touche toujours pas à la référence du lien, ni à ses alertes)
@@ -5143,7 +5152,7 @@ if ($muettes.Count) {
                         $rl = $hotes[$ipL]
                         $okL = @($ech | Where-Object { $_ -ge 0 })
                         if (-not $okL.Count) {   # tout perdu : c'est « injoignable », pas une latence
-                            try { $vP = @{ 15 = 100 }; if ($null -ne (Get-PuissancePoste $rl $Config)) { $vP[48] = 0 }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
+                            try { $vP = @{ 15 = 100 }; $wP = Get-PuissancePoste $rl $Config -Muet; if ($null -ne $wP) { $vP[48] = $wP; if ($wP) { $nP = $(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL }); $pcConso[$nP] = $wP; $pcVeille[$nP] = $true } }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
                             continue
                         }
                         $perteL = [int][math]::Round((1 - $okL.Count / $ech.Count) * 100)
@@ -5160,7 +5169,7 @@ if ($muettes.Count) {
                             pertes = $(if ($pert) { [int]$precL.pertes + 1 } else { 0 })
                             vu = $maintenant.ToString('o')
                         }
-                        try { $vP = @{ 13 = $moyL; 14 = $gigL; 15 = $perteL }; $wP = Get-PuissancePoste $rl $Config $maintenant; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $rl $Config $maintenant }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
+                        try { $vP = @{ 13 = $moyL; 14 = $gigL; 15 = $perteL }; $wP = Get-PuissancePoste $rl $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($rl.nom) { ([string]$rl.nom -replace '\..*$', '').ToUpperInvariant() } else { $ipL }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $rl $Config; $pcVeille[$nP] = Test-PcEnVeille $rl -Repond }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipL -Valeurs $vP -Maintenant $maintenant } catch {}
                     }
                     # (lot 288) le ping du parc : historique seul. Latence = MÉDIANE (la boucle travaille pendant qu'il vole) ;
                     # une fenêtre toute perdue ne s'écrit que pour une machine qui a répondu depuis 24 h — un appareil que le
@@ -5172,14 +5181,14 @@ if ($muettes.Count) {
                         if (-not $hotes.Contains($ipPa) -or $ech.Count -lt 2) { continue }
                         $okPa = @($ech | Where-Object { $_ -ge 0 } | Sort-Object)
                         if (-not $okPa.Count) {
-                            if ($repondParc.ContainsKey($ipPa) -and $repondParc[$ipPa] -ge $limiteParc) { try { $vP = @{ 15 = 100 }; if ($null -ne (Get-PuissancePoste $hotes[$ipPa] $Config)) { $vP[48] = 0 }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {} }
+                            if ($repondParc.ContainsKey($ipPa) -and $repondParc[$ipPa] -ge $limiteParc) { try { $vP = @{ 15 = 100 }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config -Muet; if ($null -ne $wP) { $vP[48] = $wP; if ($wP) { $nP = $(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa }); $pcConso[$nP] = $wP; $pcVeille[$nP] = $true } }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {} }
                             continue
                         }
                         $milieu = [int][math]::Floor($okPa.Count / 2)
                         $medPa = if ($okPa.Count % 2) { $okPa[$milieu] } else { ($okPa[$milieu - 1] + $okPa[$milieu]) / 2 }
-                        try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config $maintenant; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $hotes[$ipPa] $Config $maintenant }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
+                        try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $hotes[$ipPa] $Config; $pcVeille[$nP] = Test-PcEnVeille $hotes[$ipPa] -Repond }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
                     }
-                    try { $consoDetail = Get-DetailConso -Postes $pcConso -Ecrans $pcEcrans -Hotes @($hotes.Values) -Switchs $Partage.Switchs -Config $Config -Identite $identiteServeur -Maintenant $maintenant; $null = Add-PointConso -Dossier $dossierHisto -Detail $consoDetail -Maintenant $maintenant } catch { $Partage.Erreur = "Consommation du parc : $($_.Exception.Message)" }
+                    try { $consoDetail = Get-DetailConso -Postes $pcConso -Ecrans $pcEcrans -Veilles $pcVeille -Hotes @($hotes.Values) -Switchs $Partage.Switchs -Config $Config -Identite $identiteServeur -Maintenant $maintenant; $null = Add-PointConso -Dossier $dossierHisto -Detail $consoDetail -Maintenant $maintenant } catch { $Partage.Erreur = "Consommation du parc : $($_.Exception.Message)" }
                     # les réponses de plus de deux jours sont oubliées (des adresses DHCP qui ne reviennent pas)
                     foreach ($ipPa in @($repondParc.Keys)) { if ($repondParc[$ipPa] -lt $maintenant.AddDays(-2)) { $repondParc.Remove($ipPa) } }
                 }
@@ -6452,6 +6461,8 @@ if ($muettes.Count) {
                         }
                     }
                 } catch { $Partage.Erreur = "Tâches planifiées des serveurs : $($_.Exception.Message)" }
+                try { if (($maintenant - $etatPcLuA).TotalSeconds -ge 30) { $etatPcLuA = $maintenant; $null = Update-EtatPostes -Dossier $dossierEtatPcJ -Hotes $hotes -Maintenant $maintenant } }
+                catch { $Partage.Erreur = "État des PC : $($_.Exception.Message)" }
                 try {
                     if (($maintenant - $conteneursLuA).TotalSeconds -ge 10) { $conteneursLuA = $maintenant; $conteneursEtat = Read-ConteneursDocker -Chemin $cheminConteneurs }
                     if ($conteneursEtat -and $hotes.Contains($ipLocale)) {
@@ -6472,7 +6483,7 @@ if ($muettes.Count) {
                         $versionsLuA = $maintenant
                         $versionsLues = Read-VersionsConteneurs -Chemin $cheminVersionsC
                         $finsSupport = Read-FinsSupport -Chemin $cheminFinsC -Livre $livreFinsC -Maintenant $maintenant
-                        $versionsBilan = Get-BilanVersionsConteneurs -Etat $conteneursEtat -Lus $versionsLues -Fins $finsSupport -AvisParCle $avisConteneurs -Maintenant $maintenant -VersionsConnues @{ glpi = [string]$glpiVersion }
+                        $versionsBilan = Get-BilanVersionsConteneurs -Etat $conteneursEtat -Lus $versionsLues -Fins $finsSupport -AvisParCle $avisConteneurs -Maintenant $maintenant -VersionsConnues @{ glpi = [string]$glpiVersion } -Scripts $scriptsConteneurs
                         $bilanGlpiVersion = [string]$glpiVersion   # (lot 279) la version de GLPI que ce bilan connaît (voir la veille)
                         $Partage.VersionsConteneurs = [ordered]@{ lu = [string]$versionsBilan.lu; exactes = [bool]$versionsBilan.exactes; perime = [bool]$versionsBilan.perime; finsLu = [string]$versionsBilan.finsLu
                             conteneurs = @($versionsBilan.conteneurs).Count; aRisque = [int]$versionsBilan.nRisque; enRetard = [int]$versionsBilan.nRetard; inconnus = [int]$versionsBilan.nInconnu }
@@ -7309,6 +7320,9 @@ if ($muettes.Count) {
                     consoDetail = $consoDetail
                     # (lot 260) le choix « pop-up télé » fait dans la fiche de ces machines-là (ip -> vrai / faux)
                     popupTele = $($ptE = [ordered]@{}; foreach ($hE in @($hotes.Values)) { if ($hE.Contains('popupTele')) { $ptE[[string]$hE.ip] = $hE.popupTele } }; $ptE)
+                    # (ADRIA, 23/12) les ronds de l'écran « Tout fonctionne » de la télé (vide : son choix automatique)
+                    teleRonds = @($Partage.TeleRonds)
+                    telePaysage = [string]$Partage.TelePaysage   # (ADRIA, 23/12) littoral ou panorama
                     # inventaire matériel : versions logicielles des switchs par modèle
                     # (pour repérer ceux à mettre à jour), et équipements que les
                     # switchs voient en LLDP sans que le relevé les connaisse
@@ -7866,6 +7880,8 @@ $job = Start-ThreadJob -ScriptBlock $collecte -ArgumentList $Partage, $Racine, $
 . (Join-Path $Racine 'moteur\Dhcp.ps1')
 # (ADRIA, modification locale) la réception des tâches planifiées des serveurs (écriture dans donnees/taches-serveurs/)
 . (Join-Path $Racine 'moteur\TachesServeurs.ps1')
+# (ADRIA, 23/12) l'état des PC envoyé par eux-mêmes (donnees/etat-postes/)
+. (Join-Path $Racine 'moteur\EtatPostes.ps1')
 # (ADRIA, 16/12) les impressions par personne envoyées par le serveur d'impression (donnees/impressions/)
 . (Join-Path $Racine 'moteur\Impressions.ps1')
 # historique des incidents et disponibilité, relus dans le journal (lecture seule)
@@ -7979,6 +7995,8 @@ $appliquerTele = {
     $script:lectureLibre = @(@($lectureLibreConfig) + @(Read-AdressesTele $cheminTele) | Select-Object -Unique)
     # (les adresses seules — « 10.10.108.55 » ou « 10.10.108.55/32 », comme
     # l'écrit phare-connexion.sh —, pas les plages : celles qu'on attend au mur)
+    $Partage.TeleRonds = [string[]]@(Read-RondsTele $cheminTele)
+    $Partage.TelePaysage = Read-PaysageTele $cheminTele
     $Partage.TeleAdresses = @(if ($lectureProtegee) { $script:lectureLibre | ForEach-Object { if ($_ -match '^(\d{1,3}(?:\.\d{1,3}){3})(?:/32)?$') { $Matches[1] } } })
 }
 $lectureLibre = @()
@@ -8002,6 +8020,11 @@ $tachesSrvJeton = [string](Get-ValeurConfig $sTachesSrv 'jeton' '')
 $tachesSrvSources = @(Get-ValeurConfig $sTachesSrv 'sources' @() | ForEach-Object { [string]$_ } | Where-Object { $_ })
 $tachesSrvActif = [bool]((Get-ValeurConfig $sTachesSrv 'actif' $false) -and $tachesSrvJeton.Length -ge 32 -and $tachesSrvSources.Count)
 $dossierTachesSrv = Join-Path (Join-Path $Racine $NomDonnees) 'taches-serveurs'
+# (ADRIA, 23/12) la réception de l'état des PC (EtatPostes.ps1) : les réseaux des PC, sans jeton (dit dans EtatPostes.ps1)
+$sEtatPc = if (($Config.PSObject.Properties.Name -contains 'etatPostes') -and $Config.etatPostes) { $Config.etatPostes } else { $null }
+$etatPcSources = @(Get-ValeurConfig $sEtatPc 'sources' @() | ForEach-Object { [string]$_ } | Where-Object { $_ })
+$etatPcActif = [bool]((Get-ValeurConfig $sEtatPc 'actif' $false) -and $etatPcSources.Count)
+$dossierEtatPc = Join-Path (Join-Path $Racine $NomDonnees) 'etat-postes'
 # (ADRIA, 16/12) les impressions par personne (Impressions.ps1) : même jeton et mêmes adresses que les tâches planifiées
 $dossierImpressions = Join-Path (Join-Path $Racine $NomDonnees) 'impressions'
 # sessions gardées sur disque (clé = empreinte du jeton) : un redémarrage de
@@ -8162,7 +8185,7 @@ catch {
 $typesMime = @{
     '.html' = 'text/html; charset=utf-8'; '.css' = 'text/css; charset=utf-8'
     '.js' = 'text/javascript; charset=utf-8'; '.svg' = 'image/svg+xml'
-    '.json' = 'application/json; charset=utf-8'; '.ico' = 'image/x-icon'; '.png' = 'image/png'
+    '.json' = 'application/json; charset=utf-8'; '.ico' = 'image/x-icon'; '.png' = 'image/png'; '.webp' = 'image/webp'
     '.woff2' = 'font/woff2'; '.txt' = 'text/plain; charset=utf-8'
 }
 $dossierWeb = Join-Path $Racine 'web'
@@ -8490,6 +8513,26 @@ try {
                 }
                 Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repT | ConvertTo-Json -Compress))) -Type $typesMime['.json'] -Code $codeT
             }
+            elseif ($ctx.Request.HttpMethod -eq 'POST' -and $chemin -eq '/api/etat-poste') {
+                # (ADRIA, 23/12) l'état d'un PC — actif ou en veille, écrans allumés —, envoyé par lui (EtatPostes.ps1) : pas de
+                # session ni de jeton, une adresse permise (etatPostes.sources) ; l'envoi ne vaut que pour l'adresse qui l'a fait.
+                # Le type application/json est exigé : la page d'un autre site ne peut pas l'envoyer à la place du PC.
+                $codeE = 200; $repE = $null
+                if (-not $etatPcActif) { $codeE = 404; $repE = [ordered]@{ ok = $false; erreur = 'réception désactivée (section « etatPostes » de config.json)' } }
+                elseif (-not (Test-AdresseDansListe -Adresse $ipReq -Liste $etatPcSources)) { $codeE = 403; $repE = [ordered]@{ ok = $false; erreur = 'adresse non permise' } }
+                elseif ([string]$ctx.Request.ContentType -notmatch '^application/json\b') { $codeE = 415; $repE = [ordered]@{ ok = $false; erreur = 'application/json attendu' } }
+                elseif ($ctx.Request.ContentLength64 -le 0 -or $ctx.Request.ContentLength64 -gt $script:ETATPC_TAILLE_MAX) { $codeE = 413; $repE = [ordered]@{ ok = $false; erreur = 'envoi sans longueur ou trop gros' } }
+                else {
+                    try {
+                        $lecteurE = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8)
+                        $corpsE = $lecteurE.ReadToEnd(); $lecteurE.Close()
+                        Save-EnvoiEtatPoste -Envoi (ConvertFrom-EnvoiEtatPoste -Corps $corpsE) -Dossier $dossierEtatPc -Source $ipReq
+                        $repE = [ordered]@{ ok = $true; adresse = $ipReq }
+                    }
+                    catch { $codeE = 400; $repE = [ordered]@{ ok = $false; erreur = 'envoi illisible : ' + $_.Exception.Message } }
+                }
+                Send-Reponse -Contexte $ctx -Corps ([Text.Encoding]::UTF8.GetBytes(($repE | ConvertTo-Json -Compress))) -Type $typesMime['.json'] -Code $codeE
+            }
             elseif ($ctx.Request.HttpMethod -eq 'POST' -and $chemin -eq '/api/impressions') {
                 # (ADRIA, 16/12) les impressions envoyées par le serveur d'impression (Impressions.ps1) : les contrôles de
                 # /api/taches-serveur — une adresse permise (tachesServeurs.sources), le jeton (X-Phare-Jeton) — et l'envoi est
@@ -8554,14 +8597,30 @@ try {
                     $lT = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8); $qT2 = $null
                     try { $qT2 = $lT.ReadToEnd() | ConvertFrom-Json } catch {} finally { $lT.Close() }
                     $parT = if ($session) { [string]$session.nom } else { "la page ($ipReq)" }
-                    $nT = @(Save-AdressesTele -Chemin $cheminTele -Adresses @(Get-ValeurConfig $qT2 'adresses' @()) -Par $parT)
-                    & $appliquerTele
-                    foreach ($aT in $nT) { if ($demandesTele.Contains($aT)) { $demandesTele.Remove($aT) } }
-                    Add-JournalHttp "Télés en lecture libre : $(if ($nT.Count) { $nT -join ', ' } else { 'aucune' }) (par $parT)"
+                    # (ADRIA, 23/12) trois réglages ici, les adresses, les ronds affichés et le paysage : seul celui qui est envoyé change (un corps
+                    # vide ou illisible effaçait jusqu'ici toutes les adresses)
+                    $clesT = @(if ($qT2 -is [System.Management.Automation.PSCustomObject]) { $qT2.PSObject.Properties.Name })
+                    if ($clesT -contains 'adresses') {
+                        $nT = @(Save-AdressesTele -Chemin $cheminTele -Adresses @(Get-ValeurConfig $qT2 'adresses' @()) -Par $parT)
+                        & $appliquerTele
+                        foreach ($aT in $nT) { if ($demandesTele.Contains($aT)) { $demandesTele.Remove($aT) } }
+                        Add-JournalHttp "Télés en lecture libre : $(if ($nT.Count) { $nT -join ', ' } else { 'aucune' }) (par $parT)"
+                    }
+                    if ($clesT -contains 'ronds') {
+                        $nR = @(Save-RondsTele -Chemin $cheminTele -Ronds $qT2.ronds -Par $parT)
+                        & $appliquerTele
+                        Add-JournalHttp "Ronds de la télé : $(if ($nR.Count) { $nR -join ', ' } else { 'choix automatique' }) (par $parT)"
+                    }
+                    if ($clesT -contains 'paysage') {
+                        $pT = Save-PaysageTele -Chemin $cheminTele -Paysage ([string]$qT2.paysage) -Par $parT
+                        & $appliquerTele
+                        Add-JournalHttp "Paysage de la télé : $pT (par $parT)"
+                    }
+                    if (-not (@($clesT) -match '^(adresses|ronds|paysage)$')) { $codeT = 400; $repT = [ordered]@{ ok = $false; erreur = 'rien à régler' } }
                 }
                 if (-not $repT) {
                     $limT = (Get-Date).AddHours(-24)
-                    $repT = [ordered]@{ ok = $true; protegee = [bool]$lectureProtegee; adresses = @(Read-AdressesTele $cheminTele); depuisConfig = @($lectureLibreConfig)
+                    $repT = [ordered]@{ ok = $true; protegee = [bool]$lectureProtegee; adresses = @(Read-AdressesTele $cheminTele); ronds = @(Read-RondsTele $cheminTele); paysage = (Read-PaysageTele $cheminTele); depuisConfig = @($lectureLibreConfig)
                         demandes = @(@($demandesTele.Keys) | Where-Object { $demandesTele[$_] -gt $limT } | ForEach-Object { [ordered]@{ ip = [string]$_; le = ([datetime]$demandesTele[$_]).ToString('o') } })
                         vues = @(@($Partage.TeleVue.Keys) | ForEach-Object { [ordered]@{ ip = [string]$_; le = ([datetime]$Partage.TeleVue[$_]).ToString('o') } }) }
                 }

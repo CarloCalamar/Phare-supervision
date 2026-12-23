@@ -7163,9 +7163,8 @@ async function rendreHistoriqueHote(conteneur, m, periode) {
      graphique dans les switchs ? » : boîtiers, ports branchés et PoE ; les autres, un forfait). L'énergie : energieDe. */
   const mesureW = serie(46), estime = !mesureW.length, pw = estime ? serie(48) : mesureW, wCpu = estime ? serie(47) : [];
   if (pw.length) {
-    const en = energieDe(pw), poste = estime && !wCpu.length, pc = /^(Poste|Machine) Windows$/.test(m.type || ''), hE = (dernierEtat && dernierEtat.consoDetail && dernierEtat.consoDetail.ecrans) || {}, portable = (() => { try { return new RegExp(hE.portables || '', 'i').test(m.nom || ''); } catch { return true; } })(),
-      nEcrans = ((m.glpi && m.glpi.ecrans) || []).length || (portable ? 0 : 1), heures = (s) => Math.round(s / 3600) + ' h', kwh = () => en.kwh >= .05 ? ' · ' + fmtMesure(en.kwh, ' kWh') : '';
-    ajout('puissance', serie(7).length ? 'Puissance fournie par l’onduleur' : (poste ? 'Consommation estimée' + (pc ? (nEcrans ? ' (avec ' + nEcrans + ' écran' + (nEcrans > 1 ? 's' : '') + (hE.court ? ', ' + hE.court : '') + ')' : '') : (m.type === 'Equipement reseau' ? ' (boîtiers, ports branchés, PoE)' : (m.type === 'Borne Wi-Fi' ? '' : ' (forfait)'))) : (estime ? 'Consommation (total estimé)' : 'Consommation électrique')),
+    const en = energieDe(pw), poste = estime && !wCpu.length, pc = /^(Poste|Machine) Windows$/.test(m.type || ''), nEcrans = ((m.glpi && m.glpi.ecrans) || []).length, direct = !((etatPcDirect(m) || { perime: true }).perime), heures = (s) => Math.round(s / 3600) + ' h', kwh = () => en.kwh >= .05 ? ' · ' + fmtMesure(en.kwh, ' kWh') : '';
+    ajout('puissance', serie(7).length ? 'Puissance fournie par l’onduleur' : (poste ? 'Consommation estimée' + (pc ? (direct ? ' (état envoyé par le PC)' : nEcrans ? ' (avec ' + nEcrans + ' écran' + (nEcrans > 1 ? 's' : '') + ')' : '') : (m.type === 'Equipement reseau' ? ' (boîtiers, ports branchés, PoE)' : (m.type === 'Borne Wi-Fi' ? '' : ' (forfait)'))) : (estime ? 'Consommation (total estimé)' : 'Consommation électrique')),
       [{ nom: poste ? 'estimation' : (estime ? 'total estimé' : 'puissance'), couleur: 'var(--courbe-2)', points: pw }]
         .concat(wCpu.length ? [{ nom: 'processeur', couleur: 'var(--courbe-1)', points: wCpu }, { nom: 'carte graphique', couleur: 'var(--courbe-3)', points: serie(44) }] : []), ' W', null, true,
       { stats: () => poste && pc ? 'allumé ' + heures(en.marche) + (en.nuit >= 1800 ? ' (nuit : ' + heures(en.nuit) + ')' : '') + kwh()
@@ -8992,6 +8991,21 @@ function boiteBranchement(m) {
 /* Le poste vu par l'agent GLPI (Glpi.ps1) : modèle, mémoire, processeur, et
    chaque volume en jauge avec son chiffrement. Ce sont les chiffres du dernier
    inventaire de l'agent, pas une mesure en direct : la date est écrite dessous. */
+/* (ADRIA, 23/12, « savoir si un PC est en veille ») l'état que le PC envoie lui-même (m.etatPc, EtatPostes.ps1), avec les mêmes règles
+   que Get-EtatPc : perime = il ne vaut plus, on ne sait que ce que dit le ping */
+function etatPcDirect(m) {
+  const e = m && m.etatPc, age = e ? (Date.now() - new Date(e.recu)) / 60000 : NaN; if (isNaN(age)) return null;
+  const veille = e.etat === 'veille', repond = m.etat !== 'injoignable';
+  return { veille, repond, age, allumes: e.allumes, ecrans: e.ecrans, dalles: e.dalles, depuis: e.depuis ? new Date(e.depuis) : null, perime: veille ? age > 10080 || (repond && !e.connectee && age > 12) : age > 12 };
+}
+function tuileEtatPc(m, tuile) {
+  const e = etatPcDirect(m); if (!e) return;
+  const quand = e.depuis && !isNaN(e.depuis) ? ' depuis ' + (e.depuis.toDateString() === new Date().toDateString() ? '' : 'le ' + e.depuis.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) + ' à ') + e.depuis.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+  if (e.perime) { if (e.repond) tuile('État', '—', 'plus de nouvelles du PC depuis ' + dureeCourte(e.age * 60), null, 'Le PC répond au ping, mais son script « Phare - état du PC » n’envoie plus rien'); return; }
+  if (!e.repond && !e.veille) return;   // éteint à l'instant : son dernier mot ne vaut plus
+  const n = e.ecrans || 0, ecrans = n ? n + ' écran' + (n > 1 ? 's' : '') + (e.dalles ? ' et celui du PC' : '') : (e.dalles ? 'écran du PC' : 'écran');
+  tuile('État', e.veille ? 'En veille' : 'Actif', e.veille ? quand.trim() : (e.allumes === false ? 'écrans éteints' + quand : e.allumes == null ? 'état des écrans inconnu' : ecrans + (n > 1 || (n && e.dalles) ? ' allumés' : ' allumé')), null, 'Envoyé par le PC lui-même, à chaque changement');
+}
 function cartePoste(m, corps) {
   const g = m.glpi;
   const base = (dernierEtat && dernierEtat.glpi && dernierEtat.glpi.url) ? String(dernierEtat.glpi.url).replace(/\/+$/, '') : '';
@@ -9030,6 +9044,7 @@ function cartePoste(m, corps) {
     tuile('Utilisateur', g.utilisateur, di && !isNaN(di) ? 'connecté à l’inventaire du ' + di.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'au dernier inventaire',
       null, 'La session ouverte quand l’agent GLPI a fait son inventaire — ce n’est pas une mesure en direct');
   }
+  tuileEtatPc(m, tuile);
   // (ADRIA, 23/12) les écrans de bureau reliés au PC, comptés dans sa consommation estimée
   if ((g.ecrans || []).length) {
     const par = new Map(); for (const e of g.ecrans) par.set(e || 'modèle inconnu', (par.get(e || 'modèle inconnu') || 0) + 1);

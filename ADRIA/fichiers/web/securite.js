@@ -143,8 +143,8 @@
   const CHIFFRES_MAX = 8;
   const aSnmp = () => { montrerOnglet('postes'); setTimeout(() => { const d = $s('#secExposition details.sec-snmp'); if (d) { d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }, 60); };
   const CHIFFRES = {
-    kev: { nom: 'Failles exploitées (KEV)', calc: (s) => { const n = ((s.veille && s.veille.concernes) || []).filter(a => (a.exploitees || []).length).length;
-      return { n, niveau: n ? 'critique' : 'ok', lib: n > 1 ? 'failles exploitées vous concernent' : 'faille exploitée vous concerne', sous: 'catalogue KEV de la CISA', action: () => montrerOnglet('veille') }; } },
+    kev: { nom: 'Failles exploitées (KEV)', calc: (s) => { const cs = (s.veille && s.veille.concernes) || [], n = cs.filter(exploiteeIci).length, v = cs.filter(a => (a.exploitees || []).length).length - n;
+      return { n, niveau: n ? 'critique' : 'ok', lib: n > 1 ? 'failles exploitées vous concernent' : 'faille exploitée vous concerne', sous: v > 0 ? 'et ' + v + ' à vérifier' : 'catalogue KEV de la CISA', action: () => montrerOnglet('veille') }; } },
     avis: { nom: 'Avis du CERT-FR', calc: (s) => { const n = ((s.veille && s.veille.concernes) || []).filter(a => a.statut === 'concerne').length;
       return { n, niveau: n ? 'alerte' : 'ok', lib: n > 1 ? 'avis du CERT-FR concernent le parc' : 'avis du CERT-FR concerne le parc', sous: s.veille && s.veille.avis ? s.veille.avis + ' avis lus en 90 jours' : '', action: () => montrerOnglet('veille') }; } },
     logiciels: { nom: 'Postes à logiciel à risque', calc: (s) => { const n = s.postesLogiciels || 0, crit = (s.logiciels || []).filter(l => l.gravite === 'critique').reduce((t, l) => t + l.postes, 0);
@@ -336,9 +336,11 @@
     if (focus && focus.cle) { const f = box.querySelector('.' + focus.quoi + '[data-cle="' + focus.cle + '"]') || box.querySelector('[data-cle="' + focus.cle + '"] .sc-menu'); if (f) f.focus(); }
   }
   // le badge de l'onglet : les failles exploitées qui concernent le parc (même onglet fermé)
+  // (ADRIA, 23/12, « il ne faut plus de fausse alerte ») celles qu'un équipement porte vraiment ; « à vérifier » reste dans la liste
+  function exploiteeIci(a) { return (a.produits || []).some(p => p.statut === 'concerne' && (p.exploitees || a.exploitees || []).length); }
   function majBadge(s) {
     const bd = $s('#badgeSecurite'); if (!bd) return;
-    const n = ((s.veille && s.veille.concernes) || []).filter(a => (a.exploitees || []).length).length;
+    const n = ((s.veille && s.veille.concernes) || []).filter(exploiteeIci).length;
     const t = n ? String(n) : '';
     if (bd.textContent === t && bd.hidden === !n) return;
     bd.hidden = !n; bd.textContent = t; bd.title = n ? n + (n > 1 ? ' failles exploitées vous concernent' : ' faille exploitée vous concerne') : '';
@@ -354,14 +356,14 @@
     if (!liste.length) box.append(el('p', 'au-ok', 'Aucun avis des 60 derniers jours ne concerne un logiciel, un système ou un matériel connu du parc.'));
     const ul = el('ul', 'sec-avis');
     for (const a of liste) {
-      const li = el('li', 'sec-a'); li.dataset.niveau = (a.exploitees || []).length ? 'critique' : (a.statut === 'concerne' ? 'alerte' : 'ok');
+      const li = el('li', 'sec-a'); li.dataset.niveau = exploiteeIci(a) ? 'critique' : (a.statut === 'concerne' || (a.exploitees || []).length ? 'alerte' : 'ok');
       const tete = el('div', 'sec-a-tete');
       tete.append(el('span', 'sec-a-type', a.type === 'alerte' ? 'Alerte CERT-FR' : 'Avis'));
       const t = el('a', 'sec-a-titre', a.titre); t.href = a.lien; t.target = '_blank'; t.rel = 'noopener noreferrer'; t.title = a.ref + ' — ouvrir sur le site du CERT-FR';
       tete.append(t, el('span', 'sec-a-date', jourMois(a.date)));
       li.append(tete);
       const marques = el('div', 'sec-a-marques');
-      if ((a.exploitees || []).length) { const m = el('span', 'svc-resume', '⚠ exploitée (' + a.exploitees.join(', ') + ')'); m.dataset.niveau = 'critique'; marques.append(m); }
+      if ((a.exploitees || []).length) { const m = el('span', 'svc-resume', '⚠ exploitée (' + a.exploitees.join(', ') + ')'); m.dataset.niveau = exploiteeIci(a) ? 'critique' : 'alerte'; marques.append(m); }
       if (a.rancon) { const m = el('span', 'svc-resume', 'utilisée par des rançongiciels'); m.dataset.niveau = 'critique'; marques.append(m); }
       if ((a.risques || []).length) marques.append(el('span', 'sec-a-risque', a.risques.join(' · ')));
       if (marques.childNodes.length) li.append(marques);
@@ -370,7 +372,7 @@
         const nom = el('strong', null, p.produit);
         let quoi;
         if (p.statut === 'concerne') quoi = plur(p.touches, 'installation concernée', 'installations concernées') + ((p.versions || []).length ? ' : ' + p.versions.map(x => x.v + ' × ' + x.n).join(', ') : '');
-        else quoi = 'à vérifier : version inconnue de Phare' + (p.exemple ? ' (présent : ' + p.exemple + (p.autres ? ' et ' + p.autres + ' autre' + (p.autres > 1 ? 's' : '') : '') + ')' : '');
+        else quoi = 'à vérifier : version inconnue de Phare, ou inventaire de plus de deux mois' + (p.exemple ? ' (présent : ' + p.exemple + (p.autres ? ' et ' + p.autres + ' autre' + (p.autres > 1 ? 's' : '') : '') + ')' : '');
         d.append(nom, el('span', null, ' — ' + quoi));
         if (p.description) d.title = p.description;
         li.append(d);
@@ -464,17 +466,24 @@
     // (lot 149) l'interface web de mise à jour des conteneurs (Castor) : quand elle suffit, c'est la première étape
     if (k.interface) {
       etape('Depuis ' + k.interface + ' : bouton « mise à jour » (⤓) de ce conteneur, s’il l’annonce' + (k.vers || k.gamme ? ' — l’image publiée doit apporter ' + cible : '') + '.');
+      // (ADRIA, 23/12, « il ne me propose pas de mettre à jour »)
+      etape('S’il n’annonce rien : bouton « Vérifier les mises à jour » (il ne regarde que toutes les six heures). Toujours rien : l’éditeur n’a pas encore publié d’image corrigée, réessayer plus tard.');
       etape('Ou, en ligne de commande, dans le dossier du projet : ', cmd('sudo docker compose pull'), ' puis ', cmd('sudo docker compose up -d'), '.');
       etape('Le risque s’efface quelques minutes après : un conteneur recréé est relu dans les deux minutes, puis la veille repasse.');
       bloc.append(ol);
       return bloc;
     }
-    if (k.interfaceVue) etape(k.interfaceVue + ' ne suffit pas ici : ' + (k.quoi === 'phare' || k.quoi === 'construire' ? 'l’image est construite sur le serveur, il ne sait pas la reconstruire.' : 'l’étiquette « ' + (k.tag || '?') + ' » fige la version, il retirerait la même.'));
+    if (k.interfaceVue) etape(k.interfaceVue + ' ne suffit pas ici : ' + (k.quoi === 'phare' || k.quoi === 'construire' || k.quoi === 'script' ? 'l’image est construite sur le serveur, il ne sait pas la reconstruire.' : 'l’étiquette « ' + (k.tag || '?') + ' » fige la version, il retirerait la même.'));
     if (k.quoi === 'phare') {
       // (lot 253, « lancer ce script sur le serveur ») outils/mettre-a-jour-phare.sh fait tout ; une gamme à changer lui est donnée
       // (ADRIA, 16/12) le chemin vient du serveur (k.script : PHARE_DOSSIER_HOTE du conteneur) — /home/docker/phare à l'ADRIA
       etape('Sur SRV-Docker, lancer ce script (un clic sélectionne la commande) : ', cmd('sudo bash ' + (k.script || '/mnt/docker-data/docker-shared/phare/outils/mettre-a-jour-phare.sh') + (!k.vers && k.gamme ? ' ' + k.gamme : '')));
       etape('Il prend la dernière version corrigée, vérifie son empreinte, reconstruit l’image et remplace Phare, coupé une minute environ. Si Phare ne repart pas, il remet l’ancienne version.');
+    } else if (k.quoi === 'script') {
+      // (ADRIA, 23/12, « dire comment faire dans l'interface web comme pour mettre à jour le conteneur Phare ») config.json, scriptsConteneurs
+      etape('Sur SRV-Docker, lancer ce script (un clic sélectionne la commande) : ', cmd('sudo bash ' + k.script));
+      etape('Il reprend l’image de l’éditeur, vérifie qu’elle apporte une version plus récente de ' + cp.lib + ', reconstruit la nôtre et remplace le conteneur, coupé une minute environ. S’il ne repart pas, l’ancien est remis.');
+      etape('S’il répond « déjà à jour », l’éditeur n’a pas encore publié l’image corrigée' + (k.vers ? ' (' + cible + ')' : '') + ' : le relancer plus tard.');
     } else if (k.quoi === 'construire') {
       // (ADRIA, 16/12) une base qui suit les correctifs (« FROM node:22-alpine ») : reconstruire sur une base à jour suffit
       etape('Image construite sur le serveur : la reconstruire sur une base à jour, qui apporte ' + cible + '.');

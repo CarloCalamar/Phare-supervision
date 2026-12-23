@@ -142,20 +142,33 @@ $script:TravailInventaireGlpi = {
             }
             $suivis = @{}
             foreach ($rg in @($P.reglesLogiciels)) { foreach ($s in $res.catalogue) { if ($s.nom -match [string]$rg.motif) { $suivis[[string]$s.id] = $s } } }
+            # (ADRIA, 23/12, « il ne faut plus de fausse alerte ») TOUTES les versions, page par page : seules les 1000 premières de
+            # chaque logiciel étaient lues, et GLPI en garde 8372 pour Edge, 4711 pour Chrome — les plus récentes manquaient, un PC
+            # à jour passait pour en retard. Puis les installations d'un seul tenant (45 000 lignes, 46 appels) au lieu d'un appel
+            # par version : 22 s pour tout le parc, contre 164 s pour Edge seul. « a » : l'architecture, qui dit la provenance
+            # (Get-InstallationsReelles, Securite.ps1). Une page manquée annule la lecture : celle d'avant est gardée.
+            $versions = @{}
             foreach ($s in $suivis.Values) {
-                $vers = @()
-                try { $vers = @((& $lire "Software/$($s.id)/SoftwareVersion?range=0-999").corps) } catch { continue }
-                foreach ($v in $vers) {
-                    if (-not $v -or -not $v.id) { continue }
-                    $its = @()
-                    try { $its = @((& $lire "SoftwareVersion/$($v.id)/Item_SoftwareVersion?range=0-2999").corps) } catch { continue }
-                    foreach ($it in $its) {
-                        if (-not $it -or [string]$it.itemtype -ne 'Computer' -or ($it.is_deleted -and [int]$it.is_deleted)) { continue }
-                        $k = [string]$it.items_id
-                        if (-not $res.logiciels.ContainsKey($k)) { $res.logiciels[$k] = [System.Collections.Generic.List[object]]::new() }
-                        $res.logiciels[$k].Add(@{ n = $s.nom; v = [string]$v.name })
-                    }
+                $debut = 0; $total = 1
+                while ($debut -lt $total -and $debut -lt 100000) {
+                    $pg = & $lire "Software/$($s.id)/SoftwareVersion?range=$debut-$($debut + 999)"
+                    foreach ($v in @($pg.corps)) { if ($v -and $v.id) { $versions[[string]$v.id] = @{ n = $s.nom; v = [string]$v.name; a = [string]$v.arch } } }
+                    if ($pg.plage -match '/(\d+)$') { $total = [int]$Matches[1] } else { break }
+                    $debut += 1000
                 }
+            }
+            $debut = 0; $total = 1
+            while ($debut -lt $total -and $debut -lt 2000000) {
+                $pg = & $lire "Item_SoftwareVersion?range=$debut-$($debut + 999)"
+                foreach ($it in @($pg.corps)) {
+                    if (-not $it -or [string]$it.itemtype -ne 'Computer' -or ($it.is_deleted -and [int]$it.is_deleted) -or ($it.is_deleted_item -and [int]$it.is_deleted_item)) { continue }
+                    $v = $versions[[string]$it.softwareversions_id]; if (-not $v) { continue }
+                    $k = [string]$it.items_id
+                    if (-not $res.logiciels.ContainsKey($k)) { $res.logiciels[$k] = [System.Collections.Generic.List[object]]::new() }
+                    $res.logiciels[$k].Add($v)
+                }
+                if ($pg.plage -match '/(\d+)$') { $total = [int]$Matches[1] } else { break }
+                $debut += 1000
             }
             $res.logicielsOk = $true
         }
