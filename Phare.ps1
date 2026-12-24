@@ -21,7 +21,7 @@ Set-StrictMode -Version Latest
 
 # La version de Phare, au pied de chaque page (03/11) : la v1, et le numéro du
 # lot mis en production avec sa date — à relever à chaque mise en production.
-$script:VERSION_PHARE = '2.91'
+$script:VERSION_PHARE = '2.92'
 $script:DATE_VERSION = '2026-12-24'
 $Racine = $PSScriptRoot
 
@@ -5188,7 +5188,7 @@ if ($muettes.Count) {
                         $medPa = if ($okPa.Count % 2) { $okPa[$milieu] } else { ($okPa[$milieu - 1] + $okPa[$milieu]) / 2 }
                         try { $vP = @{ 13 = [int][math]::Round($medPa); 14 = [int]($okPa[-1] - $okPa[0]); 15 = [int][math]::Round((1 - $okPa.Count / $ech.Count) * 100) }; $wP = Get-PuissancePoste $hotes[$ipPa] $Config; if ($null -ne $wP) { $vP[48] = $wP; $nP = $(if ($hotes[$ipPa].nom) { ([string]$hotes[$ipPa].nom -replace '\..*$', '').ToUpperInvariant() } else { $ipPa }); $pcConso[$nP] = $wP; $pcEcrans[$nP] = Get-EcransPoste $hotes[$ipPa] $Config; $pcVeille[$nP] = Test-PcEnVeille $hotes[$ipPa] -Repond }; $null = Add-PointColonnes -Dossier $dossierHisto -Ip $ipPa -Valeurs $vP -Maintenant $maintenant } catch {}
                     }
-                    try { $consoDetail = Get-DetailConso -Postes $pcConso -Ecrans $pcEcrans -Veilles $pcVeille -Hotes @($hotes.Values) -Switchs $Partage.Switchs -Config $Config -Identite $identiteServeur -Maintenant $maintenant; $null = Add-PointConso -Dossier $dossierHisto -Detail $consoDetail -Maintenant $maintenant } catch { $Partage.Erreur = "Consommation du parc : $($_.Exception.Message)" }
+                    try { $consoDetail = Get-DetailConso -Postes $pcConso -Ecrans $pcEcrans -Veilles $pcVeille -Hotes @($hotes.Values) -Switchs $Partage.Switchs -Config $Config -Identite $identiteServeur -Maintenant $maintenant -Profil $profil; $null = Add-PointConso -Dossier $dossierHisto -Detail $consoDetail -Maintenant $maintenant } catch { $Partage.Erreur = "Consommation du parc : $($_.Exception.Message)" }
                     # les réponses de plus de deux jours sont oubliées (des adresses DHCP qui ne reviennent pas)
                     foreach ($ipPa in @($repondParc.Keys)) { if ($repondParc[$ipPa] -lt $maintenant.AddDays(-2)) { $repondParc.Remove($ipPa) } }
                 }

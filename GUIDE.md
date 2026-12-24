@@ -99,7 +99,9 @@ dans l'ordre du menu.
   appareils allumés, chacun compté une fois, en kWh par jour et en euros (en direct, du jour, sur 30 jours et 1 an ;
   prix du kWh réglable dans la carte). Mesurée quand l'appareil a un capteur (serveurs, onduleurs, PoE), estimée
   sinon ; « Comment c'est calculé » en donne le détail. Le PoE que fournissent les switchs a sa propre ligne, en plus
-  du switch lui-même ; ce qu'il alimente (bornes, téléphones IP, caméras) n'est donc pas recompté. Les portables
+  du switch lui-même ; ce qu'il alimente (bornes, téléphones IP, caméras) n'est donc pas recompté. Un routeur vu sur
+  plusieurs réseaux de son site compte une fois, et l'adresse partagée de deux routeurs redondants (VRRP) n'est pas un
+  appareil : un site redondant compte deux routeurs, même si l'on n'en voit qu'un. Les portables
   sont reconnus à leur nom (PO…, PRET…), les autres PC comptent comme des fixes, avec les écrans que GLPI leur connaît. La fiche d'un appareil compté montre sa
   courbe.
 - **Échéances** : ce qui arrive, daté : disques qui seront pleins au rythme actuel, fins de correctifs de sécurité,

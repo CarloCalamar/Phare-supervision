@@ -250,7 +250,7 @@ function Get-PrisesSwitch {
     if ($r -and $r.ContainsKey('prises')) { return $r.prises }
 }
 function Get-DetailConso {
-    param([hashtable]$Postes, [hashtable]$Ecrans = @{}, [hashtable]$Veilles = @{}, $Hotes, $Switchs, $Config, [scriptblock]$Identite, [datetime]$Maintenant = (Get-Date))
+    param([hashtable]$Postes, [hashtable]$Ecrans = @{}, [hashtable]$Veilles = @{}, $Hotes, $Switchs, $Config, [scriptblock]$Identite, [datetime]$Maintenant = (Get-Date), $Profil)
     Set-StrictMode -Off
     $reg = { param($n) [double](Get-ReglageEstimation $n $Config) }
     $l = @{}; $plus = { param($cle, $w) if (-not $l.ContainsKey($cle)) { $l[$cle] = @{ n = 0; w = 0.0 } }; $l[$cle].n++; $l[$cle].w += [double]$w }
@@ -267,7 +267,7 @@ function Get-DetailConso {
     $tot = ($Maintenant - $script:CONSO_DEBUT).TotalMinutes -lt 12
     foreach ($w in $s.serveurs.Values) { & $plus 'srvMesure' $w }
     foreach ($h in $Hotes) { if ($h) { $k = if ($h.nom) { ([string]$h.nom -replace '\..*$', '').ToUpperInvariant() } else { [string]$h.ip }; if ($s.serveurs.ContainsKey($k)) { $mesures['s:' + (& $qui $h)] = $true } } }
-    $alimentables = [System.Collections.Generic.List[object]]::new(); $poe = @{}; $poeW = 0.0; $nAlim = 0
+    $alimentables = [System.Collections.Generic.List[object]]::new(); $poe = @{}; $poeW = 0.0; $nAlim = 0; $routeurs = [System.Collections.Generic.List[object]]::new()
     foreach ($h in $Hotes) {
         if (-not $h -or -not $h.etat) { continue }
         $t = [string]$h.type; $ip = [string]$h.ip
@@ -290,7 +290,7 @@ function Get-DetailConso {
         }
         elseif ($t -eq 'Borne Wi-Fi') { $alimentables.Add(@{ h = $h; cle = 'borne'; forfait = 'borneW' }) }
         elseif ($t -in 'Telephone IP', 'Camera') { $alimentables.Add(@{ h = $h; cle = $(if ($t -eq 'Camera') { 'camera' } else { 'telephone' }); forfait = 'diversW' }) }
-        elseif ($t -in 'Routeur', 'Pare-feu') { $parIp[$ip] = & $reg 'routeurW'; & $plus 'routeur' $parIp[$ip] }
+        elseif ($t -in 'Routeur', 'Pare-feu') { $routeurs.Add($h) }   # (lot 302) comptés plus bas, une fois par appareil
         elseif ($t -eq 'Imprimante') { $parIp[$ip] = & $reg $(if ("$($h.nom) $($h.nomAdressage) $($h.fabricant)" -match '(?i)copieur|tokyo electric|toshiba|ricoh|konica|kyocera|xerox|sharp') { 'copieurW' } else { 'imprimanteW' }); & $plus 'imprimante' $parIp[$ip] }
         elseif ($t -in 'Televiseur', 'Affichage dynamique') { $parIp[$ip] = & $reg 'ecranW'; & $plus 'ecran' $parIp[$ip] }
         else { $parIp[$ip] = & $reg 'diversW'; & $plus 'divers' $parIp[$ip] }
@@ -314,6 +314,48 @@ function Get-DetailConso {
     foreach ($x in $alimentables) {
         $part = & $partPoe $x.h; $f = & $reg $x.forfait
         & $plus $x.cle $(if ($null -ne $part) { 0 } else { $f }); $parIp[[string]$x.h.ip] = if ($null -ne $part) { $part } else { $f }
+    }
+    # (lot 302, « vas-y pour les routeurs ») UN ROUTEUR COMPTE UNE FOIS, pas une fois par adresse : à la FMT, 113 adresses pour une
+    # cinquantaine d'appareils. Un routeur répond sur chaque réseau de son site (10.10.n.150, son Wi-Fi 10.10.1xx.150, sa téléphonie
+    # 172.16.n.150) ; deux routeurs redondants partagent une adresse virtuelle (VRRP) qui n'est pas un appareil : sa MAC
+    # 00:00:5e:00:01:xx, ou, sans MAC, le dernier octet du routeur (profil : .150) d'un site où l'on voit leurs adresses physiques
+    # (.151-.153). Sont un même appareil : les adresses d'un groupe « interfaces » du profil (le Siège), celles qui ont la même MAC,
+    # le même dernier octet sur les réseaux d'un même site. Un site redondant (adresse virtuelle ou adresses physiques vues) a au
+    # moins deux routeurs, même si l'on n'en voit qu'un (lycée de Kerbernez : deux routeurs sur SW5002, un seul répond).
+    if ($routeurs.Count) {
+        $rw = & $reg 'routeurW'; $pR = if ($Profil -and $Profil.routeurs) { $Profil.routeurs } elseif ($script:Profil -and $script:Profil.routeurs) { $script:Profil.routeurs } else { $null }
+        $octR = if ($pR -and $null -ne $pR.dernierOctet) { [int]$pR.dernierOctet } else { -1 }
+        $physR = @(if ($pR) { @($pR.physiques) | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ } })
+        $grpR = @{}; if ($pR) { $gi = 0; foreach ($g in @($pR.interfaces)) { $gi++; foreach ($x in @($g.ips)) { if ($x) { $grpR[[string]@($x)[0]] = "g:$gi" } } } }
+        $siteR = { param($h) if ($h.site) { [string]$h.site } elseif ($h.cidr) { [string]$h.cidr } else { [string]$h.ip } }
+        $octDe = { param($h) [int](([string]$h.ip -split '\.')[-1]) }
+        $par = @{}   # réunions : clé -> clé parente (appareils « s:/m:/g: », lieux « L: »)
+        $rac = { param($k) if (-not $par.ContainsKey($k)) { $par[$k] = $k }; while ($par[$k] -ne $k) { $k = $par[$k] }; $k }
+        $uni = { param($a, $b) $x = & $rac $a; $y = & $rac $b; if ($x -ne $y) { $par[$x] = $y } }
+        $physSite = @{}; foreach ($h in $routeurs) { if ((& $octDe $h) -in $physR) { $physSite[(& $siteR $h)] = $true } }
+        $vrrp = @{}; $grpVirt = @{}; $mbR = [System.Collections.Generic.List[object]]::new()
+        foreach ($h in $routeurs) {
+            $ipR = [string]$h.ip; $site = & $siteR $h; $o = & $octDe $h; $m = ([string]$h.mac -replace '[^0-9A-Fa-f]', '').ToLowerInvariant()
+            if ($m -match '^(00005e000[12]|00000c07ac|00000c9ff)' -or ($o -eq $octR -and $physSite[$site] -and -not $m -and -not $grpR.ContainsKey($ipR))) {
+                $vrrp[$site] = $true; if ($grpR.ContainsKey($ipR)) { $grpVirt[$grpR[$ipR]] = $true }
+                if ($script:CONSO_VUS[$ipR]) { $parIp[$ipR] = 0 }; continue
+            }
+            $ks = @("s:$site|$o"); if ($m) { $ks += "m:$m" }; if ($grpR.ContainsKey($ipR)) { $ks += $grpR[$ipR] }
+            foreach ($k in $ks) { & $uni $ks[0] $k }
+            $mbR.Add(@{ ip = $ipR; site = $site; k = $ks[0] })
+        }
+        $virtK = @{}; foreach ($g in $grpVirt.Keys) { if ($par.ContainsKey($g)) { $virtK[(& $rac $g)] = $true } }   # le groupe de l'adresse partagée
+        $appR = @{}
+        foreach ($x in $mbR) {
+            $r = & $rac $x.k; if ($virtK[$r]) { if ($script:CONSO_VUS[$x.ip]) { $parIp[$x.ip] = 0 }; continue }
+            if (-not $appR.ContainsKey($r)) { $appR[$r] = [System.Collections.Generic.List[object]]::new() }; $appR[$r].Add($x); $parIp[$x.ip] = $rw
+        }
+        # les lieux : les « sites » d'un même appareil n'en font qu'un (le Siège : un site par VLAN)
+        foreach ($r in @($appR.Keys)) { foreach ($x in $appR[$r]) { & $uni ('L:' + $appR[$r][0].site) ('L:' + $x.site) } }
+        $nLieu = @{}; foreach ($r in @($appR.Keys)) { $c = & $rac ('L:' + $appR[$r][0].site); $nLieu[$c] = 1 + [int]$nLieu[$c] }
+        $redond = @{}; foreach ($sR in @($vrrp.Keys) + @($physSite.Keys)) { $redond[(& $rac "L:$sR")] = $true }   # (pas $s : les onduleurs)
+        $nR = $appR.Count; foreach ($c in @($redond.Keys)) { $nR += [math]::Max(0, 2 - [int]$nLieu[$c]) }
+        for ($i = 0; $i -lt $nR; $i++) { & $plus 'routeur' $rw }
     }
     foreach ($k in @($parIp.Keys)) { if ($parIp[$k] -gt 0) { $script:CONSO_VUS[$k] = $true } }
     if ($poeW) { $l['poe'] = @{ n = $nAlim; w = $poeW } }   # sa propre ligne (avant : rangé sous « Bornes Wi-Fi ») ; n = ses prises alimentées

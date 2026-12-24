@@ -91,7 +91,7 @@
   // (lot 301) le PoE a sa ligne ; ce qu'il alimente (bornes, téléphones, caméras) n'y est pas recompté
   const METHODES = { mesure: () => 'capteur du serveur, ou de son processeur', ports: () => 'estimé : boîtiers et ports branchés, sans le PoE', poeFourni: () => 'mesuré par les switchs, pertes de leur alimentation comprises',
     poe: () => 'dans « PoE fourni » quand leur prise est alimentée par un switch qui le mesure, sinon forfait',
-    forfait: (l) => 'forfait : ' + (Number.isInteger(l.w / l.n) ? '' : 'environ ') + nb(l.w / l.n) + ' W ' + (l.cle === 'imprimante' ? 'en moyenne, veille comprise' : (l.cle === 'ecranPc' ? 'par écran relevé par GLPI (au moins un par PC fixe) ou dit par le PC' : (l.cle === 'pcVeille' ? 'par PC qui se dit en veille' : 'par appareil allumé'))) };
+    forfait: (l) => 'forfait : ' + (Number.isInteger(l.w / l.n) ? '' : 'environ ') + nb(l.w / l.n) + ' W ' + (l.cle === 'imprimante' ? 'en moyenne, veille comprise' : (l.cle === 'ecranPc' ? 'par écran relevé par GLPI (au moins un par PC fixe) ou dit par le PC' : (l.cle === 'pcVeille' ? 'par PC qui se dit en veille' : (l.cle === 'routeur' ? 'par appareil, une fois quel que soit le nombre de ses adresses (lot 302)' : 'par appareil allumé')))) };
   function rendreDetail() {
     const d = document.getElementById('consoDetail'), h = document.getElementById('consoDetailCorps'), l = detail && Array.isArray(detail.lignes) ? detail.lignes : []; if (!d || !h) return;
     d.hidden = !l.length; h.textContent = ''; if (!l.length) return;
