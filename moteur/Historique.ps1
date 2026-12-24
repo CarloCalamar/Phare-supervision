@@ -116,7 +116,8 @@ function Get-PuissanceW {
 #   veilleW   un PC qui se dit en veille, écrans compris
 #   serveurW  un serveur physique sans capteur (ceux qui en ont un tirent ici 195 à 260 W) ; nasW : un NAS de bureau à disques
 #   switchW + portW par port + portActifW par port BRANCHÉ : un switch, par boîtier de la pile, sans ce qu'il fournit en PoE (24 ports : 20 à
-#             30 W, 48 ports : 25 à 45 W) — aucun switch du parc ne mesure sa propre puissance ; le PoE qu'il fournit, lui, est mesuré quand il le dit, sinon borneW par borne
+#             30 W, 48 ports : 25 à 45 W) — aucun switch du parc ne mesure sa propre puissance ; le PoE qu'il fournit, lui, est mesuré quand il le dit
+#             (ligne « PoE fourni », lot 301), et ce qu'il alimente n'est pas recompté ; sinon borneW par borne, diversW par téléphone ou caméra
 #   routeurW  un pare-feu ou un routeur ; copieurW, imprimanteW : en moyenne sur la journée, veille comprise ; ecranW : une télé
 #   diversW   tout autre appareil allumé (centrale d'alarme, passerelle, automate…)
 #   prixKwh   le prix du kWh, en euros, tant que personne ne l'a réglé dans la page (0,20 est un ordre de grandeur)
@@ -214,8 +215,9 @@ function Get-PuissanceServeurs {
 $script:LIGNES_CONSO = [ordered]@{
     pcFixe = @('pc', 'PC fixes', 'forfait'); pcPortable = @('pc', 'PC portables', 'forfait'); ecranPc = @('pc', 'Écrans des PC', 'forfait'); pcVeille = @('pc', 'PC en veille', 'forfait')
     srvMesure = @('serveurs', 'Serveurs avec capteur', 'mesure'); srvForfait = @('serveurs', 'Serveurs sans capteur', 'forfait'); nas = @('serveurs', 'NAS', 'forfait')
-    switch = @('reseau', 'Switchs', 'ports'); borne = @('reseau', 'Bornes Wi-Fi', 'poe'); routeur = @('reseau', 'Pare-feu et routeurs', 'forfait')
-    imprimante = @('divers', 'Imprimantes et copieurs', 'forfait'); ecran = @('divers', 'Télés et affichage', 'forfait'); divers = @('divers', 'Autres appareils', 'forfait')
+    switch = @('reseau', 'Switchs', 'ports'); poe = @('reseau', 'PoE fourni par les switchs', 'poeFourni'); borne = @('reseau', 'Bornes Wi-Fi', 'poe'); routeur = @('reseau', 'Pare-feu et routeurs', 'forfait')
+    imprimante = @('divers', 'Imprimantes et copieurs', 'forfait'); ecran = @('divers', 'Télés et affichage', 'forfait')
+    telephone = @('divers', 'Téléphones IP', 'poe'); camera = @('divers', 'Caméras', 'poe'); divers = @('divers', 'Autres appareils', 'forfait')
 }
 $script:CONSO_VUS = @{}; $script:CONSO_DEBUT = Get-Date   # les appareils déjà comptés (0 W quand ils ne répondent plus) ; le chargement de ce fichier
 $script:RESUMES_SWITCH = @{}   # ip -> { txt ; r } : le détail d'un switch (un gros JSON) n'est relu que s'il a changé
@@ -229,6 +231,9 @@ function Get-ResumeSwitch {
     try {
         $j = $txt | ConvertFrom-Json -DateKind String; $n = @($j.ports | Where-Object { $_ }).Count; $al = @($j.poe.portsAlimentes | Where-Object { $_ }).Count
         $r = @{ serie = [string]$j.materiel.serie; ports = $n; actifs = @($j.ports | Where-Object { $_ -and $_.up }).Count; alimentes = $al; boitiers = [math]::Max([math]::Max(1, [int]$j.materiel.chassis), [int][math]::Ceiling($n / 56)); poeW = [double]$j.poe.consoW }
+        # (lot 301) ses prises par nom, et celles qui fournissent du PoE avec leurs watts quand le switch les donne (UniFi ; 0 sinon)
+        $r.nomsPrises = @{}; $r.poePrises = @{}
+        foreach ($pP in @($j.ports | Where-Object { $_ -and $_.nom })) { $r.nomsPrises[[string]$pP.nom] = $true; if ($pP.poe) { $r.poePrises[[string]$pP.nom] = $(if ($pP.poeW -gt 0) { [double]$pP.poeW } else { 0.0 }) } }
         # ses prises, boîtier par boîtier (les numéros d'interface d'une pile ne suivent pas toujours cet ordre)
         $r.prises = @(@($j.ports | Where-Object { $_ }) | ForEach-Object {
                 $b = 0; $x = 0; $p = [int]$_.index; if ([string]$_.nom -match '^(X?).*?(\d+)/\d+/(\d+)$') { $b = [int]$Matches[2]; $x = $Matches[1].Length; $p = [int]$Matches[3] }
@@ -262,7 +267,7 @@ function Get-DetailConso {
     $tot = ($Maintenant - $script:CONSO_DEBUT).TotalMinutes -lt 12
     foreach ($w in $s.serveurs.Values) { & $plus 'srvMesure' $w }
     foreach ($h in $Hotes) { if ($h) { $k = if ($h.nom) { ([string]$h.nom -replace '\..*$', '').ToUpperInvariant() } else { [string]$h.ip }; if ($s.serveurs.ContainsKey($k)) { $mesures['s:' + (& $qui $h)] = $true } } }
-    $bornes = [System.Collections.Generic.List[object]]::new(); $poe = @{}; $poeW = 0.0
+    $alimentables = [System.Collections.Generic.List[object]]::new(); $poe = @{}; $poeW = 0.0; $nAlim = 0
     foreach ($h in $Hotes) {
         if (-not $h -or -not $h.etat) { continue }
         $t = [string]$h.type; $ip = [string]$h.ip
@@ -281,21 +286,37 @@ function Get-DetailConso {
             $wPoe = if ($d -and $d.poeW -gt 0) { $d.poeW / (& $reg 'rendement') } else { 0 }
             $parIp[$ip] = $w + $wPoe   # à sa prise : avec le PoE qu'il fournit
             if ($wPoe) { $poe[$ip] = $wPoe / [math]::Max(1, $d.alimentes) }
-            if ($vus[$id]) { continue }; $vus[$id] = $true; & $plus 'switch' $w; $poeW += $wPoe
+            if ($vus[$id]) { continue }; $vus[$id] = $true; & $plus 'switch' $w; $poeW += $wPoe; if ($wPoe) { $nAlim += [int]$d.alimentes }
         }
-        elseif ($t -eq 'Borne Wi-Fi') { $bornes.Add($h) }
+        elseif ($t -eq 'Borne Wi-Fi') { $alimentables.Add(@{ h = $h; cle = 'borne'; forfait = 'borneW' }) }
+        elseif ($t -in 'Telephone IP', 'Camera') { $alimentables.Add(@{ h = $h; cle = $(if ($t -eq 'Camera') { 'camera' } else { 'telephone' }); forfait = 'diversW' }) }
         elseif ($t -in 'Routeur', 'Pare-feu') { $parIp[$ip] = & $reg 'routeurW'; & $plus 'routeur' $parIp[$ip] }
         elseif ($t -eq 'Imprimante') { $parIp[$ip] = & $reg $(if ("$($h.nom) $($h.nomAdressage) $($h.fabricant)" -match '(?i)copieur|tokyo electric|toshiba|ricoh|konica|kyocera|xerox|sharp') { 'copieurW' } else { 'imprimanteW' }); & $plus 'imprimante' $parIp[$ip] }
         elseif ($t -in 'Televiseur', 'Affichage dynamique') { $parIp[$ip] = & $reg 'ecranW'; & $plus 'ecran' $parIp[$ip] }
         else { $parIp[$ip] = & $reg 'diversW'; & $plus 'divers' $parIp[$ip] }
     }
-    # les bornes : le PoE mesuré de leur switch les couvre (avec ce qu'il alimente d'autre) ; sinon, un forfait par borne
-    foreach ($h in $bornes) {
-        $part = if ($h.branchement) { $poe[[string]$h.branchement.switchIp] } else { $null }
-        & $plus 'borne' $(if ($part) { 0 } else { & $reg 'borneW' }); $parIp[[string]$h.ip] = if ($part) { $part } else { & $reg 'borneW' }   # sa part du PoE mesuré
+    # les bornes, les téléphones IP et les caméras : le PoE mesuré de leur switch les couvre déjà ; sinon, leur forfait.
+    # (lot 301, « pour des équipements PoE des switchs, ça compte en plus du switch lui-même ? ») avant, seules les bornes étaient
+    # couvertes : un téléphone ou une caméra comptait DEUX fois, dans le PoE et à son forfait. Sa prise connue décide (alimentée ou
+    # non) ; prise inconnue : couvert dès que son switch mesure du PoE (la règle des bornes). Sa part, pour la courbe de sa fiche :
+    # les watts de sa prise quand le switch les donne (UniFi), sinon le PoE du switch partagé entre ses prises alimentées.
+    $partPoe = {
+        param($h)
+        $b = $h.branchement; if (-not $b -or -not $b.switchIp) { return $null }
+        $sIp = [string]$b.switchIp; if (-not $poe.ContainsKey($sIp)) { return $null }
+        $d = Get-ResumeSwitch -Ip $sIp -Switchs $Switchs; $p = [string]$b.port
+        if ($d -and $p -and $d.nomsPrises -and $d.nomsPrises.ContainsKey($p)) {
+            if (-not $d.poePrises.ContainsKey($p)) { return $null }
+            if ($d.poePrises[$p] -gt 0) { return $d.poePrises[$p] / (& $reg 'rendement') }
+        }
+        return $poe[$sIp]
+    }
+    foreach ($x in $alimentables) {
+        $part = & $partPoe $x.h; $f = & $reg $x.forfait
+        & $plus $x.cle $(if ($null -ne $part) { 0 } else { $f }); $parIp[[string]$x.h.ip] = if ($null -ne $part) { $part } else { $f }
     }
     foreach ($k in @($parIp.Keys)) { if ($parIp[$k] -gt 0) { $script:CONSO_VUS[$k] = $true } }
-    if ($poeW) { if ($l.ContainsKey('borne')) { $l['borne'].w += $poeW } else { $l['switch'].w += $poeW } }
+    if ($poeW) { $l['poe'] = @{ n = $nAlim; w = $poeW } }   # sa propre ligne (avant : rangé sous « Bornes Wi-Fi ») ; n = ses prises alimentées
     $lignes = @(foreach ($k in $script:LIGNES_CONSO.Keys) { if ($l.ContainsKey($k)) { $d = $script:LIGNES_CONSO[$k]; [ordered]@{ cle = $k; groupe = $d[0]; nom = $d[1]; n = [int]$l[$k].n; w = [int][math]::Round($l[$k].w); mode = $d[2] } } })
     # combien de PC disent eux-mêmes leur état
     $suivis = @{}; foreach ($h in $Hotes) { if ($h -and $h.etatPc -and (Get-EtatPc $h -Repond:([string]$h.etat -ne 'injoignable') -Maintenant $Maintenant)) { $suivis[([string]$h.nom -replace '\..*$', '').ToUpperInvariant()] = $true } }

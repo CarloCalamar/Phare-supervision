@@ -88,7 +88,9 @@
     return g;
   }
   /* (« comment tu fais ton calcul ? ») LE DÉTAIL : une ligne par sorte d'appareil, comment sa puissance est connue, et les onduleurs à part */
-  const METHODES = { mesure: () => 'capteur du serveur, ou de son processeur', ports: () => 'estimé : boîtiers et ports branchés', poe: () => 'courant fourni par les switchs, ou forfait',
+  // (lot 301) le PoE a sa ligne ; ce qu'il alimente (bornes, téléphones, caméras) n'y est pas recompté
+  const METHODES = { mesure: () => 'capteur du serveur, ou de son processeur', ports: () => 'estimé : boîtiers et ports branchés, sans le PoE', poeFourni: () => 'mesuré par les switchs, pertes de leur alimentation comprises',
+    poe: () => 'dans « PoE fourni » quand leur prise est alimentée par un switch qui le mesure, sinon forfait',
     forfait: (l) => 'forfait : ' + (Number.isInteger(l.w / l.n) ? '' : 'environ ') + nb(l.w / l.n) + ' W ' + (l.cle === 'imprimante' ? 'en moyenne, veille comprise' : (l.cle === 'ecranPc' ? 'par écran relevé par GLPI (au moins un par PC fixe) ou dit par le PC' : (l.cle === 'pcVeille' ? 'par PC qui se dit en veille' : 'par appareil allumé'))) };
   function rendreDetail() {
     const d = document.getElementById('consoDetail'), h = document.getElementById('consoDetailCorps'), l = detail && Array.isArray(detail.lignes) ? detail.lignes : []; if (!d || !h) return;
@@ -96,8 +98,8 @@
     const t = elt('table'), rang = (ou, cel, classe) => { const r = elt('tr', classe); cel.forEach((c, i) => { const x = elt(i ? 'td' : 'th', i === 1 || i === 2 ? 'n' : null, c); if (!i) x.scope = 'row'; r.append(x); }); ou.append(r); };
     const tete = elt('thead'), rt = elt('tr'), corps = elt('tbody'), pied = elt('tfoot');
     ['Appareils allumés', 'Nombre', 'Puissance', 'Méthode'].forEach((x, i) => { const c = elt('th', i === 1 || i === 2 ? 'n' : null, x); c.scope = 'col'; rt.append(c); }); tete.append(rt);
-    for (const x of l) rang(corps, [x.nom, nb(x.n), nb(x.w) + ' W', (METHODES[x.mode] || METHODES.forfait)(x)]);
-    rang(pied, ['Total', nb(l.reduce((a, x) => a + x.n, 0)), nb(l.reduce((a, x) => a + x.w, 0)) + ' W', ''], 'total');
+    for (const x of l) rang(corps, [x.nom, x.mode === 'poeFourni' ? pl(x.n, 'prise') : nb(x.n), nb(x.w) + ' W', (METHODES[x.mode] || METHODES.forfait)(x)]);
+    rang(pied, ['Total', nb(l.reduce((a, x) => a + (x.mode === 'poeFourni' ? 0 : x.n), 0)), nb(l.reduce((a, x) => a + x.w, 0)) + ' W', ''], 'total');   // des prises ne sont pas des appareils de plus
     if (detail.onduleurs) rang(pied, ['Onduleurs, à part', nb(detail.onduleurs), nb(detail.onduleursW) + ' W', 'mesuré à leur sortie, non ajouté au total']);
     t.append(tete, corps, pied); h.append(t, elt('p', null, 'Un forfait ne suit pas la charge : un PC compte autant au repos que processeur à fond, et ses écrans sont comptés allumés tant qu’il l’est' + (detail.suivis ? ', sauf pour ' + pl(detail.suivis, 'PC').replace(/PCs$/, 'PC') + (detail.suivis > 1 ? ' qui envoient eux-mêmes leur état' : ' qui envoie lui-même son état') + ' (en veille, écrans éteints)' : '') + '. Les machines virtuelles sont comprises dans leur hyperviseur.'));
   }
