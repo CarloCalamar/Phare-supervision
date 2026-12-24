@@ -650,16 +650,17 @@
     return { c, g, D: g.getImageData(0, 0, l, h) };
   }
   // ce qu'on efface (M = 1) prend la moyenne de ses voisins, jusqu'à l'équilibre : le ciel d'autour, sans couture ; M = 2 : ni refait ni
-  // pris pour modèle (la tour du moulin, la colline). Départ : par ligne, entre les points gardés les plus proches
-  function combler(D, l, h, M) {
-    const P = D.data, n = l * h, F = new Float32Array(n * 3);
+  // pris pour modèle (la tour du moulin, la colline). Départ : par ligne, entre les points gardés les plus proches. V : trois valeurs par
+  // point (celles des points gardés lues, celles des points refaits rendues)
+  function comblerV(V, l, h, M) {
+    const n = l * h;
     for (let i = 0; i < n; i++) {
       if (M[i] !== 1) continue;
       const x = i % l, y0 = i - x; let a = x - 1, b = x + 1;
       while (a >= 0 && M[y0 + a] !== 0) a--;
       while (b < l && M[y0 + b] !== 0) b++;
-      const t = a < 0 ? 1 : b >= l ? 0 : (x - a) / (b - a), ia = (y0 + Math.max(a, 0)) * 4, ib = (y0 + Math.min(b, l - 1)) * 4;
-      for (let k = 0; k < 3; k++) F[i * 3 + k] = a < 0 && b >= l ? 128 : P[ia + k] * (1 - t) + P[ib + k] * t;
+      const t = a < 0 ? 1 : b >= l ? 0 : (x - a) / (b - a), ia = (y0 + Math.max(a, 0)) * 3, ib = (y0 + Math.min(b, l - 1)) * 3;
+      for (let k = 0; k < 3; k++) V[i * 3 + k] = a < 0 && b >= l ? 0 : V[ia + k] * (1 - t) + V[ib + k] * t;
     }
     for (let it = 0; it < 180; it++) for (let i = 0; i < n; i++) {
       if (M[i] !== 1) continue;
@@ -667,12 +668,16 @@
       for (let v = 0; v < 4; v++) {
         const j = v === 0 ? (x > 0 ? i - 1 : -1) : v === 1 ? (x < l - 1 ? i + 1 : -1) : v === 2 ? i - l : i + l;
         if (j < 0 || j >= n || M[j] === 2) continue;
-        if (M[j] === 0) { s0 += P[j * 4]; s1 += P[j * 4 + 1]; s2 += P[j * 4 + 2]; } else { s0 += F[j * 3]; s1 += F[j * 3 + 1]; s2 += F[j * 3 + 2]; }
-        c++;
+        s0 += V[j * 3]; s1 += V[j * 3 + 1]; s2 += V[j * 3 + 2]; c++;
       }
-      if (c) { F[i * 3] += 1.7 * (s0 / c - F[i * 3]); F[i * 3 + 1] += 1.7 * (s1 / c - F[i * 3 + 1]); F[i * 3 + 2] += 1.7 * (s2 / c - F[i * 3 + 2]); }
+      if (c) { V[i * 3] += 1.7 * (s0 / c - V[i * 3]); V[i * 3 + 1] += 1.7 * (s1 / c - V[i * 3 + 1]); V[i * 3 + 2] += 1.7 * (s2 / c - V[i * 3 + 2]); }
     }
-    return F;
+    return V;
+  }
+  function combler(D, l, h, M) {
+    const P = D.data, V = new Float32Array(l * h * 3);
+    for (let i = 0; i < l * h; i++) { V[i * 3] = P[i * 4]; V[i * 3 + 1] = P[i * 4 + 1]; V[i * 3 + 2] = P[i * 4 + 2]; }
+    return comblerV(V, l, h, M);
   }
   // la pièce qui efface : le ciel refait là où M = 1, transparente ailleurs
   function piece(c, g, D, M, F, x, y) {
@@ -744,6 +749,77 @@
     out.push(s);
     return out;
   }
+  // les voiliers : chacun effacé (ce qui le borde, en miroir de chaque côté, recousu sans couture sur ce qui l'entoure : l'île comme l'eau),
+  // puis reposé tel quel avec son reflet ; il avance vers la gauche (le foc devant) et reprend où l'heure le met. Leur silhouette (voiles,
+  // mât, coque, reflet, feu de mât) est relevée sur l'image ; l'écart à la texture recousue l'affine sur ses bords
+  const VOILIERS = [
+    { b: [1402, 486, 84, 128], duree: 260, de: 300, a: -520, feu: [1445, 503, 13],
+      formes: [[[1444, 502], [1448, 502], [1470, 567], [1420, 567]], [[1416, 566], [1473, 566], [1469, 583], [1421, 583]], [[1408, 575], [1418, 575], [1418, 580], [1408, 580]], [[1417, 583], [1473, 583], [1471, 610], [1419, 610]]] },
+    { b: [1578, 504, 46, 82], duree: 320, de: 200, a: -420, feu: [1600, 519, 10],
+      formes: [[[1599, 518], [1602, 518], [1613, 548], [1587, 548]], [[1586, 547], [1614, 547], [1612, 555], [1588, 555]], [[1589, 555], [1612, 555], [1611, 581], [1590, 581]]] },
+  ];
+  function elargir(B, l, h) {
+    const R = new Uint8Array(B.length);
+    for (let i = 0; i < B.length; i++) {
+      if (B[i]) { R[i] = 1; continue; }
+      const x = i % l, y = (i - x) / l;
+      for (let v = -1; v <= 1 && !R[i]; v++) for (let u = -1; u <= 1; u++) { const X = x + u, Y = y + v; if (X >= 0 && Y >= 0 && X < l && Y < h && B[Y * l + X]) { R[i] = 1; break; } }
+    }
+    return R;
+  }
+  function voiliersPhoto(img, nuit) {
+    const out = [];
+    VOILIERS.forEach(({ b: [x0, y0, l, h], duree, de, a, feu, formes }, n) => {
+      const dx = l, L = 3 * l, N = l * h, { D } = lirePixels(img, x0 - l, y0, L, h), P = D.data;
+      const pix = (x, y, k) => P[(y * L + x) * 4 + k];   // (x de la lecture : la boîte va de l à 2l)
+      // S : ce qui borde la boîte, en miroir de chaque côté, fondu de gauche à droite ; V = image − S sur le bord de la boîte, recousu
+      // dedans : F = S + V, le décor sans le voilier
+      const S = new Float32Array(N * 3), V = new Float32Array(N * 3), M = new Uint8Array(N), G = new Uint8Array(N);
+      for (let i = 0; i < N; i++) {
+        const x = i % l, y = (i - x) / l, X = x0 + x + .5, Y = y0 + y + .5, t = (x + .5) / l;
+        M[i] = y < 2 ? 2 : x < 2 || x >= l - 2 || y >= h - 2 ? 0 : 1;   // (le haut, dans le village éclairé, ne sert pas de modèle)
+        for (let k = 0; k < 3; k++) { S[i * 3 + k] = (1 - t) * pix(l - 1 - x, y, k) + t * pix(3 * l - 1 - x, y, k); V[i * 3 + k] = pix(x + dx, y, k) - S[i * 3 + k]; }
+        if (formes.some((f) => dansPoly(f, X, Y)) || Math.hypot(X - feu[0], Y - feu[1]) < (nuit ? feu[2] : 3)) G[i] = 1;   // (la nuit, le feu de mât et son halo)
+      }
+      // (l'écart du bord, lissé le long du bord : une fenêtre éclairée du village ne doit pas éclaircir tout le dedans)
+      const W = V.slice(), med = (a) => a.sort((u, v) => u - v)[a.length >> 1];
+      for (let i = 0; i < N; i++) {
+        if (M[i]) continue;
+        const x = i % l, y = (i - x) / l, horiz = y < 2 || y >= h - 2;
+        for (let k = 0; k < 3; k++) {
+          const vals = [];
+          for (let s = -5; s <= 5; s++) { const u = horiz ? x + s : x, v = horiz ? y : y + s; if (u >= 0 && v >= 0 && u < l && v < h && !M[v * l + u]) vals.push(W[(v * l + u) * 3 + k]); }
+          V[i * 3 + k] = med(vals);
+        }
+      }
+      comblerV(V, l, h, M);
+      const F = new Float32Array(N * 3), E = new Float32Array(N), large = elargir(elargir(elargir(elargir(G, l, h), l, h), l, h), l, h), B = new Uint8Array(N);
+      for (let i = 0; i < N; i++) {
+        const x = i % l, y = (i - x) / l; let e = 0;
+        for (let k = 0; k < 3; k++) { F[i * 3 + k] = S[i * 3 + k] + V[i * 3 + k]; e = Math.max(e, Math.abs(pix(x + dx, y, k) - F[i * 3 + k])); }
+        E[i] = e;
+        if (M[i] === 1 && (G[i] || (large[i] && e > 26))) B[i] = 1;
+      }
+      const c1 = elargir(B, l, h), c2 = elargir(c1, l, h), c3 = elargir(c2, l, h);
+      // la pièce (le décor recousu, fondu sur trois pixels) et le voilier seul (sa couleur, sa transparence : l'écart au décor recousu)
+      const pc = d.createElement('canvas'), vc = d.createElement('canvas'); pc.width = vc.width = l; pc.height = vc.height = h;
+      const pg = pc.getContext('2d'), vg = vc.getContext('2d'), PD = pg.createImageData(l, h), VD = vg.createImageData(l, h);
+      for (let i = 0; i < N; i++) {
+        const x = i % l, y = (i - x) / l, o = i * 4;
+        PD.data[o] = F[i * 3]; PD.data[o + 1] = F[i * 3 + 1]; PD.data[o + 2] = F[i * 3 + 2]; PD.data[o + 3] = c1[i] ? 255 : c2[i] ? 170 : c3[i] ? 85 : 0;
+        if (!c1[i]) continue;
+        const t = borne((E[i] - 10) / 34, 0, 1); if (t < .06) continue;
+        for (let k = 0; k < 3; k++) VD.data[o + k] = F[i * 3 + k] + (pix(x + dx, y, k) - F[i * 3 + k]) / t;
+        VD.data[o + 3] = Math.round(t * 255);
+      }
+      pg.putImageData(PD, 0, 0); vg.putImageData(VD, 0, 0);
+      pc.className = 'bj-retouche'; pc.style.cssText = PXP(x0, y0, l, h);
+      vc.className = 'bj-retouche bj-p-voilier';
+      vc.style.cssText = PXP(x0, y0, l, h) + `;--bj-de:${n2(de / l * 100)}%;--bj-a:${n2(a / l * 100)}%;animation-duration:${duree}s;animation-delay:${n2(-((Date.now() / 1000 + n * 97) % duree))}s`;
+      out.push(pc, vc);
+    });
+    return out;
+  }
   // les éclats : là où la mer est bien plus claire que sa ligne (le reflet du soleil ou de la lune), des paillettes qui s'allument tour à tour
   function eclatsPhoto(img) {
     const x0 = 560, y0 = 546, l = 1400, h = 150, { D } = lirePixels(img, x0, y0, l, h), P = D.data, L = new Float32Array(l * h), cand = [];
@@ -813,6 +889,7 @@
     if (tele) return m ? cal : null;
     if (!nuit) suite.push(() => mouettesPhoto(img));
     if (!gris) suite.push(() => eclatsPhoto(img));
+    suite.push(() => voiliersPhoto(img, PHARE_ALLUME.test(nom)));   // (le feu de mât s'allume avec le phare)
     if (nuit && !gris) suite.push(() => etoilesPhoto(img, nom.startsWith('clair-')));
     const pas = () => { try { cal.append(...suite.shift()()); } catch (e) { /* une pièce ratée : les autres bougent quand même */ } if (suite.length) setTimeout(pas, 40); };
     if (suite.length) setTimeout(pas, 40);

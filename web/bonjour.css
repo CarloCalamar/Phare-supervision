@@ -477,6 +477,9 @@
 .bj-p-eclat { transform-box: fill-box; transform-origin: center; opacity: 0; animation: bj-p-eclat 3s ease-in-out infinite; }
 .bj-p-etoile { fill: #fff; opacity: 0; animation: bj-p-scintille 4s ease-in-out infinite; }
 .bj-p-filante { opacity: 0; animation: bj-p-filante 14s linear infinite; }
+/* les voiliers traversent la baie vers la gauche (de --bj-de à --bj-a, en largeurs du voilier : bonjour.js), apparaissent et s'effacent aux bouts */
+.bj-p-voilier { animation: bj-p-voilier 260s linear infinite; }
+@keyframes bj-p-voilier { 0% { transform: translateX(var(--bj-de)); opacity: 0; } 6%, 94% { opacity: 1; } 100% { transform: translateX(var(--bj-a)); opacity: 0; } }
 @keyframes bj-p-plane { to { transform: translate(7px, -3px); } }
 @keyframes bj-p-eclat { 0%, 100% { opacity: 0; transform: scaleX(.3); } 50% { opacity: .95; transform: scaleX(1); } }
 @keyframes bj-p-scintille { 0%, 100% { opacity: 0; } 50% { opacity: .8; } }
