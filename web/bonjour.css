@@ -480,6 +480,17 @@
 /* les voiliers traversent la baie vers la gauche (de --bj-de à --bj-a, en largeurs du voilier : bonjour.js), apparaissent et s'effacent aux bouts */
 .bj-p-voilier { animation: bj-p-voilier 260s linear infinite; }
 @keyframes bj-p-voilier { 0% { transform: translateX(var(--bj-de)); opacity: 0; } 6%, 94% { opacity: 1; } 100% { transform: translateX(var(--bj-a)); opacity: 0; } }
+/* la nuit, la lueur des fenêtres vacille ; chez le gardien, une fenêtre s'éteint (la vitre sombre par-dessus, sa lueur avec elle) puis se rallume */
+.bj-p-lueur { opacity: .55; animation: bj-p-lueur 4s ease-in-out infinite alternate; }
+@keyframes bj-p-lueur { 0% { opacity: .38; } 28% { opacity: .72; } 41% { opacity: .5; } 66% { opacity: .86; } 100% { opacity: .46; } }
+.bj-p-volet { opacity: 0; animation: bj-p-volet 60s linear infinite; }
+@keyframes bj-p-volet { 0%, 70%, 90.6%, 100% { opacity: 0; } 70.6%, 90% { opacity: .94; } }
+.bj-p-eteint { animation: bj-p-eteint 60s linear infinite; }
+@keyframes bj-p-eteint { 0%, 70%, 90.6%, 100% { opacity: 1; } 70.6%, 90% { opacity: 0; } }
+/* l'eau ondule : la copie décalée de la mer (bonjour.js) apparaît et s'efface, par petits crans (sans carte graphique, la mer entière
+   refondue à chaque image coûtait 4,5 points d'un cœur ; par crans, 2, et le pas ne se voit pas) */
+.bj-p-onde { opacity: 0; animation: bj-p-onde 4.5s steps(20) infinite alternate; }
+@keyframes bj-p-onde { to { opacity: .9; } }
 @keyframes bj-p-plane { to { transform: translate(7px, -3px); } }
 @keyframes bj-p-eclat { 0%, 100% { opacity: 0; transform: scaleX(.3); } 50% { opacity: .95; transform: scaleX(1); } }
 @keyframes bj-p-scintille { 0%, 100% { opacity: 0; } 50% { opacity: .8; } }
@@ -496,6 +507,15 @@
   background: radial-gradient(circle, rgba(255, 250, 230, .95) 0 5%, rgba(255, 238, 184, .5) 14%, rgba(255, 228, 160, .16) 38%, transparent 68%); animation: bj-feu 12s ease-in-out infinite;
 }
 @keyframes bj-feu { 0%, 40%, 60%, 100% { opacity: 0; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.25); } }
+/* son reflet sur l'eau, sur la traînée que l'image y peint : des tirets qui s'allument avec la lanterne */
+.bj-feu-reflet {
+  position: absolute; left: 90.86%; top: 78.3%; width: 1.6%; height: 5.8%; pointer-events: none; opacity: 0; animation: bj-feu 12s ease-in-out infinite;
+  background:
+    radial-gradient(38% 4% at 50% 12%, rgba(255, 240, 200, .9), transparent), radial-gradient(28% 3.6% at 46% 24%, rgba(255, 240, 200, .8), transparent),
+    radial-gradient(46% 4% at 53% 36%, rgba(255, 240, 200, .75), transparent), radial-gradient(32% 3.6% at 48% 49%, rgba(255, 240, 200, .65), transparent),
+    radial-gradient(40% 3.4% at 52% 62%, rgba(255, 240, 200, .55), transparent), radial-gradient(24% 3% at 49% 75%, rgba(255, 240, 200, .45), transparent),
+    radial-gradient(18% 3% at 51% 87%, rgba(255, 240, 200, .35), transparent);
+}
 /* le temps et le thème : la même image, plus sombre sous l'averse et l'orage, plus claire sous la neige, adoucie en thème sombre */
 .bj-s14[data-ciel="averse"] :is(.bj-photo, .bj-retouche) { filter: brightness(.92) saturate(.88); }
 .bj-s14[data-ciel="orage"] :is(.bj-photo, .bj-retouche) { filter: brightness(.78) contrast(1.06); }

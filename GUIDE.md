@@ -71,8 +71,10 @@ dans l'ordre du menu.
   phrase qui résume la situation. Trois décors au choix : **Littoral** (la côte, le phare, le soleil et la lune à leur
   vraie place, la pluie, la brume, l'orage ou la neige quand il en fait ; le paysage va jusqu'aux bords de la page),
   **Épuré** (une carte sobre aux couleurs de l'heure) ou **Panorama** (une image par moment de la journée et par
-  temps, où bougent les ailes du moulin au vent réel, les mouettes, les éclats du soleil ou de la lune sur la mer,
-  les étoiles et, par nuit claire, une étoile filante ; à la télé, les ailes seules, par crans). Le prénom vient de l'annuaire ; à défaut, ou pour en changer, tapez-le dans « Personnaliser
+  temps, où bougent les ailes du moulin au vent réel, les mouettes, les voiliers qui traversent la baie, l'eau qui
+  ondule, les éclats du soleil ou de la lune sur la mer, les étoiles et, par nuit claire, une étoile filante ; le soir
+  et la nuit, les fenêtres allumées vacillent et le phare se reflète dans l'eau à chaque éclat ; à la télé, les ailes
+  seules, par crans). Le prénom vient de l'annuaire ; à défaut, ou pour en changer, tapez-le dans « Personnaliser
   l'accueil ». La météo est lue par le serveur tous les quarts d'heure (Open-Meteo) ; sans elle, l'encart reste au
   beau temps.
 - **Les ronds**, en haut : pour chaque famille, le nombre de machines « en ordre / total ». Le bouton

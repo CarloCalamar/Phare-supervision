@@ -637,6 +637,8 @@
   // vent réel, les mouettes qui planent, les éclats du soleil ou de la lune sur la mer, les étoiles qui scintillent, l'étoile filante des
   // nuits claires. L'image est peinte d'un bloc : les ailes et les mouettes y sont effacées (le ciel d'autour reporté dessus), puis
   // reposées en calques qui bougent ; les éclats et les étoiles se posent où l'image montre un reflet ou une étoile. Lu une fois par image.
+  // (24/12, « l'animation de lumière des villages et du phare la nuit », « l'eau qui bouge ») les fenêtres allumées vacillent, une fenêtre
+  // du gardien s'éteint de temps en temps ; l'eau ondule ; le reflet du phare clignote avec sa lanterne (dans « construire »)
   const PXP = (x, y, l, h) => `left:${n2(x / 24)}%;top:${n2(y / 7.56)}%;width:${n2(l / 24)}%;height:${n2(h / 7.56)}%`;   // (pixels de l'image, 2400 × 756)
   const MOULIN_P = { x: 1228, y: 452, r: 27, sol: 472, tour: [[1222, 447], [1233, 447], [1234.5, 452], [1237.5, 478], [1216.5, 478], [1220.5, 452]] };
   const MOUETTES = [[1658, 380, 1708, 396], [1604, 408, 1634, 419], [1621, 422, 1650, 434], [1701, 404, 1731, 415]];
@@ -820,6 +822,45 @@
     });
     return out;
   }
+  // les fenêtres allumées (relevées dans l'atelier de l'image : le village de l'île, la maison du gardien ; [x, y, demi-largeur, demi-
+  // hauteur]) : leur lueur vacille, chacune à son rythme ; chez le gardien, une fenêtre s'éteint de temps en temps, puis se rallume
+  const FENETRES_P = [[1422.5, 486.5, .9, 1.1], [1428.5, 487, .9, 1.1], [1443.5, 486, .9, 1.1], [1451.5, 486.5, .9, 1.1], [1465, 485.5, .9, 1.1],
+    [1471.5, 485.5, .9, 1.1], [1478.5, 484.8, .9, 1.1], [1489.8, 479, .9, 1.1], [1501, 485.5, .9, 1.1], [1507.5, 485.5, .9, 1.1], [1518.5, 486, .9, 1.1],
+    [1525.5, 486.5, .9, 1.1], [1549.5, 487.8, .9, 1.1], [2243.1, 488.3, 3, 4.4], [2259.4, 486.2, 3.1, 3.8], [2280.6, 485.6, 2.2, 3.2], [2277, 497, 2.7, 3.5]];
+  let numLueur = 0;
+  function lumieresPhoto(img) {
+    const x0 = 1400, y0 = 462, l = 900, h = 50, { D } = lirePixels(img, x0, y0, l, h), P = D.data;
+    const px = (x, y) => { const i = (Math.floor(y) - y0) * l + Math.floor(x) - x0; return [P[i * 4], P[i * 4 + 1], P[i * 4 + 2]]; };
+    const allumees = FENETRES_P.filter(([x, y]) => { const [r, , b] = px(x, y); return r > 140 && r - b > 45; });   // (chaudes et claires : allumées)
+    if (allumees.length < 3) return [];
+    const id = 'bjpl' + (++numLueur), s = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', `0 0 ${l} ${h}`); s.setAttribute('class', 'bj-retouche'); s.setAttribute('style', PXP(x0, y0, l, h));
+    s.innerHTML = `<defs><radialGradient id="${id}"><stop offset="0" stop-color="#ffe4a6"/><stop offset=".4" stop-color="#ffc66e" stop-opacity=".55"/><stop offset="1" stop-color="#ffb050" stop-opacity="0"/></radialGradient></defs>`
+      + allumees.map(([x, y, dl, dh], n) => {
+        const lueur = `<ellipse class="bj-p-lueur" cx="${n2(x - x0)}" cy="${n2(y - y0)}" rx="${n2(dl * 1.7 + 1.8)}" ry="${n2(dh * 1.4 + 1.8)}" fill="url(#${id})" style="animation-duration:${n2(2.6 + (n * 7 % 9) * .55)}s;animation-delay:-${n2(n * 1.9 % 7)}s"/>`;
+        if (dl < 2 || n % 2) return lueur;
+        // (la fenêtre éteinte : la vitre prend la couleur du mur sous elle, assombrie ; sa lueur s'éteint avec elle)
+        const mur = px(x, y + dh + 2.5).map((c) => c * .7), t = `animation-duration:${53 + n * 6}s;animation-delay:-${(n * 17) % 50}s`;
+        return `<g class="bj-p-eteint" style="${t}">${lueur}</g><rect class="bj-p-volet" x="${n2(x - x0 - dl - .6)}" y="${n2(y - y0 - dh - .6)}" width="${n2(2 * dl + 1.2)}" height="${n2(2 * dh + 1.2)}" fill="${hexa(mur)}" style="${t}"/>`;
+      }).join('');
+    return [s];
+  }
+  // l'eau ondule : une copie de la mer, chaque ligne un peu décalée vers le bas et de côté (plus au premier plan qu'au large), qui
+  // apparaît et s'efface lentement : les rides peintes de l'eau semblent bouger. Ni les rochers de droite ni les voiliers (leur place
+  // est fondue dans l'image : leur reflet ne se dédouble pas)
+  function ondePhoto(img) {
+    const x0 = 0, y0 = 546, l = 1880, h = 210, c = d.createElement('canvas'); c.width = l; c.height = h;
+    const g = c.getContext('2d');
+    for (let y = 0; y < h; y++) {
+      const t = y / h, dy = .5 + 2.5 * t, dx = Math.sin(y / 4.7) * (.8 + 2.6 * t);
+      g.drawImage(img, x0 + dx, y0 + y - dy, l, 1, 0, y, l, 1);
+    }
+    g.globalCompositeOperation = 'destination-out'; g.filter = 'blur(6px)';
+    for (const { b: [a, b, e, f] } of VOILIERS) g.fillRect(a - x0 - 8, b - y0, e + 16, f + 8);
+    g.fillRect(-20, -20, l + 40, 24);   // (le haut fondu : la ligne d'horizon ne bouge pas)
+    c.className = 'bj-retouche bj-p-onde'; c.style.cssText = PXP(x0, y0, l, h);
+    return [c];
+  }
   // les éclats : là où la mer est bien plus claire que sa ligne (le reflet du soleil ou de la lune), des paillettes qui s'allument tour à tour
   function eclatsPhoto(img) {
     const x0 = 560, y0 = 546, l = 1400, h = 150, { D } = lirePixels(img, x0, y0, l, h), P = D.data, L = new Float32Array(l * h), cand = [];
@@ -888,8 +929,10 @@
     const m = moulinPhoto(img, K); if (m) cal.append(...m);
     if (tele) return m ? cal : null;
     if (!nuit) suite.push(() => mouettesPhoto(img));
+    suite.push(() => ondePhoto(img));
     if (!gris) suite.push(() => eclatsPhoto(img));
     suite.push(() => voiliersPhoto(img, PHARE_ALLUME.test(nom)));   // (le feu de mât s'allume avec le phare)
+    if (PHARE_ALLUME.test(nom)) suite.push(() => lumieresPhoto(img));
     if (nuit && !gris) suite.push(() => etoilesPhoto(img, nom.startsWith('clair-')));
     const pas = () => { try { cal.append(...suite.shift()()); } catch (e) { /* une pièce ratée : les autres bougent quand même */ } if (suite.length) setTimeout(pas, 40); };
     if (suite.length) setTimeout(pas, 40);
@@ -932,7 +975,7 @@
     const decor = d.createElement('div'); decor.className = 'bj-decor'; decor.setAttribute('aria-hidden', 'true');
     if (style === 14) {   // l'image, le phare s'il est allumé (son faisceau, son éclat), puis ce qui tombe du ciel
       const nomP = photoDe(h, K), allume = PHARE_ALLUME.test(nomP), scene = d.createElement('div'); scene.className = 'bj-scene';
-      if (allume) scene.innerHTML = '<i class="bj-faisceau"></i><i class="bj-feu"></i>';
+      if (allume) scene.innerHTML = '<i class="bj-faisceau"></i><i class="bj-feu"></i><i class="bj-feu-reflet"></i>';
       tete.dataset.encre = encreDe(nomP, K);
       decor.innerHTML = meteoQuiTombe(K, id); decor.prepend(scene); poserPhoto(scene, nomP, K);
       tete.prepend(decor);
