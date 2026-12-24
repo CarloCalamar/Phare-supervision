@@ -1799,9 +1799,16 @@
     let sc = dec.querySelector(':scope > .bj-scene');
     if (!sc) { sc = noeud('div', 'bj-scene'); photoTele = ''; }
     dec.innerHTML = m.chute(); dec.prepend(sc);
-    if (m.photo === photoTele) return;
+    const PB = window.PhareBonjour;
+    if (m.photo === photoTele) { if (PB && PB.vent) PB.vent(sc, m.K); return; }
     const nom = photoTele = m.photo, img = document.createElement('img'); img.className = 'bj-photo bj-la'; img.alt = '';
-    const la = () => { if (photoTele === nom) sc.replaceChildren(img); };
+    // (24/12) les ailes du moulin tournent ici aussi, par crans comme au littoral (tele.css) : le reste de l'image ne bouge pas
+    const la = () => {
+      if (photoTele !== nom) return;
+      const cal = PB && PB.animer ? PB.animer(img, nom, m.K, true) : null;
+      if (cal) cal.classList.add('bj-la');
+      sc.replaceChildren(...(cal ? [img, cal] : [img]));
+    };
     img.onload = () => { if (img.decode) img.decode().then(la, la); else la(); };
     img.onerror = () => { if (photoTele === nom) photoTele = ''; };   // (l'ancienne reste ; redemandée au prochain quart d'heure)
     img.src = 'panorama/' + nom + '.webp';

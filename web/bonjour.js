@@ -608,23 +608,221 @@
     return ciel + '-j' + [.055, .14, .26, .42, .58, .73, .88, .955, 2].findIndex((x) => tt < x);
   }
   // l'image reste la même d'un rendu à l'autre (rien à relire) ; une nouvelle se charge d'abord, puis apparaît en fondu sur l'ancienne.
-  // Introuvable, l'ancienne reste, ou les couleurs de l'heure (bonjour.css)
+  // Introuvable, l'ancienne reste, ou les couleurs de l'heure (bonjour.css). Chaque image a son calque de ce qui bouge (animerPhoto),
+  // posé juste au-dessus d'elle : il arrive avec elle, en fondu, et s'en va avec elle
   let photo = null;
-  function poserPhoto(scene, nom) {
+  function poserPhoto(scene, nom, K) {
     const avant = photo;
-    if (avant) scene.prepend(avant.img);
+    if (avant) { scene.prepend(avant.img); if (avant.anime) { avant.img.after(avant.anime); ventPhoto(avant.anime, K); } }
     if (avant && avant.nom === nom) return;
     const img = d.createElement('img'); img.className = 'bj-photo'; img.alt = ''; img.decoding = 'async';
-    photo = { nom, img };
-    const la = () => { requestAnimationFrame(() => img.classList.add('bj-la')); if (avant) setTimeout(() => { if (photo && photo.img !== avant.img) avant.img.remove(); }, 1800); };
+    const ici = photo = { nom, img, anime: null };
+    const la = () => {
+      try { ici.anime = animerPhoto(img, nom, K, false); } catch (e) { ici.anime = null; }   // (un calque raté : l'image seule, immobile)
+      if (ici.anime) img.after(ici.anime);
+      requestAnimationFrame(() => { img.classList.add('bj-la'); if (ici.anime) ici.anime.classList.add('bj-la'); });
+      if (avant) setTimeout(() => { if (photo && photo.img !== avant.img) { avant.img.remove(); if (avant.anime) avant.anime.remove(); } }, 1800);
+    };
     img.onload = () => { if (img.decode) img.decode().then(la, la); else la(); };   // (décodée d'abord : le fondu part de l'image entière)
-    img.onerror = () => { img.remove(); if (photo && photo.img === img) photo = avant; };
+    img.onerror = () => { img.remove(); if (photo === ici) photo = avant; };
     img.src = 'panorama/' + nom + '.webp';
-    if (avant) avant.img.after(img); else scene.prepend(img);
+    if (avant) (avant.anime || avant.img).after(img); else scene.prepend(img);
   }
   // le phare est allumé, et le texte passe en clair, sur les images de l'aube, du couchant, de la nuit et de la pénombre
   const PHARE_ALLUME = /-(a|c|j8|n\d|nuit|penombre)$/;
   const encreDe = (nom, K) => (PHARE_ALLUME.test(nom) || sombre() || (K && K.type === 'orage') ? 'claire' : 'sombre');
+
+  /* ---------------------------------------------------------------- 14 · ce qui bouge sur le panorama -- */
+  // (24/12, « anime le nouveau fond panorama comme avant ») ce qui bougeait au littoral, sur l'image du moment : les ailes du moulin au
+  // vent réel, les mouettes qui planent, les éclats du soleil ou de la lune sur la mer, les étoiles qui scintillent, l'étoile filante des
+  // nuits claires. L'image est peinte d'un bloc : les ailes et les mouettes y sont effacées (le ciel d'autour reporté dessus), puis
+  // reposées en calques qui bougent ; les éclats et les étoiles se posent où l'image montre un reflet ou une étoile. Lu une fois par image.
+  const PXP = (x, y, l, h) => `left:${n2(x / 24)}%;top:${n2(y / 7.56)}%;width:${n2(l / 24)}%;height:${n2(h / 7.56)}%`;   // (pixels de l'image, 2400 × 756)
+  const MOULIN_P = { x: 1228, y: 452, r: 27, sol: 472, tour: [[1222, 447], [1233, 447], [1234.5, 452], [1237.5, 478], [1216.5, 478], [1220.5, 452]] };
+  const MOUETTES = [[1658, 380, 1708, 396], [1604, 408, 1634, 419], [1621, 422, 1650, 434], [1701, 404, 1731, 415]];
+  const BATEAUX = [[1418, 498, 1492, 600], [1590, 512, 1624, 566]];   // (leurs voiles blanches ne sont pas des reflets)
+  const dansPoly = (P, x, y) => { let r = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [a, b] = P[i], [c, e] = P[j]; if ((b > y) !== (e > y) && x < (c - a) * (y - b) / (e - b) + a) r = !r; } return r; };
+  const lum = (P, i) => .3 * P[i * 4] + .59 * P[i * 4 + 1] + .11 * P[i * 4 + 2];
+  const hexa = (c) => '#' + c.map((v) => Math.round(borne(v, 0, 255)).toString(16).padStart(2, '0')).join('');
+  function lirePixels(img, x, y, l, h) {
+    const c = d.createElement('canvas'); c.width = l; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, x, y, l, h, 0, 0, l, h);
+    return { c, g, D: g.getImageData(0, 0, l, h) };
+  }
+  // ce qu'on efface (M = 1) prend la moyenne de ses voisins, jusqu'à l'équilibre : le ciel d'autour, sans couture ; M = 2 : ni refait ni
+  // pris pour modèle (la tour du moulin, la colline). Départ : par ligne, entre les points gardés les plus proches
+  function combler(D, l, h, M) {
+    const P = D.data, n = l * h, F = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      if (M[i] !== 1) continue;
+      const x = i % l, y0 = i - x; let a = x - 1, b = x + 1;
+      while (a >= 0 && M[y0 + a] !== 0) a--;
+      while (b < l && M[y0 + b] !== 0) b++;
+      const t = a < 0 ? 1 : b >= l ? 0 : (x - a) / (b - a), ia = (y0 + Math.max(a, 0)) * 4, ib = (y0 + Math.min(b, l - 1)) * 4;
+      for (let k = 0; k < 3; k++) F[i * 3 + k] = a < 0 && b >= l ? 128 : P[ia + k] * (1 - t) + P[ib + k] * t;
+    }
+    for (let it = 0; it < 180; it++) for (let i = 0; i < n; i++) {
+      if (M[i] !== 1) continue;
+      const x = i % l; let s0 = 0, s1 = 0, s2 = 0, c = 0;
+      for (let v = 0; v < 4; v++) {
+        const j = v === 0 ? (x > 0 ? i - 1 : -1) : v === 1 ? (x < l - 1 ? i + 1 : -1) : v === 2 ? i - l : i + l;
+        if (j < 0 || j >= n || M[j] === 2) continue;
+        if (M[j] === 0) { s0 += P[j * 4]; s1 += P[j * 4 + 1]; s2 += P[j * 4 + 2]; } else { s0 += F[j * 3]; s1 += F[j * 3 + 1]; s2 += F[j * 3 + 2]; }
+        c++;
+      }
+      if (c) { F[i * 3] += 1.7 * (s0 / c - F[i * 3]); F[i * 3 + 1] += 1.7 * (s1 / c - F[i * 3 + 1]); F[i * 3 + 2] += 1.7 * (s2 / c - F[i * 3 + 2]); }
+    }
+    return F;
+  }
+  // la pièce qui efface : le ciel refait là où M = 1, transparente ailleurs
+  function piece(c, g, D, M, F, x, y) {
+    const P = D.data;
+    for (let i = 0; i < M.length; i++) if (M[i] === 1) { P[i * 4] = F[i * 3]; P[i * 4 + 1] = F[i * 3 + 1]; P[i * 4 + 2] = F[i * 3 + 2]; P[i * 4 + 3] = 255; } else P[i * 4 + 3] = 0;
+    g.putImageData(D, 0, 0); c.className = 'bj-retouche'; c.style.cssText = PXP(x, y, c.width, c.height);
+    return c;
+  }
+  const dureeAiles = (K) => (K ? n2(borne(160 / (K.vent + 4), 4.5, 40)) : 16);   // (comme au littoral : un tour en 4,5 à 40 s selon le vent)
+  // le moulin : ses ailes effacées, puis redessinées aux couleurs relevées sur l'image (la toile, le bois, le chapeau), un peu de biais
+  function moulinPhoto(img, K) {
+    const x0 = MOULIN_P.x - 32, y0 = MOULIN_P.y - 32, l = 64, h = 60, { c, g, D } = lirePixels(img, x0, y0, l, h), P = D.data, M = new Uint8Array(l * h);
+    for (let i = 0; i < l * h; i++) {
+      const X = x0 + i % l + .5, Y = y0 + Math.floor(i / l) + .5;
+      M[i] = Y >= MOULIN_P.sol || dansPoly(MOULIN_P.tour, X, Y) ? 2 : Math.hypot(X - MOULIN_P.x, Y - MOULIN_P.y) <= MOULIN_P.r ? 1 : 0;
+    }
+    const F = combler(D, l, h, M), pts = [], ih = (MOULIN_P.y - y0) * l + MOULIN_P.x - x0;
+    const chapeau = hexa([0, 1, 2].map((k) => (P[ih * 4 + k] + P[(ih - 1) * 4 + k] + P[(ih + 1) * 4 + k] + P[(ih - l) * 4 + k]) / 4));
+    for (let i = 0; i < l * h; i++) if (M[i] === 1) {
+      const e0 = P[i * 4] - F[i * 3], e1 = P[i * 4 + 1] - F[i * 3 + 1], e2 = P[i * 4 + 2] - F[i * 3 + 2];
+      if (e0 * e0 + e1 * e1 + e2 * e2 > 900) pts.push([lum(P, i), P[i * 4], P[i * 4 + 1], P[i * 4 + 2]]);
+    }
+    if (pts.length < 40) return null;   // (pas d'ailes là où on les attend : une autre image)
+    pts.sort((a, b) => a[0] - b[0]);
+    const q = Math.max(1, Math.floor(pts.length / 4)), moy = (a, b) => hexa([1, 2, 3].map((k) => pts.slice(a, b).reduce((s, p) => s + p[k], 0) / (b - a)));
+    const toile = moy(pts.length - q, pts.length), bois = moy(0, q), duree = dureeAiles(K);
+    // (une toile claire posée sur sa vergue, un treillis à peine marqué : au plus près du pinceau de l'image)
+    const bras = [0, 90, 180, 270].map((a) => `<g transform="rotate(${a + 22})"><path d="M0 0V-21.8" stroke="${bois}" stroke-width="1.15"/>`
+      + `<path d="M.8 -4.4h4.3v-17H.8Z" fill="${toile}" fill-opacity=".9"/><path d="M.8 -8.6h4.3M.8 -12.9h4.3M.8 -17.2h4.3M5.1 -4.4v-17" fill="none" stroke="${bois}" stroke-width=".45" stroke-opacity=".32"/></g>`).join('');
+    const s = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 56 56'); s.setAttribute('class', 'bj-retouche'); s.setAttribute('style', PXP(MOULIN_P.x - 28, MOULIN_P.y - 28, 56, 56));
+    s.innerHTML = `<g transform="translate(28 28) scale(.9 1) translate(-28 -28)"><g class="bj-ailes" style="transform-origin:28px 28px;animation-duration:${duree}s;--bj-ailes-duree:${duree}s">`
+      + `<g transform="translate(28 28)">${bras}<circle r="2.1" fill="${chapeau}"/></g></g></g>`;
+    return [piece(c, g, D, M, F, x0, y0), s];
+  }
+  // les mouettes : chacune effacée puis reposée telle quelle (sa couleur, sa transparence relevées sur le ciel refait), qui plane
+  function mouettesPhoto(img) {
+    const out = [], vol = [];
+    MOUETTES.forEach(([a, b, c2, e], n) => {
+      const x0 = a - 3, y0 = b - 3, l = c2 - a + 6, h = e - b + 6, { c, g, D } = lirePixels(img, x0, y0, l, h), P = D.data, M = new Uint8Array(l * h), bord = [];
+      for (let i = 0; i < l * h; i++) { const x = i % l, y = Math.floor(i / l); if (x === 0 || y === 0 || x === l - 1 || y === h - 1) bord.push(lum(P, i)); }
+      bord.sort((u, v) => u - v);
+      const fond = bord[bord.length >> 1], A = new Uint8Array(l * h); let nb = 0;
+      for (let i = 0; i < l * h; i++) if (lum(P, i) < fond - 22) { A[i] = 1; nb++; }
+      if (nb < 12) return;
+      for (let i = 0; i < l * h; i++) {   // (et leur liseré, d'un pixel)
+        const x = i % l, y = Math.floor(i / l); if (x === 0 || y === 0 || x === l - 1 || y === h - 1) continue;
+        for (let v = -1; v <= 1 && !M[i]; v++) for (let u = -1; u <= 1; u++) if (A[i + v * l + u]) { M[i] = 1; break; }
+      }
+      const F = combler(D, l, h, M);
+      let G = null, gl = 1e9;
+      for (let i = 0; i < l * h; i++) if (A[i] && lum(P, i) < gl) { gl = lum(P, i); G = [P[i * 4], P[i * 4 + 1], P[i * 4 + 2]]; }
+      const sc = d.createElement('canvas'); sc.width = l; sc.height = h;
+      const sg = sc.getContext('2d'), S = sg.createImageData(l, h);
+      for (let i = 0; i < l * h; i++) {
+        if (!M[i]) continue;
+        let num = 0, den = 0; for (let k = 0; k < 3; k++) { const f = F[i * 3 + k], gk = G[k] - f; num += (P[i * 4 + k] - f) * gk; den += gk * gk; }
+        const t = den > 1 ? borne(num / den, 0, 1) : 0;
+        S.data[i * 4] = G[0]; S.data[i * 4 + 1] = G[1]; S.data[i * 4 + 2] = G[2]; S.data[i * 4 + 3] = t < .05 ? 0 : Math.round(t * 255);
+      }
+      sg.putImageData(S, 0, 0);
+      out.push(piece(c, g, D, M, F, x0, y0));
+      vol.push(`<g class="bj-p-mouette" style="animation-duration:${[7, 5.6, 6.4, 8.2][n]}s;animation-delay:-${[0, 2.1, 3.7, 1.2][n]}s">`
+        + `<image href="${sc.toDataURL()}" x="${x0 - 1590}" y="${y0 - 366}" width="${l}" height="${h}"/></g>`);
+    });
+    if (!vol.length) return out;
+    const s = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 160 84'); s.setAttribute('class', 'bj-retouche'); s.setAttribute('style', PXP(1590, 366, 160, 84)); s.innerHTML = vol.join('');
+    out.push(s);
+    return out;
+  }
+  // les éclats : là où la mer est bien plus claire que sa ligne (le reflet du soleil ou de la lune), des paillettes qui s'allument tour à tour
+  function eclatsPhoto(img) {
+    const x0 = 560, y0 = 546, l = 1400, h = 150, { D } = lirePixels(img, x0, y0, l, h), P = D.data, L = new Float32Array(l * h), cand = [];
+    for (let i = 0; i < l * h; i++) L[i] = lum(P, i);
+    for (let y = 1; y < h - 1; y++) {
+      let m = 0; for (let x = 0; x < l; x++) m += L[y * l + x]; m /= l;
+      for (let x = 1; x < l - 1; x++) {
+        const i = y * l + x, v = L[i], X = x0 + x, Y = y0 + y;
+        if (v - m < 40 || v < L[i - 1] || v < L[i + 1] || v < L[i - l] || v < L[i + l]) continue;
+        if (BATEAUX.some(([a, b, c, e]) => X >= a && X <= c && Y >= b && Y <= e)) continue;
+        cand.push([X, Y, v - m, i]);
+      }
+    }
+    cand.sort((a, b) => b[2] - a[2]);
+    const pris = [];
+    for (const p of cand) { if (pris.length >= 20) break; if (pris.every((q) => Math.abs(q[0] - p[0]) > 14 || Math.abs(q[1] - p[1]) > 6)) pris.push(p); }
+    if (pris.length < 5) return [];
+    const xs = pris.map((p) => p[0]), ys = pris.map((p) => p[1]), a = Math.min(...xs) - 10, b = Math.min(...ys) - 4, l2 = Math.max(...xs) + 10 - a, h2 = Math.max(...ys) + 4 - b;
+    const s = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', `0 0 ${l2} ${h2}`); s.setAttribute('class', 'bj-retouche'); s.setAttribute('style', PXP(a, b, l2, h2));
+    s.innerHTML = pris.map(([X, Y, e, i], n) => {
+      const col = hexa([0, 1, 2].map((k) => P[i * 4 + k] + (255 - P[i * 4 + k]) * .6));
+      return `<ellipse class="bj-p-eclat" cx="${X - a}" cy="${Y - b}" rx="${n2(2.2 + Math.min(e, 140) / 40)}" ry=".95" fill="${col}" style="animation-duration:${n2(2.4 + (n * 7 % 5) * .45)}s;animation-delay:-${n2(n * .83 % 4)}s"/>`;
+    }).join('');
+    return [s];
+  }
+  // les étoiles : celles que l'image montre (un point bien plus clair que ce qui l'entoure, rien de clair autour : pas le bord de la lune)
+  function etoilesPhoto(img, filante) {
+    const l = 2400, h = 420, { D } = lirePixels(img, 0, 0, l, h), P = D.data, L = new Float32Array(l * h), cand = [];
+    for (let i = 0; i < l * h; i++) L[i] = lum(P, i);
+    for (let y = 5; y < h - 5; y++) for (let x = 5; x < l - 5; x++) {
+      const i = y * l + x, v = L[i];
+      if (v < L[i - 1] || v < L[i + 1] || v < L[i - l] || v < L[i + l] || v - L[i - 4] < 24 || v - L[i + 4] < 24) continue;
+      if (x > 2120 && y > 320) continue;   // (la lanterne du phare)
+      let s = 0, mx = 0, c = 0;
+      for (let u = -4; u <= 4; u++) for (const [p, q] of [[u, -4], [u, 4], [-4, u], [4, u]]) { const w = L[i + q * l + p]; s += w; c++; if (w > mx) mx = w; }
+      if (v - s / c < 26 || v - mx < 14) continue;
+      cand.push([x, y, v - s / c]);
+    }
+    cand.sort((a, b) => b[2] - a[2]);
+    const pris = [];
+    for (const p of cand) { if (pris.length >= 44) break; if (pris.every((q) => Math.abs(q[0] - p[0]) > 6 || Math.abs(q[1] - p[1]) > 6)) pris.push(p); }
+    const out = [];
+    if (pris.length) {
+      const s = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      s.setAttribute('viewBox', `0 0 ${l} ${h}`); s.setAttribute('class', 'bj-p-ciel'); s.setAttribute('style', PXP(0, 0, l, h));
+      s.innerHTML = pris.map(([x, y, e], n) => `<circle class="bj-p-etoile" cx="${x + .5}" cy="${y + .5}" r="${n2(.8 + Math.min(e, 110) / 120)}" style="animation-duration:${n2(3 + (n * 5 % 7) * .5)}s;animation-delay:-${n2(n * 1.37 % 6)}s"/>`).join('');
+      out.push(s);
+    }
+    if (filante) {
+      const s = d.createElementNS('http://www.w3.org/2000/svg', 'svg'), id = 'bjpf' + (++numFilante);
+      s.setAttribute('viewBox', '0 0 800 260'); s.setAttribute('class', 'bj-p-ciel'); s.setAttribute('style', PXP(1240, 30, 800, 260));
+      s.innerHTML = `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="-70" y2="-19"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>`
+        + `<g class="bj-p-filante"><path d="M0 0L-70 -19" stroke="url(#${id})" stroke-width="1.8" stroke-linecap="round"/></g>`;
+      out.push(s);
+    }
+    return out;
+  }
+  let numFilante = 0;
+  // le calque de l'image : le moulin tout de suite, le reste juste après, une pièce à la fois (la page ne se fige pas) ; à la télé, les
+  // ailes seules (le reste y serait figé). null si l'image n'est pas celle qu'on attend
+  function animerPhoto(img, nom, K, tele) {
+    if (!img || img.naturalWidth !== 2400 || img.naturalHeight !== 756) return null;
+    const cal = d.createElement('div'); cal.className = 'bj-anime'; cal.setAttribute('aria-hidden', 'true');
+    const nuit = /-(n\d|nuit)$/.test(nom), gris = /^(couvert|pluie|brouillard)/.test(nom), suite = [];
+    const m = moulinPhoto(img, K); if (m) cal.append(...m);
+    if (tele) return m ? cal : null;
+    if (!nuit) suite.push(() => mouettesPhoto(img));
+    if (!gris) suite.push(() => eclatsPhoto(img));
+    if (nuit && !gris) suite.push(() => etoilesPhoto(img, nom.startsWith('clair-')));
+    const pas = () => { try { cal.append(...suite.shift()()); } catch (e) { /* une pièce ratée : les autres bougent quand même */ } if (suite.length) setTimeout(pas, 40); };
+    if (suite.length) setTimeout(pas, 40);
+    return cal;
+  }
+  // le vent tourne : les ailes suivent, sans tout relire
+  function ventPhoto(cal, K) {
+    const a = cal && cal.querySelector('.bj-ailes'), t = dureeAiles(K);
+    if (a && a.style.animationDuration !== t + 's') { a.style.animationDuration = t + 's'; a.style.setProperty('--bj-ailes-duree', t + 's'); }
+  }
 
   /* ---------------------------------------------------------------- le rendu -- */
   let dernier = null, cleRendu = '', num = 0;
@@ -659,7 +857,7 @@
       const nomP = photoDe(h, K), allume = PHARE_ALLUME.test(nomP), scene = d.createElement('div'); scene.className = 'bj-scene';
       if (allume) scene.innerHTML = '<i class="bj-faisceau"></i><i class="bj-feu"></i>';
       tete.dataset.encre = encreDe(nomP, K);
-      decor.innerHTML = meteoQuiTombe(K, id); decor.prepend(scene); poserPhoto(scene, nomP);
+      decor.innerHTML = meteoQuiTombe(K, id); decor.prepend(scene); poserPhoto(scene, nomP, K);
       tete.prepend(decor);
       return;
     }
@@ -768,6 +966,9 @@
     rendre(etat) { try { rendre(etat, false); } catch (e) { /* un décor raté ne gêne pas l'accueil */ } },
     texteTemps(etat) { try { return texteTemps(etat || dernier); } catch (e) { return ''; } },
     edition(oui) { try { edition(oui); } catch (e) { /* idem */ } },
+    // (24/12) la télé en panorama : le calque de l'image (les ailes seules, tele = true), et les ailes au vent qui tourne
+    animer(img, nom, K, tele) { try { return animerPhoto(img, nom, K, tele); } catch (e) { return null; } },
+    vent(racine, K) { try { ventPhoto(racine, K); } catch (e) { /* idem */ } },
     /* (lot 284) l'écran calme de la télé (tele.js) prend le décor du littoral, à l'heure et au temps qu'il fait : la scène en
        calques (rendue par la télé seulement quand « cle » change, au plus tous les quarts d'heure), l'icône du temps, le soleil */
     decor(etat, id, opts) {
