@@ -1847,13 +1847,21 @@
     T.sites = [tousVlan(sites) ? 'VLAN' : 'Sites', String(sites.length), coupes ? coupes + ' ' + selon(coupes, 'coupé', 'coupés') : 'tous reliés', coupes ? 'critique' : 'ok'];
     const hs = de('serveur').length;
     T.serveurs = ['Serveurs', String(m.serveursSurveilles || 0), hs ? hs + ' HS' : (disques ? disques + ' ' + selon(disques, 'disque presque plein', 'disques presque pleins') : 'en ordre'), hs ? 'critique' : (disques ? 'alerte' : 'ok')];
-    if (u.actif && u.ok && u.bornesTotal) {
-      const hl = Math.max(0, u.bornesTotal - (u.bornesEnLigne || 0));
-      T.bornes = ['Bornes Wi-Fi', (u.bornesEnLigne || 0) + '/' + u.bornesTotal, hl ? hl + ' hors ligne' : 'toutes en ligne', hl ? 'alerte' : 'ok'];
-    }
-    if (u.actif && u.ok && u.switchsTotal) {
-      const sw = de('switch'), hl = Math.max(0, u.switchsTotal - (u.switchsEnLigne || 0));
-      T.switchs = ['Switchs', (u.switchsEnLigne || 0) + '/' + u.switchsTotal, sw.length ? sw.length + ' ' + selon(sw.length, 'coupé', 'coupés') + (sw[0].site ? ' · ' + sw[0].site : '') : (hl ? hl + ' hors ligne' : 'tous en ligne'), sw.length ? 'critique' : (hl ? 'alerte' : 'ok')];
+    // (lot 300, « tous en ligne alors que j'ai 102 sur 103 ») depuis le lot 266, l'anneau de l'accueil — recopié ici — compte AUSSI
+    // les bornes et les switchs d'une autre marque (etat.parcAutres : HP, Aruba…) ; les mots ne comptaient que l'UniFi et disaient
+    // « tous en ligne » sous 102/103. Même compte que rendreTuilesUnifi (accueil.js) : l'UniFi lu, plus les autres marques.
+    const parc = etat.parcAutres || {}, uLu = !!(u.actif && u.lu), uPerdu = uLu && !u.ok;
+    const parcDe = (cleP, enU, totU, typeU) => {
+      const a = parc[cleP] || {}, en = (+enU || 0) + (+a.enLigne || 0), tot = (+totU || 0) + (+a.total || 0);
+      const hl = [].concat(u.horsLigne || []).filter(h => h && h.typeUnifi === typeU).concat(Array.isArray(a.horsLigne) ? a.horsLigne : []);
+      return (uLu || +a.total) && tot ? { en, tot, hs: Math.max(0, tot - en), ou: hl.length && hl.every(h => h.site && h.site === hl[0].site) ? ' · ' + hl[0].site : '' } : null;
+    };
+    const pb = parcDe('bornes', u.bornesEnLigne, u.bornesTotal, 'uap');
+    if (pb) T.bornes = ['Bornes Wi-Fi', pb.en + '/' + pb.tot, pb.hs ? pb.hs + ' hors ligne' + pb.ou : (uPerdu ? 'UniFi injoignable' : 'toutes en ligne'), pb.hs || uPerdu ? 'alerte' : 'ok'];
+    const ps = parcDe('switchs', u.switchsEnLigne, u.switchsTotal, 'usw');
+    if (ps) {
+      const sw = de('switch');
+      T.switchs = ['Switchs', ps.en + '/' + ps.tot, sw.length ? sw.length + ' ' + selon(sw.length, 'coupé', 'coupés') + (sw[0].site ? ' · ' + sw[0].site : '') : (ps.hs ? ps.hs + ' hors ligne' + ps.ou : (uPerdu ? 'UniFi injoignable' : 'tous en ligne')), sw.length ? 'critique' : (ps.hs || uPerdu ? 'alerte' : 'ok')];
     }
     if (conts.length) {
       const dk = de('conteneur').length;
