@@ -1063,7 +1063,10 @@ function Get-AlertesMachine {
                 elseif ($encore) { ', mais son adresse répond encore — c''est le contact avec le contrôleur qui est perdu, pas le réseau' } else { '' })
         } else { 'Injoignable (aucune réponse au ping)' }
         if ($aHoraires) { $txtInj += " pendant ses heures de service ($(Format-Horaires $Enreg.horaires))" }
-        if (-not $horsService -or (& $ouverte 'injoignable')) { $out.Add((_a 'injoignable' $(if ($encore -or $derr -ge 1) { 'alerte' } else { 'critique' }) $txtInj $null)) }
+        # (ADRIA, 23/12, « oui, simple alerte ») une carte de gestion (iDRAC, iLO…) qui ne répond plus n'arrête aucun service : le
+        # serveur a sa propre alerte. À surveiller, pas critique — sauf celle qu'on a désignée à la main (« Important », « Pop-up télé »)
+        $gestion = $typeA -eq 'Interface de gestion' -and -not (Test-FenetreChoisie $Enreg)
+        if (-not $horsService -or (& $ouverte 'injoignable')) { $out.Add((_a 'injoignable' $(if ($encore -or $derr -ge 1 -or $gestion) { 'alerte' } else { 'critique' }) $txtInj $null)) }
     }
 
     # Un service ouvert que le schéma réseau ne prévoit pas (MySQL sur le
@@ -1266,6 +1269,30 @@ function Get-AlertesMachine {
         if ($null -ne $dm -and ($Maintenant - $dm).TotalMinutes -ge $toleranceMin) {
             $err = if (Test-ChampDefini $Metriques 'erreur') { [string]$Metriques.erreur } else { 'hôte non interrogeable' }
             $out.Add((_a 'metriques' 'alerte' ("Métriques indisponibles depuis " + (Format-Duree $dm $Maintenant) + " : $err") $null))
+        }
+    }
+    # (ADRIA, 07/12/2026, « s'il y a un problème mettre une alerte ») les TÂCHES PLANIFIÉES envoyées par le serveur
+    # (TachesServeurs.ps1 ; le relevé les pose dans rec.tachesWin, chacune avec son « probleme » déjà jugé) : une alerte
+    # par tâche en échec récent ou en retard ; une autre si le serveur n'envoie plus rien (sa tâche d'envoi s'est
+    # arrêtée). Une machine injoignable n'en ouvre pas : c'est sa panne qui compte.
+    if (-not $inj -and (Test-ChampDefini $Enreg 'tachesWin')) {
+        $tw = $Enreg.tachesWin
+        if ((Test-ChampDefini $tw 'perime') -and $tw.perime) {
+            $dr = if (Test-ChampDefini $tw 'recuLe') { ConvertTo-DateLue $tw.recuLe } else { $null }
+            $out.Add((_a 'taches-envoi' 'alerte' ("Tâches planifiées : plus d'envoi de ce serveur" + $(if ($dr) { ' depuis ' + (Format-Duree $dr $Maintenant) } else { '' }) + ' (sa tâche « Phare - tâches planifiées » est-elle arrêtée ?)') $null))
+        }
+        else {
+            foreach ($t in @($tw.taches)) {
+                if (-not $t -or -not (Test-ChampDefini $t 'probleme')) { continue }
+                $pb = $t.probleme
+                if (-not ((Test-ChampDefini $pb 'alerte') -and $pb.alerte)) { continue }
+                $dossierT = ([string]$t.dossier).Trim('\')
+                $nomT = if ($dossierT) { '\' + $dossierT + '\' + [string]$t.nom } else { [string]$t.nom }
+                $sT = ($dossierT + [string]$t.nom) -replace '[^A-Za-z0-9]', ''
+                if ($sT.Length -gt 60) { $sT = $sT.Substring(0, 60) }
+                $quoi = if ([string]$pb.genre -eq 'retard') { 'en retard' } else { 'en échec' }
+                $out.Add((_a ('tache-' + $sT) 'alerte' "Tâche planifiée $quoi : $nomT — $($pb.texte)" $null))
+            }
         }
     }
     return $out.ToArray()
@@ -2159,7 +2186,8 @@ function Get-TypeDocumente {
 # et NAS ajoutées plus tard n'ont été reportées dans aucune. D'où un onduleur
 # qui répondait en SNMP, dont la lecture réussie était enregistrée, puis
 # aussitôt renvoyé vers l'agent au cycle suivant.
-$script:TYPES_SNMP = @('Equipement reseau', 'Routeur', 'Onduleur', 'Borne Wi-Fi', 'NAS / stockage', 'Pare-feu', 'Interface de gestion')
+# (ADRIA, 09/12) les passerelles LoRaWAN Multitech : sans agent, lisibles en SNMP (branche privée Multitech, voir Snmp.ps1)
+$script:TYPES_SNMP = @('Equipement reseau', 'Routeur', 'Onduleur', 'Borne Wi-Fi', 'NAS / stockage', 'Pare-feu', 'Interface de gestion', 'Passerelle LoRaWAN')
 
 function Test-MesureParSnmp {
     param([string]$Type)

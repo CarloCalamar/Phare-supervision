@@ -24,7 +24,7 @@ $script:OID_SNMP = [ordered]@{
 # Ouvrier AUTONOME : tout le SNMP y est inline, pour être exécuté dans un runspace
 # isolé par le collecteur (collecte concurrente, jamais bloquante).
 $script:TravailSnmp = {
-    param($Hote, $Communaute, $DelaiMs, $MaxPorts)
+    param($Hote, $Communaute, $DelaiMs, $MaxPorts, $Prises)
     if ($env:PHARE_DEMO -eq '1' -and [string]$Hote -notmatch '^(127\.|localhost$)') { if ($env:PHARE_DEMO_JOURNAL) { try { [IO.File]::AppendAllText($env:PHARE_DEMO_JOURNAL, "snmp $Hote`n") } catch {} }; throw 'démonstration : aucune adresse hors de la boucle locale' }   # (verrou de la démonstration)
 
     function _len([int]$n) {
@@ -68,6 +68,7 @@ $script:TravailSnmp = {
             $null = $u.Send($pkt, $pkt.Length)
             $ep = [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Any, 0)
             $resp = $u.Receive([ref]$ep)
+            $etatSnmp.repondu = $true
             $p = 0; $seq = _rtlv $resp ([ref]$p); if (-not $seq) { return $null }
             $p2 = 0
             $null = _rtlv $seq.val ([ref]$p2); $null = _rtlv $seq.val ([ref]$p2)
@@ -84,10 +85,68 @@ $script:TravailSnmp = {
         } catch { return $null } finally { try { $u.Close() } catch {} }
     }
 
+    # (ADRIA, 23/12) l'état de plusieurs interfaces en une seule question : rend une valeur par objet demandé ($null : objet
+    # absent), ou $null si l'équipement n'a pas répondu (ou refuse une question aussi longue).
+    function _etats([string]$ip, [string]$comm, [string[]]$oids, [int]$t) {
+        $u = [System.Net.Sockets.UdpClient]::new()
+        try {
+            $u.Client.ReceiveTimeout = $t; $u.Connect($ip, 161)
+            $vb = @(foreach ($o in $oids) { _tlv 0x30 ((_oid $o) + (_tlv 0x05 @())) })
+            $pdu = _tlv 0xA0 ((_int 1235) + (_int 0) + (_int 0) + (_tlv 0x30 $vb))
+            $pkt = [byte[]](_tlv 0x30 ((_int 1) + (_tlv 0x04 ([Text.Encoding]::ASCII.GetBytes($comm))) + $pdu))
+            $null = $u.Send($pkt, $pkt.Length)
+            $ep = [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Any, 0)
+            $resp = $u.Receive([ref]$ep)
+            $p = 0; $seq = _rtlv $resp ([ref]$p)
+            $p2 = 0; $null = _rtlv $seq.val ([ref]$p2); $null = _rtlv $seq.val ([ref]$p2); $pduR = _rtlv $seq.val ([ref]$p2)
+            $p3 = 0; $null = _rtlv $pduR.val ([ref]$p3); $err = _rtlv $pduR.val ([ref]$p3); $null = _rtlv $pduR.val ([ref]$p3); $vbl = _rtlv $pduR.val ([ref]$p3)
+            if (@($err.val | Where-Object { $_ }).Count) { return $null }
+            $p4 = 0; $vals = [System.Collections.Generic.List[object]]::new()
+            while ($p4 -lt $vbl.val.Length) {
+                $vb1 = _rtlv $vbl.val ([ref]$p4); $p5 = 0; $null = _rtlv $vb1.val ([ref]$p5); $v = _rtlv $vb1.val ([ref]$p5)
+                if ($v -and $v.tag -eq 0x02 -and $v.val.Length) { $vals.Add([int]$v.val[-1]) } else { $vals.Add($null) }
+            }
+            if ($vals.Count -ne $oids.Count) { return $null }
+            return , $vals.ToArray()
+        } catch { return $null } finally { try { $u.Close() } catch {} }
+    }
+
     # (lot 200) versionSnmp : la version que Phare emploie pour le lire (ici toujours v2c) — montrée sur la fiche et dans les tableaux
     $r = [ordered]@{ atteignable = $false; source = 'snmp'; erreur = $null; versionSnmp = 'v2c'; sysName = $null; sysDescr = $null; sysLocation = $null; uptimeSec = $null; nbPorts = $null; portsActifs = $null; ports = @() }
+    $etatSnmp = @{ repondu = $false }   # une réponse est-elle arrivée, même vide ? (posé par _get)
     $d = _get $Hote $Communaute '1.3.6.1.2.1.1.1.0' $DelaiMs
-    if ($null -eq $d) { $r.erreur = 'Aucune reponse SNMP (communaute, ACL de l equipement, ou SNMP desactive)'; return $r }
+    # (ADRIA, 09/12) une passerelle LoRaWAN Multitech (mPower) répond bien, mais sans le groupe « system » standard :
+    # sa vue SNMP ne montre que la branche privée Multitech (1.3.6.1.4.1.995.15). Elle passait pour muette. On ne tente
+    # cette branche que si l'équipement a RÉPONDU (objet absent) : un équipement vraiment muet ne coûte pas un délai de plus.
+    if ($null -eq $d -and $etatSnmp.repondu) {
+        $mtsModele = _get $Hote $Communaute '1.3.6.1.4.1.995.15.1.1.1.0' $DelaiMs   # mtsRouterSystemModelId
+        if ($null -ne $mtsModele -and [string]$mtsModele) {
+            $mts = [ordered]@{ modele = [string]$mtsModele; serie = $null; firmware = $null; sntpActif = $null; sntpIntervalleMin = $null; sntpServeur = $null; wanActif = $null }
+            $mts.serie = [string](_get $Hote $Communaute '1.3.6.1.4.1.995.15.1.1.2.0' $DelaiMs)      # mtsRouterSystemSerialNumber
+            $mts.firmware = [string](_get $Hote $Communaute '1.3.6.1.4.1.995.15.1.1.3.0' $DelaiMs)   # mtsRouterSystemFirmware
+            $t = _get $Hote $Communaute '1.3.6.1.4.1.995.15.1.1.4.0' $DelaiMs                         # mtsRouterSystemUpTime (TimeTicks)
+            if ($null -ne $t) { $r.uptimeSec = [int]([double]$t / 100) }
+            # synchronisation de l'heure : 1 = activée, 2 = désactivée (MtsEnabledStatus)
+            $v = _get $Hote $Communaute '1.3.6.1.4.1.995.15.19.1.1.0' $DelaiMs
+            if ($null -ne $v -and [int]$v -in 1, 2) { $mts.sntpActif = ([int]$v -eq 1) }
+            $v = _get $Hote $Communaute '1.3.6.1.4.1.995.15.19.1.2.0' $DelaiMs
+            if ($null -ne $v) { $mts.sntpIntervalleMin = [int]$v }
+            $v = _get $Hote $Communaute '1.3.6.1.4.1.995.15.19.1.3.1.3.1' $DelaiMs                   # premier serveur SNTP
+            if ($null -ne $v) { $mts.sntpServeur = [string]$v }
+            # l'interface qui porte la sortie (WAN) en ce moment : table de gestion WAN, colonne « courante » (1 = oui)
+            for ($i = 1; $i -le 4; $i++) {
+                $nomW = _get $Hote $Communaute "1.3.6.1.4.1.995.15.24.1.1.1.2.$i" $DelaiMs
+                if ($null -eq $nomW) { break }
+                $cour = _get $Hote $Communaute "1.3.6.1.4.1.995.15.24.1.1.1.4.$i" $DelaiMs
+                if ($null -ne $cour -and [int]$cour -eq 1) { $mts.wanActif = [string]$nomW; break }
+            }
+            $r.atteignable = $true
+            $r.sysDescr = "MultiTech $($mts.modele)$(if ($mts.firmware) { ", mPower $($mts.firmware)" })"
+            $r.multitech = $mts
+            return $r
+        }
+    }
+    if ($null -eq $d) { $r.erreur = $(if ($etatSnmp.repondu) { 'Repond en SNMP, mais sans description (sysDescr) lisible avec cette communaute' } else { 'Aucune reponse SNMP (communaute, ACL de l equipement, ou SNMP desactive)' }); return $r }
     $r.atteignable = $true
     $r.sysDescr = [string]$d
     $r.sysName = [string](_get $Hote $Communaute '1.3.6.1.2.1.1.5.0' $DelaiMs)
@@ -99,6 +158,24 @@ $script:TravailSnmp = {
         $r.nbPorts = [int]$nb
         $max = [math]::Min([int]$nb, [int]$MaxPorts)
         $ports = [System.Collections.Generic.List[object]]::new(); $actifs = 0
+        # (ADRIA, 23/12) « 3 ports actifs » sur une pile qui en a 70 : les interfaces ne se suivent pas d'un boîtier à l'autre, et
+        # les premières ne sont pas toujours des prises (NULL0, Vlanif1). Les vraies prises, connues par la lecture détaillée
+        # (Get-PrisesSwitch), sont relues par paquets de 25 ; un paquet sans réponse garde l'état de cette lecture. Sans elles
+        # (switch jamais lu en détail, ou renuméroté) : les premières interfaces, comme avant.
+        $lp = @($Prises | Where-Object { $_ }); $relues = 0
+        for ($k = 0; $k -lt $lp.Count; $k += 25) {
+            $lot = @($lp[$k..([math]::Min($k + 24, $lp.Count - 1))]); $oidsL = [string[]]@($lot | ForEach-Object { "1.3.6.1.2.1.2.2.1.8.$($_.index)" })
+            $et = _etats $Hote $Communaute $oidsL ([math]::Min(1200, [int]$DelaiMs))
+            if ($null -eq $et -and ($relues -or $k -eq 0)) { $et = _etats $Hote $Communaute $oidsL ([math]::Min(1200, [int]$DelaiMs)) }
+            if ($null -ne $et) { $relues++ }
+            for ($j = 0; $j -lt $lot.Count; $j++) {
+                if ($null -ne $et -and $null -eq $et[$j]) { continue }
+                $up = if ($null -ne $et) { $et[$j] -eq 1 } else { [bool]$lot[$j].up }
+                if ($up) { $actifs++ }
+                $ports.Add([ordered]@{ index = [int]$lot[$j].index; nom = [string]$lot[$j].nom; operUp = $up })
+            }
+        }
+        if ($ports.Count) { $max = 0 }
         for ($i = 1; $i -le $max; $i++) {
             $st = _get $Hote $Communaute "1.3.6.1.2.1.2.2.1.8.$i" $DelaiMs
             if ($null -eq $st) { continue }
@@ -147,6 +224,14 @@ $script:TravailSnmp = {
             $v = _get $Hote $Communaute '1.3.6.1.4.1.318.1.1.1.4.2.3.0' $DelaiMs   # upsAdvOutputLoad
             if ($null -ne $v) { $o.chargeSortiePct = [int]$v }
         }
+        # (ADRIA, 23/12) la puissance fournie, en watts : la somme des phases (RFC 1628), sinon la valeur d'APC
+        $v = _get $Hote $Communaute '1.3.6.1.2.1.33.1.4.4.1.4.1' $DelaiMs          # upsOutputPower, 1re phase
+        if ($null -ne $v -and [int]$v -ge 0) {
+            $w = [int]$v; $nbL = _get $Hote $Communaute '1.3.6.1.2.1.33.1.4.3.0' $DelaiMs   # upsOutputNumLines
+            if ($null -ne $nbL -and [int]$nbL -in 2, 3) { foreach ($iL in 2..[int]$nbL) { $x = _get $Hote $Communaute "1.3.6.1.2.1.33.1.4.4.1.4.$iL" $DelaiMs; if ($null -ne $x -and [int]$x -gt 0) { $w += [int]$x } } }
+            $o.puissanceW = $w
+        }
+        else { $v = _get $Hote $Communaute '1.3.6.1.4.1.318.1.1.1.4.2.8.0' $DelaiMs; if ($null -ne $v -and [int]$v -ge 0) { $o.puissanceW = [int]$v } }   # upsAdvOutputActivePower
         $v = _get $Hote $Communaute '1.3.6.1.4.1.318.1.1.1.3.2.1.0' $DelaiMs       # upsAdvInputLineVoltage
         if ($null -ne $v) { $o.tensionEntreeV = [int]$v }
         $v = _get $Hote $Communaute '1.3.6.1.4.1.318.1.1.1.2.2.2.0' $DelaiMs       # upsAdvBatteryTemperature
@@ -394,6 +479,25 @@ $script:TravailRessourcesSnmp = {
         $up = _val $h['1.3.6.1.2.1.25.1.1.0']; if ($null -eq $up) { $up = _val $h['1.3.6.1.2.1.1.3.0'] }
         if ($null -ne $up) { $r.uptimeSec = [long]([double]$up / 100) }
         if ($h.ContainsKey('1.3.6.1.2.1.1.5.0')) { $r.sysName = _txt $h['1.3.6.1.2.1.1.5.0'] }
+
+        # 6. (ADRIA, 23/12, « pour le SRV-GPU, les graphiques de la charge de la carte graphique ») les cartes NVIDIA d'un Linux :
+        #    outils/gpu/installer-gpu.sh y pose un service qui tient la moyenne et la pointe des 5 dernières minutes, publiées par
+        #    snmpd (nsExtendOutputFull."phare-gpu"), une ligne par carte. Une mesure de plus de 5 min (service arrêté) est ignorée.
+        if ([string]$r.os -match '^Linux') {
+            $oGpu = '1.3.6.1.4.1.8072.1.3.2.3.1.2.9.112.104.97.114.101.45.103.112.117'
+            $lG = [System.Collections.Generic.List[object]]::new(); $epG = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+            $nG = { param($x) if ([string]$x -match '^\d{1,7}$') { [int][string]$x } else { $null } }
+            foreach ($liG in ((_txt (_gets @($oGpu))[$oGpu]) -split "`n")) {
+                $cG = $liG.Trim() -split ';'
+                # le processeur (compteur d'énergie RAPL) : « c1;heure;watts;pointe;mesures »
+                if ($cG[0] -eq 'c1' -and $cG.Count -ge 5 -and $cG[1] -match '^\d{9,11}$' -and [math]::Abs($epG - [long]$cG[1]) -le 300) { $r.cpuWatts = & $nG $cG[2]; $r.cpuWattsMax = & $nG $cG[3]; continue }
+                if ($cG.Count -lt 12 -or $cG[0] -ne 'v1' -or $cG[1] -notmatch '^\d{9,11}$' -or [math]::Abs($epG - [long]$cG[1]) -gt 300 -or $lG.Count -ge 8) { continue }
+                $mu = & $nG $cG[6]; $mt = & $nG $cG[7]
+                $lG.Add([ordered]@{ index = (& $nG $cG[2]); nom = [string]$cG[3]; chargePct = (& $nG $cG[4]); chargeMaxPct = (& $nG $cG[5]); memUtiliseeMo = $mu; memTotaleMo = $mt
+                        memPct = $(if ($null -ne $mu -and $mt -gt 0) { [int][math]::Round($mu / $mt * 100) } else { $null }); tempC = (& $nG $cG[8]); watts = (& $nG $cG[9]); wattsMax = (& $nG $cG[10]) })
+            }
+            if ($lG.Count) { $r.gpus = @($lG.ToArray()) }
+        }
 
         if ($null -ne $r.ramPct -or $null -ne $r.cpuPct -or $dq.Count) { $r.disponible = $true }
         else { $r.erreur = 'SNMP repond, mais sans donnees de ressources (Host Resources MIB masquee ou absente : verifier la vue de la communaute)' }

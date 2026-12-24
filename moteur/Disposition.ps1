@@ -80,3 +80,105 @@ function ConvertTo-DispositionValide {
     }
     return @{ ok = $true; disposition = [ordered]@{ equipements = $eqs; baies = @($baies) } }
 }
+
+# --------------------------------------------------------------------------------------------------------------------------
+# (ADRIA, modification locale, 09/12/2026, « mes VM ont l'air d'avoir été décalées toutes seules » — un clic sur
+# « Disposition automatique » avait remplacé les 70 places du LAN ADRIA, sans retour possible) LES VERSIONS D'UNE DISPOSITION.
+# Avant d'écraser la disposition d'un bâtiment, l'ancienne est mise de côté (donnees/disposition-versions/<bâtiment>/) :
+#   - au plus une fois par quart d'heure pendant qu'on déplace des cartes (chaque lâcher enregistre : 300 fois par séance) ;
+#   - TOUJOURS quand presque tout bouge d'un coup (disposition automatique, retour à une version) : la moitié au moins des
+#     équipements communs déplacés, et au moins 8 ;
+# les 40 dernières sont gardées. La page les liste (/api/disposition/versions) et peut revenir à l'une d'elles
+# (/api/disposition/restaurer), ce qui met d'abord de côté la disposition en cours.
+$script:DISPO_VERSIONS_MAX = 40
+$script:DISPO_VERSIONS_PAS_MIN = 15
+
+function Get-DossierVersionsDisposition {
+    param([Parameter(Mandatory)][string]$Racine, [Parameter(Mandatory)][string]$Cle)
+    $lisible = ($Cle -replace '^bat:', '' -replace '[^A-Za-z0-9._-]+', '_').Trim('_')
+    if ($lisible.Length -gt 40) { $lisible = $lisible.Substring(0, 40) }
+    $h = [System.Security.Cryptography.SHA1]::HashData([Text.Encoding]::UTF8.GetBytes($Cle))
+    $court = -join ($h[0..3] | ForEach-Object { '{0:x2}' -f $_ })
+    return (Join-Path $Racine ($lisible + '-' + $court))
+}
+
+# Combien d'équipements, présents dans les deux, ont changé de place.
+function Measure-DeplacementsDisposition {
+    param($Avant, $Apres)
+    Set-StrictMode -Off
+    $a = if ($Avant -and $Avant.equipements) { $Avant.equipements } else { @{} }
+    $b = if ($Apres -and $Apres.equipements) { $Apres.equipements } else { @{} }
+    $cles = if ($a -is [System.Collections.IDictionary]) { @($a.Keys) } else { @($a.PSObject.Properties.Name) }
+    $communs = 0; $bouges = 0
+    foreach ($k in $cles) {
+        $pa = $a.$k; $pb = $b.$k
+        if ($null -eq $pa -or $null -eq $pb) { continue }
+        $communs++
+        if ([int]$pa.x -ne [int]$pb.x -or [int]$pa.y -ne [int]$pb.y) { $bouges++ }
+    }
+    return @{ communs = $communs; bouges = $bouges }
+}
+
+# Met de côté la disposition -Ancienne avant qu'elle soit remplacée par -Nouvelle ; -Forcer : sans condition (retour à une
+# version). Rend le nom de la version écrite, ou ''.
+function Add-VersionDisposition {
+    param([Parameter(Mandatory)][string]$Racine, [Parameter(Mandatory)][string]$Cle, $Ancienne, $Nouvelle, [switch]$Forcer, [datetime]$Maintenant = (Get-Date))
+    Set-StrictMode -Off
+    if (-not $Ancienne -or -not $Ancienne.equipements) { return '' }
+    $dossier = Get-DossierVersionsDisposition -Racine $Racine -Cle $Cle
+    if (-not [IO.Directory]::Exists($dossier)) { [void][IO.Directory]::CreateDirectory($dossier) }
+    $fichiers = @([IO.Directory]::GetFiles($dossier, '*.json') | Sort-Object)
+    $ecrire = [bool]$Forcer
+    if (-not $ecrire) {
+        $m = Measure-DeplacementsDisposition -Avant $Ancienne -Apres $Nouvelle
+        $massif = ($m.bouges -ge 8 -and $m.bouges * 2 -ge $m.communs)
+        $derniere = if ($fichiers.Count) { [IO.File]::GetLastWriteTime($fichiers[-1]) } else { [datetime]::MinValue }
+        $ecrire = $massif -or (($Maintenant - $derniere).TotalMinutes -ge $script:DISPO_VERSIONS_PAS_MIN)
+        # rien n'a bougé (un enregistrement qui ne change aucune place) : rien à garder
+        if ($m.bouges -eq 0 -and -not $massif) { $ecrire = $false }
+    }
+    if (-not $ecrire) { return '' }
+    $nom = $Maintenant.ToString('yyyyMMdd-HHmmss-fff')
+    $f = Join-Path $dossier ($nom + '.json')
+    $doc = [ordered]@{ cle = $Cle; misDeCote = $Maintenant.ToString('o'); disposition = $Ancienne }
+    [IO.File]::WriteAllText("$f.tmp", (ConvertTo-Json -InputObject $doc -Depth 8 -Compress), [Text.UTF8Encoding]::new($false))
+    [IO.File]::Move("$f.tmp", $f, $true)
+    $tous = @([IO.Directory]::GetFiles($dossier, '*.json') | Sort-Object)
+    if ($tous.Count -gt $script:DISPO_VERSIONS_MAX) { foreach ($x in $tous[0..($tous.Count - $script:DISPO_VERSIONS_MAX - 1)]) { try { [IO.File]::Delete($x) } catch {} } }
+    return $nom
+}
+
+# Les versions d'un bâtiment, la plus récente d'abord : { id; le (quand cette disposition avait été enregistrée); par;
+# misDeCote; equipements; baies }.
+function Get-VersionsDisposition {
+    param([Parameter(Mandatory)][string]$Racine, [Parameter(Mandatory)][string]$Cle)
+    Set-StrictMode -Off
+    $dossier = Get-DossierVersionsDisposition -Racine $Racine -Cle $Cle
+    if (-not [IO.Directory]::Exists($dossier)) { return @() }
+    # (ConvertFrom-Json change les dates ISO en [datetime] : elles repartent en ISO, pas au format de la culture)
+    $iso = { param($v) if ($v -is [datetime]) { $v.ToString('o') } else { [string]$v } }
+    $res = foreach ($f in @([IO.Directory]::GetFiles($dossier, '*.json') | Sort-Object -Descending)) {
+        $j = $null; try { $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json -AsHashtable } catch {}
+        if (-not $j -or -not $j.disposition) { continue }
+        $d = $j.disposition
+        [ordered]@{
+            id = [IO.Path]::GetFileNameWithoutExtension($f)
+            le = $(if ($d.modifie) { & $iso $d.modifie.le } else { '' }); par = $(if ($d.modifie) { [string]$d.modifie.par } else { '' })
+            misDeCote = (& $iso $j.misDeCote)
+            equipements = @($d.equipements.Keys).Count; baies = @($d.baies).Count
+        }
+    }
+    return @($res)
+}
+
+# Une version, ou $null.
+function Read-VersionDisposition {
+    param([Parameter(Mandatory)][string]$Racine, [Parameter(Mandatory)][string]$Cle, [Parameter(Mandatory)][string]$Id)
+    Set-StrictMode -Off
+    if ($Id -notmatch '^\d{8}-\d{6}(-\d{3})?$') { return $null }
+    $f = Join-Path (Get-DossierVersionsDisposition -Racine $Racine -Cle $Cle) ($Id + '.json')
+    if (-not [IO.File]::Exists($f)) { return $null }
+    try { $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json -AsHashtable } catch { return $null }
+    if (-not $j -or [string]$j.cle -ne $Cle -or -not $j.disposition) { return $null }
+    return $j.disposition
+}

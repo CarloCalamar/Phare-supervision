@@ -1,0 +1,56 @@
+﻿Phare — l'état des PC (actif, en veille, écrans allumés ou éteints)
+===================================================================
+
+Ce que ça fait
+  Phare ne voit que le ping et la prise du switch : il ne sait pas si un PC est en veille, ni si ses écrans sont éteints.
+  Sur chaque PC, une tâche « Phare - état du PC » (compte SYSTEM, lancée au démarrage) attend que Windows la prévienne, et le
+  dit à Phare en HTTPS : écrans éteints ou rallumés, PC qui part en veille, PC qui se réveille. Sinon, un envoi toutes les
+  5 minutes.
+
+  Ce qui part : le nom du PC, actif ou en veille, écrans allumés ou non, nombre d'écrans branchés, depuis quand.
+  Rien sur la personne ni sur ce qu'elle fait. Rien n'est modifié sur le PC, et Phare n'a aucun droit dessus.
+
+  Dans Phare :
+    - fiche du PC, tuile « État » : « Actif, 2 écrans allumés », « Actif, écrans éteints depuis 14:05 », « En veille depuis… » ;
+    - consommation estimée : un écran éteint ne compte plus, un PC en veille compte 2 W, même s'il répond au ping.
+  Un PC sans ce script reste compté comme avant : allumé s'il répond au ping, avec ses écrans.
+  Les watts par appareil restent des forfaits : seule une prise qui mesure donne la vraie consommation.
+
+Le dossier
+  Installer-Phare-Etat-PC.ps1   l'installeur (à lancer sur le PC)
+  Phare-Etat-PC.ps1             le script d'envoi (copié par l'installeur)
+
+Installer sur un PC
+  1. Copier ce dossier sur le PC, par exemple dans C:\Temp\phare-etat-pc.
+  2. PowerShell en administrateur :
+       powershell -ExecutionPolicy Bypass -File C:\Temp\phare-etat-pc\Installer-Phare-Etat-PC.ps1
+     Il doit finir par une ligne « [ok] … envoyé à Phare ».
+
+Essayer (la tuile « État » de la fiche suit en moins d'une minute)
+  1. Laisser les écrans s'éteindre seuls : « écrans éteints depuis… ».
+  2. Mettre le PC en veille (menu Démarrer) et regarder sa fiche depuis un autre poste : « En veille depuis… ».
+  3. Le réveiller : « Actif, … écrans allumés ».
+
+Sur beaucoup de PC, par GPO (une fois l'essai concluant)
+  Script de démarrage de l'ordinateur, onglet « Scripts » :
+     Programme  : powershell.exe
+     Paramètres : -NoProfile -ExecutionPolicy Bypass -File \\SRV-AD\NETLOGON\phare-etat-pc\Installer-Phare-Etat-PC.ps1
+  Déjà installé à l'identique, il ne fait rien.
+  Si une stratégie impose « RemoteSigned », elle l'emporte sur « Bypass » : essayer d'abord sur un seul PC.
+
+Réglage dans Phare (config.json ; les réseaux des PC, puis redémarrer Phare)
+  "etatPostes": { "actif": true, "sources": ["10.0.1.0/24"] }
+  Pas de jeton : posé sur tous les PC, il serait lisible de tous. Un PC ne peut parler que de lui-même : l'envoi est rangé
+  sous son adresse, et n'est retenu que si Phare connaît cette adresse sous ce nom.
+
+Vérifier sur un PC
+  Le dernier envoi :   Get-Content "C:\Program Files\Phare\etat-pc\phare-etat-pc-dernier.txt"
+  Sans rien envoyer :  powershell -ExecutionPolicy Bypass -File Phare-Etat-PC.ps1 -Essai -DureeSec 60
+  Le journal de l'installeur : C:\Windows\Temp\phare-etat-pc-installation.log
+
+Limites
+  - Un écran éteint à son bouton, PC allumé, peut rester compté allumé : Windows ne le voit pas toujours.
+  - Avec le « démarrage rapide » de Windows, un PC arrêté peut être annoncé « en veille » : Windows l'endort au lieu de l'éteindre.
+
+Retirer
+  powershell -ExecutionPolicy Bypass -File Installer-Phare-Etat-PC.ps1 -Desinstaller

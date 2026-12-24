@@ -577,6 +577,12 @@ function Test-IdentifiantsAnnuaire {
                 $prefU = $Matches[1]; $suffU = $Matches[2].ToLowerInvariant()
                 $escI = $ident -replace '\\', '\5c' -replace '\(', '\28' -replace '\)', '\29' -replace '\*', '\2a'
                 $u = @(Find-Ldap $cx -Base $base -Filtre "(&(objectCategory=person)(userPrincipalName=$escI))" -Attributs $attrsU)
+                # (ADRIA, modification locale) connexion aussi par l'adresse e-mail : à défaut d'UPN exact, le compte dont l'attribut
+                # mail est EXACTEMENT l'identité tapée — un seul, sinon rien (pas de rapprochement par le nom court, cf. lot 277)
+                if (-not $u.Count) {
+                    $uM = @(Find-Ldap $cx -Base $base -Filtre "(&(objectCategory=person)(mail=$escI))" -Attributs $attrsU)
+                    if ($uM.Count -eq 1) { $u = $uM }
+                }
                 if (-not $u.Count) {
                     $dnsBase = (@([regex]::Matches([string]$base, '(?i)DC=([^,]+)') | ForEach-Object { $_.Groups[1].Value }) -join '.').ToLowerInvariant()
                     $dnsConf = ([string]$Parametres.domaine).ToLowerInvariant()

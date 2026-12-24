@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="wifi.css">
 <link rel="stylesheet" href="branchements.css">
 <link rel="stylesheet" href="hyperviseurs.css">
+<link rel="stylesheet" href="conso.css">
 </head>
 <body>
 <!-- Menu à gauche plutôt que bandeau d'onglets : la place d'y nommer chaque vue,
@@ -328,6 +329,16 @@
       <button type="button" class="ep-detailler" id="epinglesDetailler" aria-expanded="false" aria-controls="epinglesCorps">Détailler</button>
     </div>
     <div class="ep-grille" id="epinglesCorps" hidden></div>
+  </section>
+
+  <!-- 3 bis (ADRIA, 23/12, « juste en dessous du suivi rapproché »). la consommation électrique du parc (conso.js) ; cachée tant qu'il n'y a pas deux mesures -->
+  <section class="carte ve-conso" id="veConso" aria-labelledby="titreConso" hidden>
+    <h2 id="titreConso">Consommation électrique du parc <span class="ac-sous">tous les appareils allumés que Phare connaît</span><span class="tend-periodes" id="consoPeriodes"></span></h2>
+    <div class="ve-prix" id="consoPrix"></div>
+    <div class="ve-couts" id="consoCouts"></div>
+    <div class="fc-groupes" id="consoCorps"></div>
+    <p class="ve-conso-note" id="consoNote"></p>
+    <details class="ve-conso-detail" id="consoDetail" hidden><summary>Comment c'est calculé</summary><div id="consoDetailCorps"></div></details>
   </section>
 
   <!-- 4. ce qui vient : les échéances datées, et la tendance sur 30 jours -->
@@ -885,6 +896,19 @@
       <p class="maint-aide">Les télés voient Phare sans se connecter, en lecture seule, depuis leur adresse. Si une télé change d’adresse, autorisez la nouvelle ici : c’est pris en compte tout de suite. Une télé en mode télé qui tombe sur l’écran de connexion est proposée ci-dessous. Une réservation DHCP évite qu’elle change d’adresse.</p>
       <div id="teleAcces"></div>
     </section>
+    <!-- (ADRIA, 23/12, « sur la télé je veux aussi le style panorama ») le paysage de l'écran « Tout fonctionne » -->
+    <section class="maint" id="telePaysageBloc" aria-labelledby="telePaysageTitre" hidden>
+      <h3 id="telePaysageTitre">Paysage</h3>
+      <p class="maint-aide">Le paysage en haut de l’écran « Tout fonctionne » de la télé. Il suit l’heure et le temps qu’il fait.</p>
+      <div id="telePaysage"></div>
+    </section>
+    <!-- (ADRIA, 23/12, « choisir les petits ronds qu'on souhaite voir apparaître ») les ronds de l'écran « Tout fonctionne »
+         (assistant.js, dessinerRondsTele ; /api/tele-acces ; tele.js, tuilesTele) -->
+    <section class="maint" id="teleRondsBloc" aria-labelledby="teleRondsTitre" hidden>
+      <h3 id="teleRondsTitre">Ronds affichés <span class="compte" id="teleRondsCompte"></span></h3>
+      <p class="maint-aide">Ce sont les ronds de l’écran « Tout fonctionne » de la télé, dans cet ordre. Chaque changement s’enregistre aussitôt, et la télé suit en quelques secondes.</p>
+      <div id="teleRonds"></div>
+    </section>
       </div>
 
       <div class="rg-page" id="rgPage-glpi" data-rg="glpi" hidden>
@@ -1326,6 +1350,7 @@ window.addEventListener('error', function (ev) {
 <script src="wifi.js"></script>
 <script src="branchements.js"></script>
 <script src="hyperviseurs.js"></script>
+<script src="conso.js"></script>
 <script src="services.js"></script>
 </body>
 </html>

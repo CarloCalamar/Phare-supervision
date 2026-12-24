@@ -339,12 +339,14 @@ $script:TravailImprimante = {
                     else { 'inconnu' }
             $liste.Add([ordered]@{ index = $ix; nom = $nom; type = $typeFr; recepteur = [bool]$recepteur; pct = $pct; niveau = $niv; max = $max; unite = $unite; couleur = $teinte; etat = $etat })
         }
-        # (lot 280, 17/12 : « tu peux me mettre les bonnes unités pour l'encre ? ») Les Brother ne chiffrent pas leurs toners ni
-        # leurs encres dans la Printer-MIB (niveau -3, « il en reste ») : ils les donnent dans leur branche à eux
-        # (brInfoMaintenance), une suite d'enregistrements [code, 0x01, longueur, valeur] close par 0xFF. Mesuré le 17/12 sur
-        # les cinq Brother du parc, laser et jet d'encre : 0x6F à 0x72 = noir, cyan, magenta, jaune restants, en centièmes de
-        # pour cent (8400 = 84 %). Une seule requête de plus, et seulement quand un toner reste sans chiffre.
-        $teinteBrother = @{ noir = 0x6F; cyan = 0x70; magenta = 0x71; jaune = 0x72 }
+        # 3 bis. Les Brother ne chiffrent pas leurs toners ni leurs encres dans la Printer-MIB (niveau -3, « il en reste ») : ils
+        #    les donnent dans leur branche à eux (brInfoMaintenance), une suite d'enregistrements [code, 0x01, longueur, valeur]
+        #    close par 0xFF. Deux familles de codes pour noir, cyan, magenta, jaune : 0x81 à 0x84, en pour cent (ADRIA, 16/12),
+        #    et 0x6F à 0x72, en centièmes de pour cent (lot 280, 17/12, cinq Brother de la Fondation). Elles sont égales sur la jet
+        #    d'encre MFC-J6955DW ; sur la laser HL-L5100DN, 0x81 dit 80 et 0x6F 72,00 — l'imprimante écrit elle-même 80
+        #    (« % of Life Remaining(Toner) », /etc/mnt_info.csv, lu le 23/12). 0x81 d'abord, donc, et 0x6F à défaut. Une seule
+        #    requête de plus, et seulement quand un toner reste sans chiffre.
+        $teinteBrother = @{ noir = @(0x81, 0x6F); cyan = @(0x82, 0x70); magenta = @(0x83, 0x71); jaune = @(0x84, 0x72) }
         $typesColorant = @('Toner', 'Encre', "Cartouche d'encre", 'Cartouche de toner')
         $sansChiffre = @($liste | Where-Object { $null -eq $_.pct -and -not $_.recepteur -and $_.type -in $typesColorant -and $teinteBrother.ContainsKey([string]$_.couleur) })
         if ($sansChiffre.Count -and ($modele -match '(?i)brother' -or $sysDescr -match '(?i)brother')) {
@@ -362,9 +364,12 @@ $script:TravailImprimante = {
                 }
             }
             foreach ($c in $sansChiffre) {
-                $k = $teinteBrother[[string]$c.couleur]
-                if (-not $bv.ContainsKey($k) -or $bv[$k] -lt 0 -or $bv[$k] -gt 10000) { continue }
-                $c.pct = [int][math]::Round($bv[$k] / 100.0)
+                $kPct = [int]$teinteBrother[[string]$c.couleur][0]; $kCent = [int]$teinteBrother[[string]$c.couleur][1]
+                $pctBr = $null
+                if ($bv.ContainsKey($kPct) -and $bv[$kPct] -ge 0 -and $bv[$kPct] -le 100) { $pctBr = [int]$bv[$kPct] }
+                elseif ($bv.ContainsKey($kCent) -and $bv[$kCent] -ge 0 -and $bv[$kCent] -le 10000) { $pctBr = [int][math]::Round($bv[$kCent] / 100.0) }
+                if ($null -eq $pctBr) { continue }
+                $c.pct = $pctBr
                 $c.etat = if ($c.pct -le 2) { 'vide' } elseif ($c.pct -le 15) { 'bas' } else { 'ok' }
             }
         }

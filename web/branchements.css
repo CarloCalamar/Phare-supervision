@@ -71,6 +71,8 @@
 .bx-pastille-vm { padding: 1px 7px; border-style: dashed; }
 /* (lot 225) le lien hyperviseur → machine virtuelle : des points, dans la légende aussi */
 .bx-c-vm i { height: 0 !important; background: none !important; border-top: 3px dotted var(--bx-vm); }
+/* (ADRIA) le lien d'un client Wi-Fi vers sa borne : des tirets */
+.bx-c-wifi i { height: 0 !important; background: none !important; border-top: 3px dashed var(--bx-vm); }
 .bx-pv { display: inline-flex; gap: 2px; margin-left: 4px; }
 .bx-pv i { width: 7px; height: 7px; border-radius: 2px; }
 .bx-code { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -95,6 +97,11 @@
 .bx-vchip b { font-variant-numeric: tabular-nums; }
 .bx-vchip span { color: var(--texte-doux); }
 .bx-vchip.bx-masque { opacity: .45; text-decoration: line-through; }
+/* (ADRIA) la puce « Câbles en plus » : un trait fin en transparence ; barrée quand ils sont cachés */
+button.bx-cchip { font: inherit; font-size: 12.5px; cursor: pointer; }
+.bx-cchip.bx-masque { opacity: .45; text-decoration: line-through; }
+.bx-c-fantome i { height: 3px !important; background: var(--bx-rocade) !important; opacity: .45; }
+.bx-sans-fantomes .bx-fantomes { display: none; }
 .bx-lire { margin: 0; font-size: 12px; color: var(--texte-faible); }
 
 .bx-toile {
@@ -159,6 +166,16 @@
 .bx-cadres .bx-cadre-grp { stroke-dasharray: 6 4; }
 .bx-cadre-tx { position: absolute; z-index: 2; transform: translate(-50%, -55%); padding: 0 5px; border-radius: 4px; background: var(--gc); color: var(--fond-carte); font: 700 8.5px/13px system-ui, sans-serif; letter-spacing: .02em; white-space: nowrap; pointer-events: none; }
 .bx-port.bx-agrege { border-style: double; border-width: 3px; }
+/* (ADRIA, modification locale) un port dont les VLAN sont DÉDUITS de l'autre bout de son câble (le switch n'en donne aucun) */
+.bx-ports .bx-port.bx-deduit { border-style: dotted; border-width: 2px; }
+/* (ADRIA, modification locale) le survol d'une prise d'agrégat fait ressortir tous les cadres de CET agrégat (les deux moitiés d'une pile) */
+.bx-ports.bx-lag-survol .bx-cadres path[data-lag]:not(.bx-lag-vise), .bx-ports.bx-lag-survol .bx-cadre-tx[data-lag]:not(.bx-lag-vise) { opacity: .2; }
+.bx-cadres path.bx-lag-vise { stroke: var(--accent); stroke-width: 3; }
+.bx-cadre-tx.bx-lag-vise { background: var(--accent); z-index: 4; }
+.bx-ports .bx-port.bx-lag-vise { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 3; }
+/* (« la couleur des VLAN sur les ports en transparent s'il ne fait pas partie du groupe ») les autres prises s'effacent */
+.bx-ports.bx-lag-survol .bx-port:not(.bx-lag-vise) { opacity: .22; transition: opacity .12s; }
+.bx-ports.bx-lag-survol .bx-membre { opacity: .3 !important; }
 .bx-port { position: relative; width: 30px; height: 26px; padding: 0 0 3px; border-radius: 4px; border: 2px solid var(--c); background: var(--fond-doux); color: var(--texte); font: 600 10.5px/1 system-ui, sans-serif; display: grid; place-items: center; cursor: pointer; font-variant-numeric: tabular-nums; }
 .bx-port.bx-actif { background: color-mix(in srgb, var(--c) 18%, var(--fond-carte)); }
 .bx-port.bx-eteint { border: 1px dashed var(--bord-fort); color: var(--texte-faible); }
@@ -168,7 +185,10 @@
 .bx-haut { position: absolute; top: -8px; right: -5px; font-size: 9px; color: #fff; background: var(--accent); border-radius: 3px; padding: 0 3px; line-height: 12px; }
 .bx-edition .bx-port { cursor: move; }
 
-.bx-carte { display: flex; align-items: center; gap: 9px; min-width: 190px; max-width: 260px; padding: 8px 12px; background: var(--fond-carte); border: 1px solid var(--bord-fort); border-radius: 10px; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); cursor: pointer; }
+/* (ADRIA, « c'est les pointillés des VM qui merdent ») width: max-content — sa largeur ne dépend plus de sa place : depuis que
+   le texte passe à la ligne (lot 248), une carte mesurée près du bord du plan se réduisait à 190 px, puis s'élargissait une fois
+   posée ; l'épine des VM, tracée d'après la mesure, passait sous les cartes */
+.bx-carte { display: flex; align-items: center; gap: 9px; min-width: 190px; max-width: 260px; width: max-content; padding: 8px 12px; background: var(--fond-carte); border: 1px solid var(--bord-fort); border-radius: 10px; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); cursor: pointer; }
 .bx-carte:hover { border-color: var(--accent); }
 /* (lot 268) la main ne promet une fiche que là où il y en a une : pas sur une box, un switch tiers ou un groupe */
 .bx-carte:where(.bx-tiers:not(.bx-clic), .bx-groupe) { cursor: default; }
@@ -247,7 +267,7 @@
   html.bx-impression .bx-imprime, html.bx-impression .bx-imprime * { visibility: visible !important; }
   .bx-imprime .bx-imp-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 6px; font-size: 12px; color: #5f6875; }
   .bx-imprime .bx-imp-tete b { font-size: 17px; color: #16191d; }
-  .bx-imprime .bx-barre, .bx-imprime .bx-ports-t, .bx-imprime .bx-fiche, .bx-imprime .bx-baie-sup, .bx-imprime .bx-baie-taille, .bx-imprime .bx-baie-renommer, .bx-imprime .bx-baie-police, .bx-imprime .bx-alerte-cables, .bx-imprime .bx-vchip.bx-masque { display: none !important; }
+  .bx-imprime .bx-barre, .bx-imprime .bx-ports-t, .bx-imprime .bx-fiche, .bx-imprime .bx-baie-sup, .bx-imprime .bx-baie-taille, .bx-imprime .bx-baie-renommer, .bx-imprime .bx-baie-police, .bx-imprime .bx-alerte-cables, .bx-imprime .bx-vchip.bx-masque, .bx-imprime .bx-cchip.bx-masque { display: none !important; }
   /* (lot 211, « il manque des équipements, ce n'est pas au milieu, c'est petit ; je n'ai besoin que du schéma et de la légende
      au-dessus ») le tableau des liaisons, plus large que la feuille (ses textes ne passent pas à la ligne), faisait RÉDUIRE
      toute la page par le navigateur pour l'y faire entrer : il n'est plus imprimé ; rien ne déborde de la largeur de la page */
@@ -266,6 +286,12 @@
 .bx-carte .bx-tx { gap: 1px; }
 .bx-carte .bx-tx b { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 .bx-carte > .bx-pastille { align-self: flex-start; margin-top: 4px; }
+/* (ADRIA, 09/12/2026) les versions d'une disposition, et la confirmation de la disposition automatique */
+.bx-btn.bx-confirmer { background: #e11d1d !important; color: #fff !important; border-color: #e11d1d !important; font-weight: 700; }
+.bx-versions { margin: 6px 0 10px; padding: 8px 12px; border: 1px solid var(--bord-fort); border-radius: 8px; background: var(--fond-carte); font-size: 13px; max-width: 760px; }
+.bx-versions ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow: auto; }
+.bx-versions li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--bord); }
+.bx-versions li:first-child { border-top: 0; }
 /* (lot 255, « petit bug sur les branchements » : des câbles arrêtés à côté du routeur de la DG) une carte a sa largeur définitive
    dès sa création : elle est mesurée avant que le plan ait la sienne, et depuis qu'elle peut aller à la ligne (lot 248) elle s'y
    repliait à 190 px — plus étroite et plus haute que la vraie, les câbles et la disposition visaient cette fausse carte */

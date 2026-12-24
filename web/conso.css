@@ -1,0 +1,35 @@
+/* (ADRIA, 23/12/2026) la consommation électrique du parc, sur la vue d'ensemble (conso.js) */
+.ve-conso h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.ve-conso .tend-periodes { margin-left: auto; font-size: 12.5px; font-weight: 400; letter-spacing: 0; }
+.ve-conso .fc-groupes[data-n="1"] { grid-template-columns: minmax(0, 1fr); }
+/* une quatrième courbe : le réseau et les autres appareils (Okabe-Ito, comme les trois autres) */
+.ve-conso { --courbe-4: #CC79A7; }
+/* comment c'est calculé : une ligne par sorte d'appareil */
+.ve-conso-detail { margin-top: 8px; font-size: 13px; color: var(--texte-doux); }
+.ve-conso-detail summary { width: fit-content; min-height: 32px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--texte); }
+.ve-conso-detail summary::before { content: '▸'; margin-right: 7px; color: var(--texte-doux); }
+.ve-conso-detail[open] summary::before { content: '▾'; }
+.ve-conso-detail summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.ve-conso-detail table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ve-conso-detail th, .ve-conso-detail td { padding: 7px 10px 7px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--bord); font-weight: 400; }
+.ve-conso-detail thead th { font-size: 12px; }
+.ve-conso-detail tbody th, .ve-conso-detail tfoot th, .ve-conso-detail .n { color: var(--texte); }
+.ve-conso-detail .n { text-align: right; white-space: nowrap; }
+.ve-conso-detail tfoot .total > * { font-weight: 700; }
+.ve-conso-detail p { margin: 10px 0 0; }
+/* le prix du kWh, réglable */
+.ve-prix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 2px 0 10px; font-size: 13px; color: var(--texte-doux); }
+.ve-prix strong { color: var(--texte); font-variant-numeric: tabular-nums; }
+.ve-prix button { min-height: 32px; padding: 0 12px; font-size: 12.5px; }
+.ve-prix form { display: contents; }
+.ve-prix label { font-weight: 600; color: var(--texte); }
+.ve-prix input { width: 92px; min-height: 32px; padding: 0 10px; border: 1px solid var(--bord-fort); border-radius: 9px; background: var(--fond-carte); color: var(--texte); font: inherit; font-variant-numeric: tabular-nums; }
+.ve-prix input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ve-prix .ve-prix-aide { flex: 1 1 100%; font-size: 12.5px; }
+.ve-prix .ve-prix-aide[data-erreur] { color: var(--etat-critique); }
+/* le coût : quatre chiffres, au-dessus des courbes */
+.ve-couts { display: grid; grid-template-columns: repeat(auto-fit, minmax(134px, 1fr)); gap: 14px; margin: 4px 0 14px; }
+.ve-cout { min-width: 0; padding: 12px 14px; border: 1px solid var(--bord); border-radius: 16px; background: var(--fond-doux); }
+.ve-cout span { display: block; font-size: 12.5px; color: var(--texte-doux); font-variant-numeric: tabular-nums; }
+.ve-cout strong { display: block; margin: 2px 0; font-family: var(--police-titre); font-size: 25px; font-weight: 750; line-height: 1.2; color: var(--texte); font-variant-numeric: tabular-nums; }
+.ve-conso-note { margin: 10px 0 0; font-size: 12.5px; color: var(--texte-doux); }

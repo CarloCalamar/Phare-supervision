@@ -65,7 +65,8 @@ else
   install -o root -g root -m 0755 "$CIBLE_LISTE.nouveau" "$CIBLE_LISTE"; rm -f "$CIBLE_LISTE.nouveau"
   echo "[ok] $CIBLE_LISTE"
   cat > "$TACHE_LISTE" <<EOF
-# Phare : la liste des conteneurs Docker, toutes les 15 secondes (lecture seule : « docker ps »)
+# Phare : la liste des conteneurs Docker, toutes les 15 secondes (lecture seule : « docker ps ») — le rythme de base :
+# (ADRIA, 09/12) une fréquence plus lente se règle dans Phare (Réglages › Tâches planifiées), le script saute les passages en trop
 SHELL=/bin/sh
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 * * * * * root $CIBLE_LISTE; sleep 15; $CIBLE_LISTE; sleep 15; $CIBLE_LISTE; sleep 15; $CIBLE_LISTE
@@ -83,13 +84,15 @@ cat > "$TACHE" <<'EOF'
 # Phare : versions des logiciels et bibliothèques dans les conteneurs, toutes les six heures (lecture seule)
 # (lot 150) et, toutes les deux minutes, seulement les conteneurs nouveaux ou recréés (une mise à jour se voit en
 # quelques minutes) : un « docker ps », rien d'autre quand rien n'a changé
+# (ADRIA, 09/12) ce sont les rythmes de base (le passage complet est essayé chaque heure à :17) : le script ne passe
+# qu'à la fréquence réglée dans Phare (Réglages › Tâches planifiées), six heures et deux minutes par défaut
 SHELL=/bin/sh
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
-17 */6 * * * root /usr/local/sbin/phare-versions-conteneurs >/dev/null 2>&1
+17 * * * * root /usr/local/sbin/phare-versions-conteneurs >/dev/null 2>&1
 */2 * * * * root /usr/local/sbin/phare-versions-conteneurs --si-change >/dev/null 2>&1
 EOF
 chown root:root "$TACHE"
 chmod 0644 "$TACHE"
 echo "[ok] $TACHE"
 echo "Premier passage :"
-"$CIBLE"
+"$CIBLE" --maintenant

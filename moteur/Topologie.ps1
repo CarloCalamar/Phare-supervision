@@ -353,6 +353,61 @@ $script:TravailTopologie = {
             $port = [int](_num $e)
             $fdb[$mac] = if ($bp.ContainsKey([string]$port)) { $bp[[string]$port] } else { $port }
         }
+        # (ADRIA, modification locale) les agrégats de liens (LACP : Bridge-Aggregation, Port-channel…). La table d'adresses
+        # donne l'interface d'AGRÉGAT, qui n'est pas une prise physique : un serveur en équipe de cartes (et ses VM) n'était
+        # placé nulle part. IEEE8023-LAG-MIB, dot3adAggPortAttachedAggID : l'agrégat de chaque port physique. Une adresse vue
+        # sur l'agrégat est rapportée à son premier membre actif ; chaque membre sait son agrégat et ses frères.
+        $agDe = @{}   # (ADRIA) ifIndex d'un membre -> ifIndex de son agrégat : ses VLAN se lisent sur l'agrégat (plus bas)
+        try {
+            $attache = _col '1.2.840.10006.300.43.1.2.1.1.13' { param($e) [int](_num $e) }
+            $membresAg = @{}
+            foreach ($kA in @($attache.Keys)) {
+                $agA = [int]$attache[$kA]; if ($agA -le 0) { continue }
+                if (-not $membresAg.ContainsKey([string]$agA)) { $membresAg[[string]$agA] = [System.Collections.Generic.List[int]]::new() }
+                $membresAg[[string]$agA].Add([int]$kA)
+            }
+            # (ADRIA, modification locale, « sur le port 4 j'ai rien ? il est tout blanc ») les Eth-Trunk HUAWEI en mode manuel
+            # n'apparaissent ni dans IEEE8023-LAG-MIB ni dans ifStackTable. HUAWEI-IF-EXT-MIB les donne : hwTrunkIfIndex
+            # (41.1.3.3.1.4.<trunk>) l'interface de l'Eth-Trunk, hwTrunkMemTable (41.1.4.1.1.<col>.<trunk>.<ifIndex>) ses
+            # membres. Vérifié le 2026-12-07 sur le S5720 de la pile VLAN4 : Eth-Trunk1 (267) = XGi1/0/4 (109) + XGi4/0/4 (213),
+            # vers le LAG 8 du HP 5130 — ses membres n'avaient ni VLAN ni adresses (tout est sur l'Eth-Trunk). Seulement si la
+            # MIB standard n'a rien dit : deux requêtes de plus, sans réponse utile, sur un switch d'une autre marque.
+            if (-not $membresAg.Count) {
+                $tIf = _col '1.3.6.1.4.1.2011.5.25.41.1.3.3.1.4' { param($e) [int](_num $e) }
+                if ($tIf.Count) {
+                    $memT = _table '1.3.6.1.4.1.2011.5.25.41.1.4.1.1.2' 600
+                    foreach ($e in $memT) {
+                        $oT = $e.index -split '\.'; if ($oT.Count -lt 2) { continue }
+                        $agH = $tIf[[string]$oT[0]]; if (-not $agH -or [int]$agH -le 0) { continue }
+                        if (-not $membresAg.ContainsKey([string]$agH)) { $membresAg[[string]$agH] = [System.Collections.Generic.List[int]]::new() }
+                        $membresAg[[string]$agH].Add([int]$oT[1])
+                    }
+                }
+            }
+            if ($membresAg.Count) {
+                $parIxA = @{}; foreach ($pA in $r.ports) { $parIxA[[string]$pA.index] = $pA }
+                $versMembre = @{}
+                foreach ($agK in @($membresAg.Keys)) {
+                    $msA = @($membresAg[$agK] | Where-Object { $parIxA.ContainsKey([string]$_) } | Sort-Object)
+                    if ($msA.Count -eq 0) { continue }
+                    $actA = @($msA | Where-Object { $parIxA[[string]$_].up })
+                    $versMembre[$agK] = $(if ($actA.Count) { $actA[0] } else { $msA[0] })
+                    $nomAg = if ($nom.ContainsKey($agK) -and $nom[$agK]) { [string]$nom[$agK] } else { "agrégat $agK" }
+                    # au format des agrégats UniFi ({ maitre ; ports }) : la page les dessine déjà — un cadre « LAG », un câble
+                    foreach ($mA in $msA) {
+                        $agDe[[string]$mA] = [int]$agK
+                        $parIxA[[string]$mA].nomAgregat = $nomAg
+                        # (ADRIA, fusion du 16/12) le spanning-tree tourne sur l'AGRÉGAT : sur les HP 5130 (Comware), ses ports membres
+                        # se disent tous « bloqués » (dot1dStpPortState = 2), les deux bouts de chaque agrégat à la fois — 13 fausses
+                        # boucles au cœur, 45 messages en 3 minutes au premier relevé du lot 270. L'état d'un membre ne veut rien dire.
+                        $parIxA[[string]$mA].lag = $true
+                        if ($parIxA[[string]$mA].Contains('stp')) { $parIxA[[string]$mA].Remove('stp') }
+                        if ($msA.Count -ge 2) { $parIxA[[string]$mA].agregat = [ordered]@{ maitre = [int]$msA[0]; ports = [int[]]$msA } }
+                    }
+                }
+                foreach ($macA in @($fdb.Keys)) { $kF = [string]$fdb[$macA]; if ($versMembre.ContainsKey($kF)) { $fdb[$macA] = [int]$versMembre[$kF] } }
+            }
+        } catch {}
         $r.fdb = $fdb
 
         # (lot 194, « le switch relié au routeur, pour tous les sites ») la table ARP du switch (ipNetToMediaPhysAddress) :
@@ -397,11 +452,20 @@ $script:TravailTopologie = {
                 foreach ($p in $r.ports) {
                     $p.coupe = ($admin[[string]$p.index] -eq 2)
                     $np = $versPont[[string]$p.index]
+                    # (ADRIA) un membre d'agrégat sans port de pont à lui (Eth-Trunk Huawei) : les VLAN de son agrégat
+                    $herite = $false
+                    if ($null -eq $np -and $agDe.ContainsKey([string]$p.index)) { $np = $versPont[[string]$agDe[[string]$p.index]]; $herite = $true }
                     if ($null -eq $np) { continue }
                     $sans = [System.Collections.Generic.List[int]]::new(); $etiq = [System.Collections.Generic.List[int]]::new()
                     foreach ($v in $vMembres.Keys) {
                         if (@($vMembres[$v]) -notcontains $np) { continue }
                         if (@($vSans[$v]) -contains $np) { $sans.Add([int]$v) } else { $etiq.Add([int]$v) }
+                    }
+                    # (ADRIA) l'Eth-Trunk Huawei ne déclare pas son PVID parmi ses VLAN sans étiquette (le S5720 de la pile VLAN4
+                    # rend le VLAN 1 « étiqueté ») ; un trunk Huawei envoie pourtant son PVID sans étiquette, comme le voit le HP
+                    # d'en face : sans quoi la liaison se disait « VLAN différents aux deux bouts »
+                    if ($herite -and $sans.Count -eq 0 -and $pvid.ContainsKey([string]$np) -and $etiq.Contains([int]$pvid[[string]$np])) {
+                        $null = $etiq.Remove([int]$pvid[[string]$np]); $sans.Add([int]$pvid[[string]$np])
                     }
                     $p.vlanNatif = $(if ($pvid.ContainsKey([string]$np)) { $pvid[[string]$np] } else { $null })
                     $p.vlansSans = @($sans | Sort-Object); $p.vlansEtiq = @($etiq | Sort-Object)
@@ -548,9 +612,25 @@ function Get-SanteSwitch {
     $sante = [System.Collections.Generic.List[object]]::new()
     $nouveauPrec = @{ t = $Maintenant; ports = @{} }
     $totalErrH = 0.0; $aDesTaux = $false
+    # (ADRIA, modification locale) un agrégat de liens dont UN membre voit un switch (LLDP « pont ») est montant tout entier :
+    # ses adresses sont rapportées à un seul membre, qui n'a pas forcément le voisin LLDP
+    $agDe = {
+        param($pX)
+        $nA = ''; $oA = $null
+        if ($pX -is [System.Collections.IDictionary]) { if ($pX.Contains('nomAgregat')) { $nA = [string]$pX['nomAgregat'] }; if ($pX.Contains('agregat')) { $oA = $pX['agregat'] } }
+        else { $pnA = @($pX.PSObject.Properties.Name); if ($pnA -contains 'nomAgregat') { $nA = [string]$pX.nomAgregat }; if ($pnA -contains 'agregat') { $oA = $pX.agregat } }
+        return , @($nA, $oA)
+    }
+    $agMontant = @{}
+    foreach ($pA in @($Lecture.ports)) {
+        $agA = (& $agDe $pA)[0]
+        if (-not $agA -or -not $voisinsPar.ContainsKey([string]$pA.index)) { continue }
+        if (@($voisinsPar[[string]$pA.index] | Where-Object { $_.pont -and -not $_.telephone -and -not $_.borne -and ([string]$_.nom -split '\.')[0] -ne $court }).Count) { $agMontant[$agA] = $true }
+    }
     foreach ($p in @($Lecture.ports)) {
         $k = [string]$p.index
-        $nouveauPrec.ports[$k] = @{ i = [double]$p.octetsIn; o = [double]$p.octetsOut; e = [double]$p.erreursIn }
+        # (ADRIA, 16/12) et son état dans le spanning-tree s'il était branché (« s ») : voir $stpConfirme plus bas
+        $nouveauPrec.ports[$k] = @{ i = [double]$p.octetsIn; o = [double]$p.octetsOut; e = [double]$p.erreursIn; s = $(if ($p.up) { [string]$p.stp } else { '' }) }
         $bpsIn = $null; $bpsOut = $null; $errH = $null
         if ($dt -and $dt -ge 30 -and $Prec.ports.ContainsKey($k)) {
             $a = $Prec.ports[$k]
@@ -569,6 +649,9 @@ function Get-SanteSwitch {
         $vs = @()
         if ($voisinsPar.ContainsKey($k)) { $vs = @($voisinsPar[$k]) }
         $n = if ($nbMac.ContainsKey($k)) { $nbMac[$k] } else { 0 }
+        # (ADRIA, modification locale) son agrégat de liens, et combien de ses adresses sont des machines virtuelles
+        $agInfo = & $agDe $p; $agP = $agInfo[0]; $agO = $agInfo[1]
+        $nVm = 0; if ($macsPar.ContainsKey($k)) { $nVm = @($macsPar[$k] | Where-Object { $_ -match '^(00:15:5d|00:50:56|00:0c:29|00:05:69|00:1c:14|52:54:00|00:16:3e)' }).Count }
         # Un téléphone s'annonce souvent comme « pont » (il a un port PC) : le bit
         # téléphone l'emporte, sinon le PC chaîné derrière ne serait jamais
         # localisé. Une borne Wi-Fi n'est pas un uplink, mais les MAC qu'elle
@@ -582,7 +665,7 @@ function Get-SanteSwitch {
         # Le nombre d'adresses ne désigne un uplink qu'à défaut de LLDP : là où
         # LLDP parle, une prise à dix adresses sans voisin « pont » est une prise
         # partagée, pas une liaison vers le cœur.
-        $uplink = [bool]($versCoeur -or ([string]$p.alias -match '(?i)rocade|uplink|trunk|c(oe|œ)ur|liaison') -or ($n -ge 10 -and -not $aDuLldp))
+        $uplink = [bool]($versCoeur -or ([string]$p.alias -match '(?i)rocade|uplink|trunk|c(oe|œ)ur|liaison') -or ($n -ge 10 -and -not $aDuLldp) -or ($agP -and $agMontant.ContainsKey($agP)))
         $nomVoisin = @($vs | Where-Object { $_.nom } | ForEach-Object { $_.nom } | Select-Object -First 1)
         # l'adresse de gestion du voisin nommé (pour ouvrir sa fiche d'un clic),
         # à défaut celle du premier voisin qui en annonce une
@@ -605,8 +688,16 @@ function Get-SanteSwitch {
         if ($p.up -and -not $uplink -and $n -ge 1 -and $n -le 8 -and $macsPar.ContainsKey($k)) {
             $vus = @(foreach ($mv in @($macsPar[$k] | Sort-Object)) { [ordered]@{ mac = [string]$mv; fab = $(if ($avecFab) { [string](Get-FabricantMac $mv) } else { '' }) } })
         }
+        # (ADRIA, 16/12, « je ne comprends pas ce message, elle est où la boucle ? » — HP-1920, port 8 débranché depuis) une prise qu'on
+        # vient de brancher reste bloquée une trentaine de secondes par le spanning-tree (sans « port d'extrémité » réglé) avant de
+        # passer : une lecture tombée dans ce créneau la disait « boucle ». Un câble en trop, lui, reste bloqué : l'alerte attend
+        # qu'elle le soit, lien actif, à DEUX lectures de suite (15 min). Le HP-1920 se dit « bloqué » sur ses prises débranchées :
+        # seul compte l'état d'une prise branchée (« s » de la lecture précédente, vide si elle ne l'était pas).
+        $stpAvant = if ($Prec -and $Prec.ports -and $Prec.ports.ContainsKey($k)) { [string]$Prec.ports[$k].s } else { '' }
+        $stpConfirme = [bool]($p.up -and ([string]$p.stp -in @('blocking', 'broken')) -and ($stpAvant -in @('blocking', 'broken')))
         $sante.Add([ordered]@{
                 index = $p.index; nom = $p.nom; alias = $p.alias; up = $p.up; vitesse = $p.vitesse; duplex = $p.duplex
+                stpConfirme = $stpConfirme
                 vitesseRef = $(if ($vref -gt 0) { $vref } else { $null }); lent = $lent
                 kbpsIn = $(if ($null -ne $bpsIn) { [int][math]::Round($bpsIn / 1000) } else { $null })
                 kbpsOut = $(if ($null -ne $bpsOut) { [int][math]::Round($bpsOut / 1000) } else { $null })
@@ -619,13 +710,15 @@ function Get-SanteSwitch {
                 voisinIp = $(if ($ipVoisin.Count) { $ipVoisin[0] } else { '' })
                 # plusieurs voisins LLDP sur une même prise, ou plusieurs appareils
                 # sans aucun voisin : un petit switch non supervisé, très probablement
-                cache = [bool](-not $uplink -and -not $borne -and -not $boucle -and ($vs.Count -ge 2 -or ($vs.Count -eq 0 -and $n -ge 4)))
+                # (ADRIA) pas un agrégat LACP (un petit switch non supervisé n'en fait pas), ni la prise d'un hyperviseur (ses VM)
+                cache = [bool](-not $uplink -and -not $borne -and -not $boucle -and ($vs.Count -ge 2 -or ($vs.Count -eq 0 -and $n -ge 4)) -and -not $agP -and -not ($n -gt 0 -and $nVm * 2 -ge $n))
                 poe = [bool]($Lecture.poe -and @($Lecture.poe.portsAlimentes) -contains $p.index)
                 # sa configuration : VLAN natif, VLAN sans étiquette et étiquetés, coupé à la main (06/11)
                 vlanNatif = $p.vlanNatif; coupe = [bool]$p.coupe
                 # (pas « $(if …) { @(…) } » : un seul VLAN y serait déplié en nombre nu)
                 vlansSans = [int[]]@($p.vlansSans | Where-Object { $null -ne $_ }); vlansEtiq = [int[]]@($p.vlansEtiq | Where-Object { $null -ne $_ })
                 macVue = $(if ($vus.Count -eq 1) { [string]$vus[0].mac } else { '' }); vus = $vus   # (lot 237)
+                agregat = $agO; nomAgregat = $agP   # (ADRIA, modification locale) l'agrégat LACP du port (IEEE8023-LAG-MIB)
                 machines = @()
             })
     }
@@ -833,6 +926,8 @@ function Update-Branchements {
             vitesse = $c.port.vitesse; vu = $Maintenant.ToString('o')
             # derrière un switch non supervisé branché sur ce port
             cache = [bool]$c.port.cache
+            # (ADRIA, modification locale) la prise est un membre d'agrégat de liens (LACP) : lequel
+            nomAgregat = $(try { [string]$c.port['nomAgregat'] } catch { '' })
         }
         $nomM = if ($rec.nom) { (([string]$rec.nom) -split '\.')[0] } else { [string]$rec.ip }
         $c.port.machines = @($c.port.machines) + @([ordered]@{ ip = [string]$rec.ip; nom = $nomM })
@@ -862,8 +957,10 @@ function Get-AlertesPorts {
         }
         # (lot 270) bloquée par le spanning-tree sans être reliée à ce même switch : un câble en trop ailleurs sur le réseau, ou un lien
         # de secours voulu, que l'on prend en charge — comme pour les switchs UniFi (Unifi.ps1)
-        elseif (-not $p.boucle -and [string]$p.stp -in 'blocking', 'broken') {
-            $res.Add(@{ slug = "port-stp-$($p.index)"; gravite = 'alerte'; raison = "$lib bloqué par le spanning-tree (STP) : un câble forme une boucle sur le réseau — câble en trop à retirer, ou lien de secours voulu"; valeur = $p.nom })
+        # (ADRIA, 16/12) à deux lectures de suite (stpConfirme, Get-SanteSwitch) : une prise qu'on vient de brancher passe par là
+        # quelques secondes. Une santé qui ne le dit pas (stpConfirme absent) garde la règle d'avant.
+        elseif (-not $p.boucle -and [string]$p.stp -in 'blocking', 'broken' -and ($null -eq $p.stpConfirme -or $p.stpConfirme)) {
+            $res.Add(@{ slug = "port-stp-$($p.index)"; gravite = 'alerte'; raison = "$lib bloqué par le spanning-tree (STP) depuis au moins deux lectures : un câble forme une boucle sur le réseau — câble en trop à retirer, ou lien de secours voulu"; valeur = $p.nom })
         }
         if ($p.duplex -eq 'half' -and $p.vitesse -ge 100) {
             $res.Add(@{ slug = "port-duplex-$($p.index)"; gravite = 'alerte'; raison = "$lib en half-duplex à $($p.vitesse) Mb/s — négociation à vérifier"; valeur = $p.vitesse })
@@ -1418,7 +1515,7 @@ function Get-PortsBpdu {
     $INFRA = @('Routeur', 'Pare-feu', 'Equipement reseau', 'Hyperviseur')
     $NEUTRES = @('', 'Hote', 'Hote (ports fermes)')
     $FINAUX = @('Poste Windows', 'Poste', 'Machine Windows', 'Imprimante', 'Telephone IP', 'Appel malade', 'Borne Wi-Fi', 'Onduleur', 'Automate GTC',
-        'Affichage dynamique', 'Camera', 'Televiseur', 'Serveur telephonie', 'Terminal de paiement', 'Equipement metier', 'Alarme', 'Interface de gestion', 'NAS / stockage', 'Serveur Windows', 'Serveur Linux', 'Serveur web', 'Base de donnees') + $NEUTRES
+        'Affichage dynamique', 'Camera', 'Televiseur', 'Serveur telephonie', 'Terminal de paiement', 'Equipement metier', 'Passerelle LoRaWAN', 'Alarme', 'Interface de gestion', 'NAS / stockage', 'Serveur Windows', 'Serveur Linux', 'Serveur web', 'Base de donnees') + $NEUTRES
     # ce que Phare place sur chaque prise (UniFi, table d'adresses des HP)
     $br = @{}
     foreach ($r in @($Hotes.Values)) {

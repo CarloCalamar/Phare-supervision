@@ -250,7 +250,7 @@ function Set-PreferencesChiffres {
 # (lot 178) la PRÉSENTATION choisie pour une page (« taches » : « machine » groupée par machine, ou « tableau ») —
 # les clés et valeurs permises seulement
 $script:PREF_VUES = @{ taches = @('machine', 'tableau'); plan = @('plan', 'branchements')   # (lot 183) le plan d'un site : la vue d'origine ou « Branchements »
-    accueil = @('littoral', 'epure') }   # (lot 281) l'encart « Bonjour » de la vue d'ensemble : le littoral (6) ou l'épuré aux ondes tissées (10)
+    accueil = @('littoral', 'epure', 'panorama') }   # (lot 281) l'encart « Bonjour » de la vue d'ensemble : le littoral (6), l'épuré aux ondes tissées (10) ; (ADRIA, 23/12) le panorama (14)
 function Get-VuesPropres {
     param($Vues)
     Set-StrictMode -Off

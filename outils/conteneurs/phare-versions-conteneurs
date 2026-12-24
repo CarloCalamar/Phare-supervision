@@ -158,6 +158,46 @@ def lancer(arguments, delai=DELAI_S, maxi=MAXI_OCTETS):
         garde.cancel()
 
 
+def _date_docker(t):
+    """« 2026-12-16T08:48:49.297916315Z » -> datetime (les nanosecondes ramenées aux microsecondes) ; None si illisible ou nulle."""
+    if not isinstance(t, str) or t.startswith('0001-'):
+        return None
+    m = re.match(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$', t)
+    if not m:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(m.group(1) + (m.group(2) or '')[:7] + ('+00:00' if m.group(3) == 'Z' else m.group(3)))
+    except ValueError:
+        return None
+
+
+def image_construite(identifiant):
+    """(ADRIA, 16/12) L'image du conteneur a-t-elle été CONSTRUITE sur ce serveur ? Rend True, False, ou None si on ne sait pas.
+    Phare en déduit le bon conseil : la reconstruire sur une base à jour, et non changer une étiquette (« adria/portail:1.3 »
+    ressemble au nom d'une image publiée). Deux indices :
+    - stockage classique : une image faite ici n'a pas d'empreinte de registre (RepoDigests vide) ;
+    - stockage containerd (Docker 25 et plus) : toute image a une empreinte ; mais une image faite ici est ÉTIQUETÉE dans la
+      seconde qui suit sa création (portail, phare, glpi : moins d'une seconde), une image tirée au téléchargement, bien après
+      sa construction ailleurs (nginx:stable : 15 jours)."""
+    code, brut = lancer(['inspect', '-f', '{{.Image}}', identifiant], delai=10, maxi=256)
+    img = brut.decode('utf-8', 'replace').strip()
+    if code != 0 or not re.match(r'^sha256:[0-9a-f]{64}$', img):
+        return None
+    code, brut = lancer(['image', 'inspect', '-f', '{{json .RepoDigests}}|{{json .Created}}|{{json .Metadata.LastTagTime}}', img], delai=10, maxi=8192)
+    if code != 0:
+        return None
+    try:
+        empreintes, cree, etiquete = (json.loads(x or 'null') for x in brut.decode('utf-8', 'replace').strip().split('|', 2))
+    except ValueError:
+        return None
+    if not empreintes:
+        return True
+    dc, de = _date_docker(cree), _date_docker(etiquete)
+    if dc is None or de is None:
+        return None
+    return abs((de - dc).total_seconds()) <= 600
+
+
 def lire_conteneur(identifiant):
     """Les versions d'un conteneur : { os, osv, logiciels, distro, erreur }."""
     res = {'os': '', 'osv': '', 'logiciels': {}, 'distro': {}, 'erreur': ''}
@@ -613,7 +653,7 @@ def inventaire_hote():
     return {'lu': maintenant_iso(), 'hote': socket.gethostname(), 'taches': taches, 'services': services, 'scripts': scripts}
 
 
-def ecrire_compte_rendu(mode, debut, debut_iso, code, message):
+def ecrire_compte_rendu(mode, debut, debut_iso, code, message, cadence_s=None, base_s=None):
     """Le compte rendu de CE passage, à côté de celui de l'autre mode (complet / si-change)."""
     chemin = os.path.join(os.path.dirname(SORTIE), 'tache-phare-versions-conteneurs.json')
     try:
@@ -624,9 +664,44 @@ def ecrire_compte_rendu(mode, debut, debut_iso, code, message):
         doc = {}
     doc['id'] = 'phare-versions-conteneurs'
     doc['hote'] = socket.gethostname()
-    doc['complet' if mode == 'complet' else 'siChange'] = {'debut': debut_iso, 'fin': maintenant_iso(), 'dureeMs': int((time.time() - debut) * 1000),
-                                                            'code': int(code), 'message': str(message)[:300]}
+    cr = {'debut': debut_iso, 'fin': maintenant_iso(), 'dureeMs': int((time.time() - debut) * 1000), 'code': int(code), 'message': str(message)[:300]}
+    if cadence_s:                                # (ADRIA, 09/12) la fréquence appliquée : Phare sait qu'elle est réglable
+        cr['cadence'], cr['base'] = int(cadence_s), int(base_s)
+    doc['complet' if mode == 'complet' else 'siChange'] = cr
     ecrire(chemin, doc)
+
+
+# (ADRIA, 09/12) LA FRÉQUENCE réglée dans Phare (Réglages › Tâches planifiées) : la crontab passe à son rythme de base (le
+# passage complet toutes les heures à :17, le « si-change » toutes les deux minutes) et le script saute les passages en
+# trop. donnees/cadence-versions et donnees/cadence-versions-si : un nombre de secondes écrit par Phare ; absent ou
+# illisible, la fréquence d'origine (six heures, deux minutes).
+CADENCES = {'complet': ('cadence-versions', 6 * 3600, 3600), 'si-change': ('cadence-versions-si', 120, 120)}
+
+
+def cadence(mode):
+    """(secondes voulues, rythme de base) pour ce mode."""
+    fichier, defaut, base = CADENCES[mode]
+    c = defaut
+    try:
+        with open(os.path.join(os.path.dirname(SORTIE), fichier), encoding='ascii', errors='replace') as f:
+            brut = f.read(16).strip()
+        if brut.isdigit() and len(brut) <= 7:
+            c = int(brut)
+    except OSError:
+        pass
+    return max(base, min(c, 7 * 86400)), base
+
+
+def trop_tot(mode, c):
+    """Le dernier passage de ce mode a fini il y a moins que la fréquence voulue (moins une marge pour l'horloge de cron)."""
+    marge = 120 if mode == 'complet' else 20
+    try:
+        with open(os.path.join(os.path.dirname(SORTIE), 'tache-phare-versions-conteneurs.json'), encoding='utf-8') as f:
+            fin = json.load(f)['complet' if mode == 'complet' else 'siChange']['fin']
+        ecoule = time.time() - datetime.datetime.fromisoformat(fin).timestamp()
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return 0 <= ecoule < c - marge
 
 
 RE_DEMARRE = re.compile(r'^Up (\d+) seconds?\b')
@@ -650,6 +725,17 @@ def main():
     if os.geteuid() != 0:
         print('à lancer en root (sudo)', file=sys.stderr)
         return 1
+    mode = 'si-change' if '--si-change' in sys.argv[1:] else 'complet'
+    # (ADRIA, 09/12) pas encore l'heure (fréquence réglée dans Phare) : rien d'autre que l'inventaire des tâches, tenu à
+    # jour toutes les deux minutes par le « si-change » (Phare y lit la crontab). « --maintenant » passe outre.
+    cad, base = cadence(mode)
+    if cad > base and '--maintenant' not in sys.argv[1:] and trop_tot(mode, cad):
+        if mode == 'si-change' and os.path.isdir(os.path.dirname(SORTIE)):
+            try:
+                ecrire(os.path.join(os.path.dirname(SORTIE), 'taches-hote.json'), inventaire_hote())
+            except OSError:
+                pass
+        return 0
     # (lot 150) un seul passage à la fois (le passage complet des six heures et ceux des deux minutes peuvent se croiser)
     verrou = open(VERROU, 'w')
     try:
@@ -657,7 +743,6 @@ def main():
     except OSError:
         return 0
     # (lot 178) chaque passage laisse son compte rendu et l'inventaire des tâches de l'hôte, même en échec
-    mode = 'si-change' if '--si-change' in sys.argv[1:] else 'complet'
     debut, debut_iso, compte, code = time.time(), maintenant_iso(), {'message': ''}, 1
     try:
         code = passage(compte)
@@ -667,7 +752,7 @@ def main():
     finally:
         if os.path.isdir(os.path.dirname(SORTIE)):
             try:
-                ecrire_compte_rendu(mode, debut, debut_iso, code, compte['message'])
+                ecrire_compte_rendu(mode, debut, debut_iso, code, compte['message'], cad, base)
             except OSError:
                 pass
             try:
@@ -704,7 +789,8 @@ def passage(compte):
                 continue                                # relu au passage suivant (il manque encore à la lecture)
         r = lire_conteneur(identifiant)
         relus += 1
-        conteneurs.append({'nom': nom, 'id': identifiant, 'os': r['os'], 'osv': r['osv'], 'logiciels': r['logiciels'], 'distro': r['distro'], 'erreur': r['erreur'], 'lu': maintenant})
+        conteneurs.append({'nom': nom, 'id': identifiant, 'os': r['os'], 'osv': r['osv'], 'logiciels': r['logiciels'], 'distro': r['distro'], 'erreur': r['erreur'], 'lu': maintenant,
+                           'construite': image_construite(identifiant)})   # (ADRIA) image faite ici (sans empreinte de registre)
     rien_de_neuf = False
     if si_change:
         partis = set(avant) - {c['id'] for c in conteneurs}

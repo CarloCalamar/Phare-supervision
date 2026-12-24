@@ -754,6 +754,8 @@ function resumeSuivi(m, als) {
   // (lot 189) une borne : ses clients
   if (m.unifi && m.unifi.typeUnifi === 'uap' && m.unifi.clients != null) return m.unifi.clients + (m.unifi.clients > 1 ? ' clients' : ' client');
   if (sn && sn.atteignable && sn.nbPorts) return (sn.portsActifs ?? '?') + '/' + ((m.type === 'Equipement reseau' || m.type === 'Routeur') ? nbPortsLus(sn) : sn.nbPorts) + ' ports';
+  // (ADRIA, 16/12) ni agent ni SNMP : son temps de réponse moyen sur 5 min, et ses pertes s'il y en a
+  if (m.etat === 'ok' && m.lien && m.lien.moy != null) return 'ping ' + (m.lien.moy > 0 ? m.lien.moy + ' ms' : '< 1 ms') + (m.lien.perte ? ' · ' + m.lien.perte + ' % perdus' : '');
   return m.etat === 'ok' ? 'répond' : '';
 }
 function puceSuivi(m, als) {
@@ -914,6 +916,16 @@ function carteSuivi(m, als) {
     }
     // (lot 190, « enlève le nombre de clients sur le switch ») les clients ne se lisent plus que sur une borne
     if (m.unifi && m.unifi.temperatureC != null) tuile('Température', Math.round(m.unifi.temperatureC) + ' °C', '', m.unifi.surchauffe ? 'alerte' : '', null);
+  } else if (m.etat === 'ok' && m.lien && m.lien.moy != null) {
+    // (ADRIA, 16/12, « reprendre les infos pour la centrale d'alarme dans le suivi rapproché ») ni agent ni SNMP : ce que le ping
+    // en dit, résumé toutes les 5 min par le collecteur (m.lien) — temps de réponse, gigue, pertes ; « ! » à partir de deux
+    // fenêtres de suite dégradées, instables ou en pertes (la règle de la colonne « liaison » des routeurs). La courbe est sur sa fiche.
+    const L = m.lien;
+    const hhL = L.vu ? new Date(L.vu).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+    const msTxt = (v) => (v > 0 ? v + ' ms' : '< 1 ms');
+    tuile('Temps de réponse', msTxt(L.moy), 'moyenne sur 5 min' + (L.ref != null ? ' · habituel ' + msTxt(Math.round(L.ref)) : ''), L.degradee >= 2 ? 'alerte' : '', null);
+    tuile('Gigue', L.gigue + ' ms', 'écart lent / rapide', L.instable >= 2 ? 'alerte' : '', null);
+    tuile('Pertes', L.perte + ' %', hhL ? 'mesuré à ' + hhL : '', L.perte >= 50 ? 'critique' : (L.pertes >= 2 ? 'alerte' : ''), null);
   } else {
     const p = document.createElement('p'); p.className = 'ep-vide';
     p.textContent = m.etat === 'injoignable' ? (m.horsService ? 'Éteinte, hors de ses heures de service' : 'Ne répond pas au ping')
@@ -1076,6 +1088,8 @@ const BEAU_TYPE = {
   'Terminal de paiement': 'Terminal de paiement', 'Disparu': 'Disparu (plus vu depuis 21 j)',
   // (lot 105) machine à affranchir, développeuse radio, distributeur de balles du golf : l'outil d'un métier
   'Equipement metier': 'Équipement métier',
+  // (ADRIA) les passerelles LoRaWAN des capteurs (labo, halle) : une catégorie à elles, « équipement métier » perdait
+  'Passerelle LoRaWAN': 'Passerelle LoRaWAN',
   // (lot 116) une centrale d'alarme intrusion (Ajax, GE Security), reconnue à son bail DHCP
   'Alarme': 'Centrale d’alarme'
 };
@@ -1109,7 +1123,7 @@ const ICONE = {
   'Interface de gestion': '🎛️', 'Serveur Linux': '🐧', 'Pare-feu': '🧱', 'Automate GTC': '🌡️', 'Affichage dynamique': '📺',
   'Appel malade': '🛎️', 'Appareil Wi-Fi': '📱',
   'Caméra': '📷', 'Téléviseur': '📺', 'Serveur de téléphonie': '☎️',
-  'Terminal de paiement': '💳', 'Disparu (plus vu depuis 21 j)': '⌛', 'Équipement métier': '🧰', 'Centrale d’alarme': '🚨'
+  'Terminal de paiement': '💳', 'Disparu (plus vu depuis 21 j)': '⌛', 'Équipement métier': '🧰', 'Passerelle LoRaWAN': '📡', 'Centrale d’alarme': '🚨'
 };
 // une adresse MAC « privée » : le bit « administrée localement » du premier octet (comme Test-MacPrivee, moteur/Unifi.ps1)
 const macPrivee = (mac) => /^[0-9a-f]{2}[:-]/i.test(String(mac || '')) && (parseInt(String(mac).slice(0, 2), 16) & 2) === 2;
@@ -1455,6 +1469,7 @@ const PICTOS = {
   nas: 'M4 6.5C4 4.6 7.6 3 12 3s8 1.6 8 3.5S16.4 10 12 10 4 8.4 4 6.5zM4 6.5v11C4 19.4 7.6 21 12 21s8-1.6 8-3.5v-11M4 12c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5',
   onduleurs: 'M3 8h15v8H3zM21 11v2M11.5 9.5 9 12.5h3l-2.5 3',
   bornes: 'M2.5 9a14 14 0 0 1 19 0M6 12.5a9 9 0 0 1 12 0M9.5 16a4 4 0 0 1 5 0M12 19.5h.01',
+  lorawan: 'M12 9.5h.01M8.5 6a5 5 0 0 0 0 7M15.5 6a5 5 0 0 1 0 7M5.5 3.5a8.5 8.5 0 0 0 0 12M18.5 3.5a8.5 8.5 0 0 1 0 12M12 12.5V21M9 21h6',   // (ADRIA, 09/12) une antenne qui émet
   reseau: 'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',
   routeurs: 'M3 14h18v6H3zM7 17h.01M11 17h.01M8 14l-2-6M16 14l2-6M12 14V5',
   impr: 'M6 9V3h12v6M6 17H4v-6h16v6h-2M7 14h10v7H7z',
@@ -1503,6 +1518,7 @@ const FAMILLES = [
   { cle: 'video', nom: 'Caméras et écrans', types: ['Camera', 'Televiseur'] },
   { cle: 'paiement', nom: 'Paiement', types: ['Terminal de paiement'] },
   { cle: 'metier', nom: 'Équipements métier', types: ['Equipement metier'] },
+  { cle: 'lorawan', nom: 'Passerelles LoRaWAN', types: ['Passerelle LoRaWAN'] },   // (ADRIA)
   { cle: 'gestion', nom: 'Consoles de gestion', types: ['Interface de gestion'] },
   { cle: 'batiment', nom: 'GTC, alarmes et affichage', types: ['Automate GTC', 'Affichage dynamique', 'Alarme'] },
   { cle: 'autres', nom: 'Autres', types: ['Hote Linux / SSH', 'Hote', 'Hote (ports fermes)'] },
@@ -1512,7 +1528,7 @@ const FAMILLES = [
 const GROUPES_FAMILLES = [
   ['', ['tous']],
   ['Serveurs et postes', ['serveurs', 'postes', 'appel']],
-  ['Réseau', ['reseau', 'bornes', 'routeurs']],
+  ['Réseau', ['reseau', 'bornes', 'lorawan', 'routeurs']],   // (ADRIA, 09/12) les passerelles LoRaWAN, à côté des bornes Wi-Fi
   ['Périphériques', ['impr', 'tel', 'mobiles', 'video', 'paiement', 'metier']],
   ['Infrastructure', ['nas', 'onduleurs', 'gestion', 'batiment']],
   ['', ['autres', 'disparus']]
@@ -1579,6 +1595,39 @@ function pairesRouteurs() {
   for (const l of extras.values()) if (l.some(x => x.rang)) l.sort((a, b) => (a.rang || 0) - (b.rang || 0) || fin(a.ip) - fin(b.ip));
   return { extras, cachees };
 }
+/* (ADRIA, 09/12, « rattache les doublons ») un SERVEUR à plusieurs adresses (SRV-HOTE1 : sa carte LAN et sa carte
+   REPLICA ; SRV-SAUVEGARDE : sa carte du VLAN 11 ; SRV-HYPERV-A : l'adresse du cluster Hyper-V) comptait pour autant de
+   serveurs. Même rangement que les routeurs : UNE ligne, l'adresse principale en haut, les autres dessous. Le même serveur,
+   c'est la même identité — son nom NetBIOS, à défaut le nom déclaré (avant sa parenthèse), à défaut son nom DNS court —,
+   comme pour ses cartes sur le plan (moteur/CartesServeurs.ps1). L'adresse principale : celle que le document d'adressage ne
+   marque pas d'une parenthèse (« (2e adresse) », « (carte VLAN 11) »), puis la surveillée, puis la plus basse. Seul le
+   rangement change : chaque adresse reste relevée, surveillée et alertée comme avant. */
+function identiteServeur(m) {
+  for (const n of [m.smb && m.smb.nom, m.nomAdressage, m.nom]) {
+    const c = String(n || '').split(' (')[0].split('.')[0].trim().toLowerCase();
+    if (c && !/^\d+$/.test(c)) return c;
+  }
+  return '';
+}
+function pairesServeurs() {
+  const groupes = new Map();
+  for (const m of machinesCache) {
+    if (familleDe(m.type) !== 'serveurs' || m.local) continue;
+    const k = identiteServeur(m); if (!k) continue;
+    if (!groupes.has(k)) groupes.set(k, []);
+    groupes.get(k).push(m);
+  }
+  const extras = new Map(), cachees = new Set();
+  const marquee = (m) => (/\(/.test(String(m.nomAdressage || '')) ? 1 : 0);
+  const libelle = (m) => { const p = /\(([^)]+)\)/.exec(String(m.nomAdressage || '')); return p ? p[1] : 'autre adresse'; };
+  for (const l of groupes.values()) {
+    if (l.length < 2) continue;
+    l.sort((a, b) => marquee(a) - marquee(b) || (b.surveille ? 1 : 0) - (a.surveille ? 1 : 0) || numIp(a.ip) - numIp(b.ip));
+    extras.set(l[0].ip, l.slice(1).map(x => ({ ip: x.ip, vlan: libelle(x), rec: x })));
+    for (const x of l.slice(1)) cachees.add(x.ip);
+  }
+  return { extras, cachees, principale: 'adresse principale', objet: 'serveur' };
+}
 /* (lot 271, « ici, sous VRRP, je devrais pouvoir voir toutes les adresses », « idem pour les autres routeurs ») LE ROUTEUR D'UNE
    ADRESSE, quelle qu'elle soit : la ligne de l'onglet des routeurs qui la porte (tete) et ses autres adresses (lst) ; derriere : les
    routeurs qui ont leur propre ligne derrière une adresse partagée (Siège : Rtr Nominal .152 et Rtr Secours .153 derrière la .150) ;
@@ -1619,6 +1668,7 @@ function majTypesMachines() {
   for (const m of machinesCache) { const f = familleDe(m.type); cpt[f] = (cpt[f] || 0) + 1; }
   // (lot 78) la liste des routeurs réunit les deux adresses d'un routeur : son nombre est celui des lignes
   if (cpt.routeurs) cpt.routeurs -= pairesRouteurs().cachees.size;
+  if (cpt.serveurs) cpt.serveurs -= pairesServeurs().cachees.size;   // (ADRIA) un serveur à plusieurs adresses : une ligne
   const signature = FAMILLES.map(f => f.cle + (f.cle === 'tous' ? machinesCache.length : (cpt[f.cle] || 0))).join('|') + '#' + familleActive;
   if (signature === typesConnus) return;
   typesConnus = signature;
@@ -1917,7 +1967,7 @@ function celluleColonne(cle, m) {
   }
   if (cle === 'clientsWifi') {
     const td = document.createElement('td'); td.className = 'cidr';
-    const n = m.unifi ? m.unifi.clients : null;
+    const n = m.unifi ? m.unifi.clients : (m.forti && m.forti.clients != null ? m.forti.clients : null);   // (ADRIA) FortiAP : selon le FortiGate
     td.textContent = n == null ? '—' : String(n);
     const r = (m.unifi && m.unifi.radios) || [];
     if (r.length) td.title = r.map(x => x.bande + ' : ' + x.clients + ' client' + (x.clients > 1 ? 's' : '') + (x.occupation != null ? ', canal occupé à ' + x.occupation + ' %' : '')).join('\n');
@@ -1925,10 +1975,11 @@ function celluleColonne(cle, m) {
   }
   if (cle === 'qualiteWifi') {
     const td = document.createElement('td');
-    const q = m.unifi ? m.unifi.satisfaction : null;
+    const fq = !m.unifi && m.forti && m.forti.qualite != null;   // (ADRIA) FortiAP : d'après le signal de ses clients
+    const q = m.unifi ? m.unifi.satisfaction : (fq ? m.forti.qualite : null);
     if (q == null) { td.className = 'cidr'; td.textContent = '—'; return td; }
     const s = document.createElement('span'); s.className = 'svc-resume'; s.dataset.niveau = q < 50 ? 'alerte' : 'ok';
-    s.textContent = q + ' %'; s.title = 'Satisfaction des clients Wi-Fi, selon le contrôleur UniFi';
+    s.textContent = q + ' %'; s.title = fq ? 'D’après le signal de ' + m.forti.nbSignal + ' client' + (m.forti.nbSignal > 1 ? 's' : '') + ' (moyenne ' + m.forti.signalMoy + ' dBm), selon le FortiGate' : 'Satisfaction des clients Wi-Fi, selon le contrôleur UniFi';
     td.append(s); return td;
   }
   if (cle === 'fabricant') {
@@ -1943,7 +1994,7 @@ function celluleColonne(cle, m) {
     // (lot 105) à défaut, ce que dit le document d'adressage DTA 0008
     if ((!id || !id.produit) && (m.noteAdressage || m.nomAdressage)) {
       td.textContent = m.noteAdressage || m.nomAdressage; td.dataset.confiance = 'document';
-      td.title = 'D’après le document d’adressage DTA 0008' + (m.ligneAdressage ? ' (ligne ' + String(m.ligneAdressage).replace(/^L/, '') + ')' : '');
+      td.title = 'D’après les équipements déclarés' + (m.ligneAdressage ? ' (ligne ' + String(m.ligneAdressage).replace(/^L/, '') + ')' : '');
       return td;
     }
     // (lot 115) à défaut encore, ce qui l'a fait reconnaître (reconnaitreAutres, normaliserMachine)
@@ -2028,6 +2079,15 @@ function celluleColonne(cle, m) {
     const td = document.createElement('td');
     const mt = m.materiel;
     // un switch UniFi : la version que donne le contrôleur, et s'il en a une plus récente
+    if ((!mt || !mt.logiciel) && !m.unifi && m.forti && m.forti.version) {   // (ADRIA) FortiAP : la version que donne le FortiGate
+      const maj = (v) => +((/-v(\d+)\./.exec(String(v || '')) || [])[1] || 0);
+      const plusRecente = Math.max(0, ...machinesCache.filter(x => x.forti && x.forti.version).map(x => maj(x.forti.version)));
+      const ancien = maj(m.forti.version) < plusRecente;
+      const s = document.createElement('span'); s.className = 'svc-resume'; s.dataset.niveau = ancien ? 'alerte' : 'ok';
+      s.textContent = (ancien ? '⚠ ' : '') + String(m.forti.version).replace(/^FP\w+-/, '');
+      if (ancien) s.title = 'Version plus ancienne que celle des autres bornes du parc (selon le FortiGate)';
+      td.append(s); return td;
+    }
     if ((!mt || !mt.logiciel) && m.unifi && m.unifi.version) {
       const s = document.createElement('span'); s.className = 'svc-resume'; s.dataset.niveau = m.unifi.majDisponible ? 'alerte' : 'ok';
       s.textContent = (m.unifi.majDisponible ? '⚠ ' : '') + m.unifi.version;
@@ -2067,6 +2127,7 @@ function celluleColonne(cle, m) {
     if (m.imprimante && m.imprimante.modele) { t = m.imprimante.modele; if (snOk && sn.sysDescr) td.title = sn.sysDescr; }
     // un switch : le modèle et sa référence lus par l'inventaire matériel
     else if (m.materiel && m.materiel.modele) { t = m.materiel.modele + (m.materiel.reference ? ' · ' + m.materiel.reference : ''); if (snOk && sn.sysDescr) td.title = sn.sysDescr; }
+    else if (!(snOk && sn.sysDescr) && m.forti && m.forti.modele) { t = 'FortiAP ' + String(m.forti.modele).replace(/^FP/, ''); td.title = 'n° de série ' + m.forti.serie + ' (selon le FortiGate)'; }   // (ADRIA)
     else if (snOk && sn.sysDescr) { t = String(sn.sysDescr).split(',')[0]; td.title = sn.sysDescr; }
     else if (dispo) { t = [mt.fabricant, mt.modele].filter(Boolean).join(' ') || (mt.os || ''); }
     // un poste : le modèle que l'agent GLPI a lu
@@ -2160,7 +2221,7 @@ function celluleColonne(cle, m) {
   }
   if (cle === 'uptime') {
     const td = document.createElement('td'); td.className = 'cidr';
-    const s = (snOk && sn.uptimeSec != null) ? sn.uptimeSec : ((dispo && mt.uptimeSec != null) ? mt.uptimeSec : null);
+    const s = (snOk && sn.uptimeSec != null) ? sn.uptimeSec : ((dispo && mt.uptimeSec != null) ? mt.uptimeSec : ((m.forti && m.forti.uptimeSec != null) ? m.forti.uptimeSec : null));
     td.textContent = (s == null) ? '—' : (s >= 86400 ? Math.floor(s / 86400) + ' j' : Math.floor(s / 3600) + ' h');
     return td;
   }
@@ -2338,11 +2399,12 @@ function valeurTriMachine(cle, m) {
     case 'modele': {
       let t = '';
       if (snOk && sn.sysDescr) t = String(sn.sysDescr).split(',')[0];
+      else if (m.forti && m.forti.modele) t = 'FortiAP ' + String(m.forti.modele).replace(/^FP/, '');   // (ADRIA) FortiAP
       else if (dispo) t = [mt.fabricant, mt.modele].filter(Boolean).join(' ') || (mt.os || '');
       return t || null;
     }
     case 'uptime': {
-      const s = (snOk && sn.uptimeSec != null) ? sn.uptimeSec : ((dispo && mt.uptimeSec != null) ? mt.uptimeSec : null);
+      const s = (snOk && sn.uptimeSec != null) ? sn.uptimeSec : ((dispo && mt.uptimeSec != null) ? mt.uptimeSec : ((m.forti && m.forti.uptimeSec != null) ? m.forti.uptimeSec : null));
       return s == null ? null : +s;
     }
     case 'services': return (m.services || []).length || null;
@@ -2356,8 +2418,8 @@ function valeurTriMachine(cle, m) {
     case 'bref': return brefMachine(m) || null;
     case 'poe': return (m.poe && m.poe.consoW != null) ? +m.poe.consoW : null;
     case 'cable': { const u = m.unifi; const v = u && u.uplinkType === 'wire' ? u.uplinkVitesse : (m.branchement && m.branchement.vitesse); return v ? +v : null; }
-    case 'clientsWifi': return (m.unifi && m.unifi.clients != null) ? +m.unifi.clients : null;
-    case 'qualiteWifi': return (m.unifi && m.unifi.satisfaction != null) ? +m.unifi.satisfaction : null;
+    case 'clientsWifi': return (m.unifi && m.unifi.clients != null) ? +m.unifi.clients : ((m.forti && m.forti.clients != null) ? +m.forti.clients : null);   // (ADRIA) FortiAP
+    case 'qualiteWifi': return (m.unifi && m.unifi.satisfaction != null) ? +m.unifi.satisfaction : ((m.forti && m.forti.qualite != null) ? +m.forti.qualite : null);   // (ADRIA) FortiAP
     case 'fabricant': return m.fabricant || null;
     case 'equipement': return (m.identite && m.identite.produit) || m.noteAdressage || m.nomAdressage || null;
     case 'liaison': return (m.lien && m.lien.moy != null) ? +m.lien.moy : null;
@@ -2559,7 +2621,8 @@ function ligneMachine(m, cles, rang) {
   // et pour le Siège utilisateur, administrateur, voix) avec leur VLAN. Une adresse qui ne répond pas est en rouge si
   // Phare l'a vue répondre dans la journée ; sinon (voix, jamais relevée) elle est estompée : c'est un angle mort, pas une panne.
   const P = FENETRE_M.paires;
-  if (P) {
+  // (ADRIA) chez les serveurs, seuls ceux qui ont plusieurs adresses prennent les deux lignes
+  if (P && (!P.principale || P.extras.has(m.ip))) {
     const unVlan = (ip, vlan, titre, etatX, suite) => {
       const l = document.createElement('div'); l.className = 'm-ip-l'; l.title = titre; if (etatX) l.dataset.etat = etatX;
       const a = document.createElement('span'); a.textContent = ip;
@@ -2568,10 +2631,11 @@ function ligneMachine(m, cles, rang) {
     };
     const lst = P.extras.get(m.ip) || [];
     c1.textContent = ''; c1.classList.add('m-ip-deux'); tr.classList.add('m-deux');
-    const [libT, titreT] = libelleTeteRouteur(m, lst, null);
+    // (ADRIA) un serveur à plusieurs adresses : « adresse principale » en tête (le reste comme les routeurs du lot 270-271)
+    const [libT, titreT] = P.principale ? [P.principale, 'Adresse principale du serveur — dessous, le même serveur vu par une autre carte ou adresse'] : libelleTeteRouteur(m, lst, null);
     c1.append(unVlan(m.ip, libT, titreT));
     for (const x of lst) {
-      const r = x.rec, [etatX, suite, phrase] = etatAdresseRouteur(r), titre = x.vlan + ' — ' + phrase;
+      const r = x.rec, [etatX, suite, phrase0] = etatAdresseRouteur(r), phrase = P.objet ? phrase0.replace('du même routeur', 'du même ' + P.objet) : phrase0, titre = x.vlan + ' — ' + phrase;
       const l = unVlan(x.ip, x.vlan, titre, etatX, suite); l.classList.add('m-ip-x'); c1.append(l);
       // (lot 270) l'adresse réunie n'a plus de ligne à elle dans cet onglet : un clic dessus ouvre SA fiche
       if (r && !modeMenage()) { l.classList.add('m-ip-lien'); l.title = titre + ' — clic : sa fiche'; l.onclick = (e) => { e.stopPropagation(); ouvrirHote(r); }; }
@@ -2915,7 +2979,7 @@ function celluleCsv(v) {
 function exporterMachinesCsv(liste) {
   const BL = { oui: 'chiffré', non: 'non chiffré', partiel: 'partiel' };
   const extras = FENETRE_M.paires ? FENETRE_M.paires.extras : null;   // (lots 78 et 80) l'onglet des routeurs : leurs autres adresses en plus
-  const col = [['Adresse', m => m.ip], ...(extras ? [['Autres adresses du routeur', m => (extras.get(m.ip) || []).map(x => x.ip + ' (' + x.vlan + ')').join(' ; ')]] : []), ['Nom', m => m.nom || ''], ['Type', m => beau(m.type || '')], ['Site', m => m.site || ''],
+  const col = [['Adresse', m => m.ip], ...(extras ? [['Autres adresses du ' + ((FENETRE_M.paires && FENETRE_M.paires.objet) || 'routeur'), m => (extras.get(m.ip) || []).map(x => x.ip + ' (' + x.vlan + ')').join(' ; ')]] : []), ['Nom', m => m.nom || ''], ['Type', m => beau(m.type || '')], ['Site', m => m.site || ''],
     ['État', m => m.etat === 'ok' ? 'en ligne' : (m.etat || '')], ['Dernière réponse', m => m.dernierVu ? new Date(m.dernierVu).toLocaleString('fr-FR') : ''],
     ['Système', m => m.systeme || m.systemeSmb || ''], ['Fin des correctifs', m => m.finSupport ? dateFr(m.finSupport) : ''],
     ['BitLocker', m => (m.glpi && BL[m.glpi.bitlocker]) || ''], ['Modèle', m => m.glpi ? [m.glpi.fabricant, m.glpi.modele].filter(Boolean).join(' ') : ''],
@@ -2943,7 +3007,7 @@ function rendreResumeMachines(fe, fs) {
   const box = $('#mResume'); if (!box) return;
   box.textContent = '';
   // (lot 78) routeurs : les chiffres sont ceux des lignes de la liste (l'adresse Wi-Fi est réunie à son routeur)
-  const cachees = familleActive === 'routeurs' ? pairesRouteurs().cachees : null;
+  const cachees = familleActive === 'routeurs' ? pairesRouteurs().cachees : familleActive === 'serveurs' ? pairesServeurs().cachees : null;
   const base = familleActive === 'tous' ? machinesCache : machinesCache.filter(m => familleDe(m.type) === familleActive && !(cachees && cachees.has(m.ip)));
   if (!base.length) return;
   const b = bornesFiltres();
@@ -3026,7 +3090,7 @@ function rendreMachines() {
   // (lot 108) la sélection ouverte ou fermée change la colonne d'état (les cases) : elle entre dans l'empreinte
   if (!aChange('machines', [versionMachines, q, fe, fs, familleActive, machinesCache.length, tri.cle, tri.sens, cles.join(','), selectionActive ? 'sel' : ''].join('|'))) return;
   // (lot 78) les routeurs : l'adresse du Wi-Fi (VLAN 22) se lit sous celle du VLAN 1, sur la même ligne
-  const P = familleActive === 'routeurs' ? pairesRouteurs() : null;
+  const P = familleActive === 'routeurs' ? pairesRouteurs() : familleActive === 'serveurs' ? pairesServeurs() : null;   // (ADRIA) les serveurs aussi
   FENETRE_M.paires = P;
   rendreResumeMachines(fe, fs);
   ajusterHauteurMachines();
@@ -4746,7 +4810,7 @@ function carteRouteur(routeurs, s, opts) {
   const pire = ets.includes('critique') || ets.includes('muet') ? 'critique' : (ets.includes('alerte') ? 'alerte' : (ets.every(e => e === 'ok') ? 'ok' : 'inconnu'));
   const carte = elt('div', 'plan-sw ps-routeur'); carte.dataset.etat = pire; carte.dataset.role = 'routeur';
   if (routeurs.some(r => r.ip === opts.focus)) carte.classList.add('ps-focus');
-  const h = elt('div', 'psw-tete'); h.append(pastilleEtat(pire === 'inconnu' ? 'inconnu' : pire), elt('strong', null, 'Routeur opérateur'), elt('span', 'psw-role', 'Routeur'));
+  const h = elt('div', 'psw-tete'); h.append(pastilleEtat(pire === 'inconnu' ? 'inconnu' : pire), elt('strong', null, (routeurs.find(r => r && r.nomAdressage) || {}).nomAdressage || 'Routeur opérateur') /* (ADRIA, modification locale) le nom déclaré de l'équipement */, elt('span', 'psw-role', 'Routeur'));
   carte.append(h);
   carte.append(elt('div', 'psw-modele', routeurs.length > 1 ? 'un seul appareil · ' + routeurs.length + ' interfaces' : 'interface du site'));
   const ul = elt('ul', 'ps-vlans'), dg = estDG(opts.batiment);
@@ -6238,6 +6302,60 @@ window.addEventListener('resize', () => { if (bullePortOuverte) placerBullePort(
 
 // l'adresse d'un site vient d'être donnée : son plan le dit tout de suite
 document.addEventListener('phare:lieux', () => { if (!$('#vuePlan').hidden) rendrePlanSite(); });
+/* (ADRIA, modification locale) VUE PHYSIQUE du plan : un même appareil joignable à plusieurs adresses (une
+   par VLAN : le switch cœur en .4 partout) n'y fait qu'UNE ligne. Même type, même nom SNMP, même description,
+   même nombre de ports, même durée de fonctionnement à 30 minutes près (les adresses sont mesurées l'une après
+   l'autre) et même nombre de ports actifs à un près : c'est le même appareil. Seul le dessin est regroupé : chaque adresse reste relevée et surveillée, et ses
+   alertes comptent toujours pour le site. Les liens (branchements, voisins LLDP) qui visaient une adresse
+   regroupée sont redirigés vers la ligne gardée. Le bouton de l'en-tête repasse en vue logique (une ligne
+   par adresse), choix retenu par le navigateur. */
+let planPhysique = (() => { try { return localStorage.getItem('phare.plan.physique') !== '0'; } catch (e) { return true; } })();
+function fusionnerAppareils(eqs, details) {
+  const alias = new Map();
+  if (!planPhysique) return { eqs, details, alias };
+  const memeAppareil = (a, b) => Math.abs((+a.snmp.uptimeSec || 0) - (+b.snmp.uptimeSec || 0)) < 30 * 60 && Math.abs((+a.snmp.portsActifs || 0) - (+b.snmp.portsActifs || 0)) <= 1;
+  const groupes = new Map();
+  for (const m of eqs) {
+    const sn = m.snmp;
+    if (!(m.type === 'Equipement reseau' || m.type === 'Routeur') || !sn || !sn.atteignable || !sn.sysName || !sn.nbPorts || sn.uptimeSec == null) continue;
+    const k = [m.type, sn.sysName, sn.sysDescr || '', sn.nbPorts].join('|');
+    if (!groupes.has(k)) groupes.set(k, []);
+    groupes.get(k).push(m);
+  }
+  const rang = (m) => { const e = etatPlan(m); return e === 'critique' ? 0 : (e === 'alerte' ? 1 : 2); };
+  const remplacants = new Map(), det2 = new Map(details);
+  for (const ms of groupes.values()) {
+    const restants = ms.slice();
+    while (restants.length > 1) {
+      const base = restants.shift(), lot = [base];
+      for (let i = restants.length - 1; i >= 0; i--) if (memeAppareil(base, restants[i])) lot.push(restants.splice(i, 1)[0]);
+      if (lot.length < 2) continue;
+      lot.sort((a, b) => rang(a) - rang(b) || numIp(a.ip) - numIp(b.ip));
+      const rep = lot[0], ips = lot.map(m => m.ip).sort((a, b) => numIp(a) - numIp(b));
+      const clone = Object.assign({}, rep, { nom: (rep.nom || rep.snmp.sysName) + ' · ' + lot.length + ' adresses', adressesFusionnees: ips });
+      if (lot.some(m => m.roleReseau === 'maitre')) clone.roleReseau = 'maitre';
+      remplacants.set(rep.ip, clone);
+      for (const m of lot) if (m !== rep) alias.set(m.ip, rep.ip);
+      if (!det2.has(rep.ip)) { const avec = lot.find(m => details.has(m.ip)); if (avec) det2.set(rep.ip, details.get(avec.ip)); }
+    }
+  }
+  if (!alias.size) return { eqs, details, alias };
+  const re = (ip) => alias.get(ip) || ip;
+  const eqs2 = [];
+  for (const m of eqs) {
+    if (alias.has(m.ip)) continue;
+    let x = remplacants.get(m.ip) || m;
+    if (x.branchement && alias.has(x.branchement.switchIp)) x = Object.assign({}, x, { branchement: Object.assign({}, x.branchement, { switchIp: re(x.branchement.switchIp) }) });
+    if (Array.isArray(x.cartesBranchees) && x.cartesBranchees.some(c => c && alias.has(c.switchIp))) x = Object.assign({}, x, { cartesBranchees: x.cartesBranchees.map(c => (c && alias.has(c.switchIp)) ? Object.assign({}, c, { switchIp: re(c.switchIp) }) : c) });   // (ADRIA) cartes GLPI
+    eqs2.push(x);
+  }
+  const det3 = new Map();
+  for (const [ip, d] of det2) {
+    if (alias.has(ip)) continue;
+    det3.set(ip, d && Array.isArray(d.voisins) ? Object.assign({}, d, { voisins: d.voisins.map(v => (v && v.ip && alias.has(v.ip)) ? Object.assign({}, v, { ip: re(v.ip) }) : v) }) : d);
+  }
+  return { eqs: eqs2, details: det3, alias };
+}
 function rendrePlanSite() {
   if (!sitePlanOrigine) return;
   // le site à jour (un renommage, une adresse donnée), puis son bâtiment
@@ -6254,7 +6372,10 @@ function rendrePlanSite() {
   // on inclut les sous-réseaux rattachés au site (Wi-Fi d'un établissement…)
   const cidrs = new Set(membres.map(x => x.cidr));
   // (12/11) un datacenter : aucune machine n'a son adresse — son nœud SimpliVity et l'arbitre
-  const eqs = s.dc ? machinesDatacenter(s) : machinesCache.filter(m => cidrs.has(m.siteCidr || m.cidr));
+  const eqsBruts = s.dc ? machinesDatacenter(s) : machinesCache.filter(m => cidrs.has(m.siteCidr || m.cidr));
+  const detailsBruts = new Map(); for (const [ip, c] of detailsSwitchCache) if (c && c.d) detailsBruts.set(ip, c.d);
+  const fusionPlan = s.dc ? { eqs: eqsBruts, details: detailsBruts } : fusionnerAppareils(eqsBruts, detailsBruts);   // (ADRIA) vue physique
+  const eqs = fusionPlan.eqs;
   const dcI = s.dc ? ((dernierEtat && dernierEtat.datacenters) || []).find(x => x.cle === s.dc) : null;
   // où est le site : son adresse si on l'a donnée, et le bouton pour la donner ou la corriger
   const ou = window.PhareAccueil && window.PhareAccueil.ouEst ? window.PhareAccueil.ouEst(membres[0]) : null;
@@ -6267,6 +6388,18 @@ function rendrePlanSite() {
   $('#planRenommer').hidden = planBatiment; $('#planOublier').hidden = planBatiment;
   $('#planRelever').textContent = planBatiment ? 'Relever le bâtiment' : 'Relever ce site';
   $('#planRelever').hidden = !!s.dc;   // un datacenter n'a pas de réseau à lui à relever
+  // (ADRIA) bascule vue physique (un appareil = une ligne) / vue logique (une ligne par adresse)
+  let btPhys = document.getElementById('planPhysique');
+  if (!btPhys && $('#planRelever')) {
+    btPhys = document.createElement('button'); btPhys.type = 'button'; btPhys.className = 'au-voir'; btPhys.id = 'planPhysique';
+    $('#planRelever').before(btPhys);
+    btPhys.onclick = () => { planPhysique = !planPhysique; try { localStorage.setItem('phare.plan.physique', planPhysique ? '1' : '0'); } catch (e) { /* tant pis */ } rendrePlanSite(); };
+  }
+  if (btPhys) {
+    btPhys.textContent = planPhysique ? 'Vue logique' : 'Vue physique';
+    btPhys.title = planPhysique ? 'Vue physique affichée (un appareil = une ligne). Passer en vue logique : une ligne par adresse IP.' : 'Vue logique affichée (une ligne par adresse IP). Passer en vue physique : un appareil = une ligne.';
+    btPhys.hidden = !!s.dc;
+  }
   const ba = $('#planAdresse');
   if (ba) {
     ba.textContent = ou && ou.exact ? 'Modifier l’adresse' : 'Donner l’adresse';
@@ -6275,7 +6408,7 @@ function rendrePlanSite() {
   }
   const corps = $('#planCorps');
   // les voisins LLDP des switchs déjà lus : de quoi dire qui est branché sur qui
-  const details = new Map(); for (const [ip, c] of detailsSwitchCache) if (c && c.d) details.set(ip, c.d);
+  const details = fusionPlan.details;   // (ADRIA) vue physique : liens redirigés vers la ligne gardée
   // (lot 183) « Branchements » : qui est branché où, en arbre (branchements.js) — la vue d'origine reste celle par défaut
   const vueBr = !s.dc && !!window.PhareBranchements && vuePrefs('plan') === 'branchements';
   // (lot 251) « Hyperviseurs » : sur la page d'un datacenter, quelle VM tourne sur quel ESXi (hyperviseurs.js)
@@ -6731,12 +6864,201 @@ function selecteurPeriode(actuelle, surChangement) {
   return b;
 }
 
+/* (ADRIA, 23/12) L'ÉNERGIE d'une série de puissances [t, watts] : chaque intervalle entre deux mesures compte pour sa durée ; un trou
+   (plus de trois fois le pas habituel, 20 min au moins) n'est pas compté ; coupé à minuit, heure locale. Rend les kWh, par jour en
+   barres (posées à midi), le temps passé allumé et sa part entre 20 h et 7 h. */
+function energieDe(pw) {
+  const ec = pw.slice(1).map((p, k) => p[0] - pw[k][0]).sort((x, y) => x - y), trou = Math.max(1200, 3 * (ec.length ? ec[ec.length >> 1] : 0));
+  const minuit = (t, j) => { const d = new Date(t * 1000); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + j); return d.getTime() / 1000; };
+  const parJour = new Map(), r = { kwh: 0, marche: 0, nuit: 0, duree: 0 };
+  for (let k = 1; k < pw.length; k++) {
+    let a = pw[k - 1][0]; const fin = pw[k][0], kw = (pw[k][1] + pw[k - 1][1]) / 2000; if (fin <= a || fin - a > trou) continue;
+    r.duree += fin - a;
+    if (pw[k - 1][1] > 0) { const h = new Date((a + fin) * 500).getHours(); r.marche += fin - a; if (h >= 20 || h < 7) r.nuit += fin - a; }
+    while (a < fin) { const b = Math.min(fin, minuit(a, 1)), e = kw * (b - a) / 3600, c = minuit(a, 0); parJour.set(c, (parJour.get(c) || 0) + e); r.kwh += e; a = b; }
+  }
+  const js = [...parJour.entries()].sort((x, y) => x[0] - y[0]);
+  r.barres = js.map(([c, v]) => [c + 43200, Math.round(v * 10) / 10]);
+  r.aujourdhui = js.length > 0 && js[js.length - 1][0] === minuit(Date.now() / 1000, 0);
+  r.moy = pw.length ? pw.reduce((s, p) => s + p[1], 0) / pw.length : 0; r.max = pw.reduce((s, p) => Math.max(s, p[1]), 0);
+  return r;
+}
+
 /* Historique d'une machine. Colonnes du serveur :
    0 t · 1 mémoire% · 2 processeur% · 3 remplissage du volume le plus plein%
    4 lettre du volume · 5 ports actifs · 6 uptime
    7 batterie% · 8 autonomie min · 9 charge sortie% · 10 sur batterie 0/1
    11 tension d'entrée V · 12 température batterie °C */
 let periodeHote = 'jour';
+
+/* (ADRIA, 16/12, « sur les imprimantes, des graphs d'impression par personne qui imprime ») Les impressions d'une imprimante,
+   par personne : le serveur d'impression (SRV-IMPRESSION, journal PrintService, événement 307) les envoie à Phare, qui les cumule
+   par jour, par file et par personne (Impressions.ps1) — ni titre de document, ni poste, ni heure. Une barre par jour (par
+   mois sur un an) empilée par personne : les cinq qui impriment le plus en couleur, les autres en gris ; au survol, le détail
+   du jour. Puis le classement, chiffré : il tient lieu de tableau (et de relais pour qui ne distingue pas les couleurs). La
+   couleur suit la PERSONNE, pas son rang : changer de période ne repeint pas celles qui restent dans les cinq. Connecté
+   seulement — ce sont des données sur des personnes. */
+let periodeImpr = 'mois';
+const PERIODES_IMPR = [{ cle: 'semaine', nom: '7 jours' }, { cle: 'mois', nom: '30 jours' }, { cle: 'an', nom: '1 an' }];
+const couleursImpr = new Map();   // ip -> Map(personne -> 1..5)
+const imprPlusOuverts = new Set();   // les fiches dont « Voir les autres personnes » est ouvert
+async function rendreImpressions(sec, m, periode) {
+  let d = null;
+  try {
+    const r = await fetch('/api/impressions?ip=' + encodeURIComponent(m.ip) + '&periode=' + encodeURIComponent(periode), { cache: 'no-store' });
+    if (r.ok) d = await r.json();
+  } catch { d = null; }
+  if (!d || !d.trouve) { sec.hidden = true; return; }
+  sec.textContent = ''; sec.hidden = false;
+  const h3 = elt('h3'); h3.append(elt('span', null, 'Impressions par personne'));
+  const per = elt('div', 'fc-periodes'); per.setAttribute('role', 'group'); per.setAttribute('aria-label', 'Période affichée');
+  for (const p of PERIODES_IMPR) {
+    const b = elt('button', 'fp-btn fp-btn-petit', p.nom); b.type = 'button'; b.setAttribute('aria-pressed', String(p.cle === periode));
+    b.onclick = () => { periodeImpr = p.cle; sec.dataset.lu = String(Date.now()); rendreImpressions(sec, m, p.cle); };
+    per.append(b);
+  }
+  h3.append(per); sec.append(h3);
+  const pers = d.personnes || [], paquets = d.paquets || [], tot = d.total || { pages: 0, travaux: 0 }, files = d.files || [], serveurs = d.serveurs || [];
+  // d'où ça vient ; un serveur qui n'envoie plus depuis plus d'une heure se voit
+  const recu = d.recuLe ? new Date(d.recuLe) : null, vieux = !!(recu && Date.now() - recu.getTime() > 3600000);
+  sec.append(elt('p', 'impr-source' + (vieux ? ' impr-vieux' : ''),
+    (files.length > 1 ? 'Files ' : 'File ') + files.map(f => '« ' + f + ' »').join(', ') + (serveurs.length ? ' sur ' + serveurs.join(', ') : '')
+    + (recu ? (vieux ? ' · ⚠ dernier envoi reçu' : ' · reçu') + horodateCourt(d.recuLe) + (vieux ? ', le serveur n’envoie plus' : '') : '')));
+  const parMois = periode === 'an';
+  if (!tot.pages) {
+    const v = elt('div', 'fp-vide'); v.append(elt('b', null, 'Aucune impression sur la période'));
+    v.append(elt('span', null, 'Les impressions arrivent du serveur d’impression toutes les 15 minutes.'));
+    sec.append(v); return;
+  }
+  const s = (n, un, plusieurs) => fmtNb(n) + ' ' + (n > 1 ? plusieurs : un);
+  // les couleurs : les cinq premiers gardent celle qu'ils avaient ; un nouveau venu prend une place libre
+  const slots = couleursImpr.get(m.ip) || new Map(); couleursImpr.set(m.ip, slots);
+  const top = pers.slice(0, 5).map(p => p.u);
+  for (const u of [...slots.keys()]) if (!top.includes(u)) slots.delete(u);
+  const pris = new Set(slots.values());
+  for (const u of top) if (!slots.has(u)) for (let k = 1; k <= 5; k++) if (!pris.has(k)) { slots.set(u, k); pris.add(k); break; }
+  const couleur = (u) => (u && slots.has(u) ? 'var(--impr-' + slots.get(u) + ')' : 'var(--impr-autres)');
+  const pastille = (c) => { const i = elt('i'); i.style.background = c; i.setAttribute('aria-hidden', 'true'); return i; };
+  const valeurDe = new Map(pers.map(p => [p.u, p.valeurs || []]));
+  const totaux = paquets.map((_, i) => pers.reduce((a, p) => a + (+(p.valeurs || [])[i] || 0), 0));
+
+  // ---- les chiffres de la période, en tête
+  const actifs = totaux.filter(v => v > 0).length;
+  const moy = actifs ? tot.pages / actifs : 0;
+  const iPic = totaux.reduce((b, v, i) => (v > totaux[b] ? i : b), 0);
+  const chiffres = elt('div', 'impr-chiffres');
+  const chiffre = (lib, val, sous) => { const c = elt('div', 'impr-chiffre'); c.append(elt('span', null, lib), elt('strong', null, val)); if (sous) c.append(elt('small', null, sous)); chiffres.append(c); };
+  chiffre('Pages', fmtNb(tot.pages), (tot.travaux ? (Math.round(tot.pages / tot.travaux * 10) / 10).toLocaleString('fr-FR') + ' par impression' : ''));
+  chiffre('Impressions', fmtNb(tot.travaux));
+  chiffre('Personnes', fmtNb(pers.length), pers.length > 1 ? Math.round(pers[0].pages / tot.pages * 100) + ' % pour la 1re' : '');
+  chiffre(parMois ? 'Moyenne par mois' : 'Moyenne par jour', fmtNb(Math.round(moy)), s(actifs, parMois ? 'mois' : 'jour imprimé', parMois ? 'mois' : 'jours imprimés'));
+  chiffre(parMois ? 'Mois le plus chargé' : 'Jour le plus chargé', s(totaux[iPic], 'page', 'pages'), paquets[iPic] ? paquets[iPic].lib : '');
+  sec.append(chiffres);
+
+  // ---- le graphique : une barre par jour (par mois sur un an), empilée du premier du classement (en bas) aux autres
+  const tete = elt('div', 'impr-tete-graphe');
+  tete.append(elt('b', null, parMois ? 'Pages par mois' : 'Pages par jour'));
+  const leg = elt('div', 'impr-legende');
+  const graphe = elt('div', 'impr-graphe'); graphe.setAttribute('role', 'img');
+  graphe.setAttribute('aria-label', 'Pages imprimées par ' + (parMois ? 'mois' : 'jour') + ' et par personne ; les chiffres sont dans le classement qui suit');
+  // le survol d'une personne (légende ou classement) fait ressortir ses parts : les autres pâlissent
+  const focaliser = (u) => {
+    graphe.classList.toggle('impr-focus', !!u);
+    for (const sg of graphe.querySelectorAll('.impr-seg')) sg.classList.toggle('impr-terne', !!u && sg.dataset.u !== u);
+  };
+  for (const u of top) {
+    const l = elt('span', 'impr-leg'); l.append(pastille(couleur(u)), document.createTextNode(u));
+    l.onmouseenter = () => focaliser(u); l.onmouseleave = () => focaliser('');
+    leg.append(l);
+  }
+  if (pers.length > 5) { const l = elt('span', 'impr-leg'); l.append(pastille('var(--impr-autres)'), document.createTextNode(s(pers.length - 5, 'autre', 'autres'))); leg.append(l); }
+  tete.append(leg); sec.append(tete);
+  // une graduation au plus près du plus haut (1 085 -> 1 200, pas 2 000)
+  const mx = Math.max(1, ...totaux);
+  const p10 = Math.pow(10, Math.floor(Math.log10(mx)));
+  const haut = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(k => k * p10).find(v => v >= mx) || 10 * p10;
+  const HAUTEUR = 170;
+  const axe = elt('div', 'impr-axe'); axe.setAttribute('aria-hidden', 'true');
+  axe.append(elt('span', null, fmtNb(haut)), elt('span', null, fmtNb(haut / 2)), elt('span', null, '0'));
+  const zone = elt('div', 'impr-zone');
+  const bulle = elt('div', 'fc-bulle impr-bulle'); bulle.hidden = true;
+  const aujourdhui = new Date(); const cleAuj = parMois ? '' : aujourdhui.getFullYear() + '-' + String(aujourdhui.getMonth() + 1).padStart(2, '0') + '-' + String(aujourdhui.getDate()).padStart(2, '0');
+  paquets.forEach((pq, i) => {
+    const col = elt('div', 'impr-col');
+    // les week-ends, en fond : on comprend pourquoi la barre manque
+    if (!parMois) { const j = new Date(pq.cle + 'T12:00:00').getDay(); if (j === 0 || j === 6) col.classList.add('impr-we'); if (pq.cle === cleAuj) col.classList.add('impr-auj'); }
+    const segs = top.map(u => [u, +(valeurDe.get(u)[i]) || 0]);
+    const autres = totaux[i] - segs.reduce((a, x) => a + x[1], 0);
+    if (autres > 0) segs.push(['', autres]);
+    if (totaux[i] > 0) {
+      const pile = elt('div', 'impr-pile'); pile.style.height = (totaux[i] / haut * 100) + '%';
+      // une part de moins de 3 px rejoint « les autres » au dessin (pas de fines rayures) ; la bulle garde le détail exact
+      let gris = 0; const dessin = [];
+      for (const [u, v] of segs) { if (!v) continue; if (u && v / haut * HAUTEUR < 3) gris += v; else if (!u) gris += v; else dessin.push([u, v]); }
+      if (gris > 0) dessin.push(['', gris]);
+      for (const [u, v] of dessin) { const sg = elt('div', 'impr-seg'); sg.dataset.u = u; sg.style.flexGrow = String(v); sg.style.background = couleur(u); pile.append(sg); }
+      col.append(pile);
+    }
+    col.onmouseenter = () => {
+      bulle.textContent = '';
+      bulle.append(elt('b', null, pq.lib + ' : ' + (totaux[i] ? s(totaux[i], 'page', 'pages') : 'aucune impression')));
+      for (const [u, v] of segs) { if (!v) continue; const l = elt('span'); l.append(pastille(couleur(u)), document.createTextNode((u || 'les autres') + ' : ' + fmtNb(v))); bulle.append(l); }
+      bulle.hidden = false;
+      const centre = col.offsetLeft + col.offsetWidth / 2, demi = bulle.offsetWidth / 2;
+      bulle.style.left = Math.max(demi, Math.min(zone.clientWidth - demi, centre)) + 'px';
+    };
+    col.onmouseleave = () => { bulle.hidden = true; };
+    zone.append(col);
+  });
+  // la moyenne des jours (des mois) imprimés, en pointillé
+  if (actifs >= 3 && moy > 0) {
+    const ligne = elt('div', 'impr-moy'); ligne.style.bottom = (moy / haut * 100) + '%'; ligne.setAttribute('aria-hidden', 'true');
+    ligne.append(elt('span', null, 'moy. ' + fmtNb(Math.round(moy))));
+    zone.append(ligne);
+  }
+  zone.append(bulle);
+  // les dates sous l'axe : toutes sur 7 jours et sur un an, une sur cinq sur 30 jours (et la dernière)
+  const xs = elt('div', 'impr-x'); xs.setAttribute('aria-hidden', 'true');
+  paquets.forEach((pq, i) => {
+    const montre = paquets.length <= 12 || (paquets.length - 1 - i) % 5 === 0;
+    const sp = elt('span', pq.cle === cleAuj ? 'impr-x-auj' : null, montre ? (parMois || paquets.length <= 7 ? pq.lib : pq.lib.replace(/^\S+\s/, '')) : '');
+    xs.append(sp);
+  });
+  graphe.append(axe, zone, xs); sec.append(graphe);
+
+  // ---- le classement : les dix premiers, le reste dépliable (il tient lieu de tableau des chiffres)
+  sec.append(elt('div', 'impr-tete-graphe impr-tete-classement', null));
+  sec.lastChild.append(elt('b', null, 'Classement'), elt('span', 'impr-tete-note', 'pages sur la période'));
+  const maxP = Math.max(1, +pers[0].pages || 0);
+  const ligne = (p, rang) => {
+    const li = elt('li', 'impr-ligne' + (slots.has(p.u) ? ' impr-top' : ''));
+    const part = Math.round(p.pages / tot.pages * 100);
+    const corps = elt('div', 'impr-corps');
+    const l1 = elt('div', 'impr-l1'); l1.append(pastille(couleur(p.u)), elt('span', 'impr-nom', p.u));
+    const val = elt('span', 'impr-val'); val.append(elt('b', null, fmtNb(p.pages)), document.createTextNode(p.pages > 1 ? ' pages' : ' page')); l1.append(val);
+    const l2 = elt('div', 'impr-l2');
+    const piste = elt('span', 'impr-piste'), barre = elt('span', 'impr-barre');
+    barre.style.width = Math.max(1.5, p.pages / maxP * 100) + '%'; barre.style.background = couleur(p.u); piste.append(barre); piste.setAttribute('aria-hidden', 'true');
+    l2.append(piste, elt('span', 'impr-detail', part + ' % · ' + s(p.travaux, 'impression', 'impressions')));
+    corps.append(l1, l2);
+    li.append(elt('span', 'impr-rang', String(rang)), corps);
+    li.title = p.u + ' : ' + s(p.pages, 'page', 'pages') + ' en ' + s(p.travaux, 'impression', 'impressions') + ', ' + part + ' % des pages de la période';
+    if (slots.has(p.u)) { li.onmouseenter = () => focaliser(p.u); li.onmouseleave = () => focaliser(''); }
+    return li;
+  };
+  const ol = elt('ol', 'impr-classement'); ol.setAttribute('aria-label', 'Classement des personnes par pages imprimées');
+  pers.slice(0, 10).forEach((p, k) => ol.append(ligne(p, k + 1)));
+  sec.append(ol);
+  if (pers.length > 10) {
+    const reste = pers.slice(10), pgs = reste.reduce((a, p) => a + (+p.pages || 0), 0);
+    const det = elt('details', 'impr-plus'); det.open = imprPlusOuverts.has(m.ip);
+    det.ontoggle = () => { if (det.open) imprPlusOuverts.add(m.ip); else imprPlusOuverts.delete(m.ip); };
+    det.append(elt('summary', null, 'Voir les ' + s(reste.length, 'autre personne', 'autres personnes') + ' (' + s(pgs, 'page', 'pages') + ')'));
+    const ol2 = elt('ol', 'impr-classement'); ol2.start = 11;
+    reste.forEach((p, k) => ol2.append(ligne(p, k + 11)));
+    det.append(ol2); sec.append(det);
+  }
+}
 /* (lot 120, « je préfère l'aspect de la nouvelle interface, avec la mesure du débit et tout ») La carte « Mesures » de la
    fiche, comme celle de la nouvelle interface : les périodes en haut à droite, des courbes REGROUPÉES (débit entrant et
    sortant sur un même tracé, en Mb/s ; mémoire et processeur ensemble ; chaque disque), un fondu sous la première, la
@@ -6822,11 +7144,34 @@ async function rendreHistoriqueHote(conteneur, m, periode) {
   // (lot 140) chacun seul, à ajouter : suivre le processeur sans que la mémoire, toujours haute, le cache
   ajout('cpu', 'Processeur', [{ nom: 'processeur', couleur: 'var(--courbe-2)', points: serie(2) }], ' %', 100, false);
   ajout('memoire', 'Mémoire', [{ nom: 'mémoire', couleur: 'var(--courbe-1)', points: serie(1) }], ' %', 100, false);
+  // (ADRIA, 23/12, « pour le SRV-GPU, les graphiques de la charge de la carte graphique ») colonnes 40 à 45 : la charge est la moyenne
+  // des 5 minutes entre deux lectures, la pointe son maximum ; avec plusieurs cartes, la charge de chacune à part
+  ajout('gpu', 'Carte graphique', [{ nom: 'charge', couleur: 'var(--courbe-1)', points: serie(40) }, { nom: 'pointe', couleur: 'var(--courbe-2)', points: serie(41) }, { nom: 'mémoire vidéo', couleur: 'var(--courbe-3)', points: serie(42) }], ' %', 100);
+  const cartesG = new Map();
+  for (const p of pts) if (p[45]) for (const x of String(p[45]).split('|')) { const [n, v] = x.split('='); if (!n || v === '' || isNaN(+v)) continue; if (!cartesG.has(n)) cartesG.set(n, []); cartesG.get(n).push([+p[0], +v]); }
+  if (cartesG.size > 1) ajout('gpucartes', 'Charge de chaque carte graphique', [...cartesG.keys()].sort((x, y) => x - y).map((n, i) => ({ nom: 'carte ' + n, couleur: TEINTES_VOL[i % TEINTES_VOL.length], points: cartesG.get(n) })), ' %', 100);
+  ajout('gputemp', 'Carte graphique : température', [{ nom: 'température', couleur: 'var(--courbe-2)', points: serie(43) }], ' °C', null);
+  ajout('gpuwatts', 'Carte graphique : consommation', [{ nom: 'consommation', couleur: 'var(--courbe-3)', points: serie(44) }], ' W', null, !serie(48).length);
   if (lettres.length) ajout('disques', lettres.length > 1 ? 'Remplissage des disques' : 'Remplissage du disque ' + lettres[0] + ':', lettres.map((l, i) => ({ nom: l + ':', couleur: TEINTES_VOL[i % TEINTES_VOL.length], points: volumes.get(l) })), ' %', 100);
   // (lot 140) plusieurs volumes : chacun en plus, seul (un D: qui se remplit se lit mal parmi cinq courbes)
   if (lettres.length > 1) lettres.forEach((l, i) => ajout('disque-' + l.replace(/[^A-Za-z0-9]/g, c => '_' + c.charCodeAt(0).toString(16)), 'Disque ' + l + ':', [{ nom: l + ':', couleur: TEINTES_VOL[i % TEINTES_VOL.length], points: volumes.get(l) }], ' %', 100, false));
   ajout('debit', 'Débit de la liaison montante', [{ nom: 'entrant', couleur: 'var(--courbe-1)', points: serie(16, 1 / 1000) }, { nom: 'sortant', couleur: 'var(--courbe-3)', points: serie(17, 1 / 1000) }], ' Mb/s', null);
   const err = serie(18); ajout('erreurs', 'Erreurs d’entrée (tous ports)', [{ nom: 'erreurs', couleur: 'var(--trait-critique)', points: err }], '/h', null, err.some(p => p[1] > 0));
+  /* (ADRIA, 23/12, « un graphique pour chaque » serveur, puis « oui, l'estimation » pour les PC) la puissance MESURÉE (colonne 46 :
+     serveur physique, onduleur) ; à défaut l'ESTIMATION (48) : un PC d'après le ping, un serveur Linux dont on ne mesure que
+     le processeur (47) et la carte graphique (44), ou tout autre appareil compté dans le total du parc (« pourquoi je n'ai pas le
+     graphique dans les switchs ? » : boîtiers, ports branchés et PoE ; les autres, un forfait). L'énergie : energieDe. */
+  const mesureW = serie(46), estime = !mesureW.length, pw = estime ? serie(48) : mesureW, wCpu = estime ? serie(47) : [];
+  if (pw.length) {
+    const en = energieDe(pw), poste = estime && !wCpu.length, pc = /^(Poste|Machine) Windows$/.test(m.type || ''), nEcrans = ((m.glpi && m.glpi.ecrans) || []).length, direct = !((etatPcDirect(m) || { perime: true }).perime), heures = (s) => Math.round(s / 3600) + ' h', kwh = () => en.kwh >= .05 ? ' · ' + fmtMesure(en.kwh, ' kWh') : '';
+    ajout('puissance', serie(7).length ? 'Puissance fournie par l’onduleur' : (poste ? 'Consommation estimée' + (pc ? (direct ? ' (état envoyé par le PC)' : nEcrans ? ' (avec ' + nEcrans + ' écran' + (nEcrans > 1 ? 's' : '') + ')' : '') : (m.type === 'Equipement reseau' ? ' (boîtiers, ports branchés, PoE)' : (m.type === 'Borne Wi-Fi' ? '' : ' (forfait)'))) : (estime ? 'Consommation (total estimé)' : 'Consommation électrique')),
+      [{ nom: poste ? 'estimation' : (estime ? 'total estimé' : 'puissance'), couleur: 'var(--courbe-2)', points: pw }]
+        .concat(wCpu.length ? [{ nom: 'processeur', couleur: 'var(--courbe-1)', points: wCpu }, { nom: 'carte graphique', couleur: 'var(--courbe-3)', points: serie(44) }] : []), ' W', null, true,
+      { stats: () => poste && pc ? 'allumé ' + heures(en.marche) + (en.nuit >= 1800 ? ' (nuit : ' + heures(en.nuit) + ')' : '') + kwh()
+        : 'moy. ' + fmtMesure(en.moy, ' W') + ' · max ' + fmtMesure(en.max, ' W') + kwh() });
+    if (jours > 1 && en.barres.length) ajout('energie', 'Énergie par jour' + (estime ? ' (estimée)' : ''), [{ nom: en.aujourdhui ? 'aujourd’hui' : 'dernier jour', couleur: 'var(--courbe-3)', points: en.barres }], ' kWh', null, true,
+      { pas: 86400, stats: () => fmtMesure(en.kwh, ' kWh') + ' sur la période mesurée' });
+  }
   ajout('poe', 'Puissance PoE', [{ nom: 'PoE', couleur: 'var(--courbe-2)', points: serie(19) }], ' W', null);
   ajout('ports', (m.type === 'Equipement reseau' || m.type === 'Routeur') ? 'Ports actifs' : 'Interfaces réseau actives', [{ nom: 'ports', couleur: 'var(--courbe-1)', points: serie(5) }], '', null);
   // (lot 142, « pour les switchs il n'y a que 3 graphs possible ? ») un switch UniFi : ses clients (colonne 24) ; il écrit
@@ -7311,7 +7656,7 @@ let hoteCourant = null;
 const CATEGORIES = [
   'Serveur Windows', 'Serveur Linux', 'Poste Windows', 'Equipement reseau', 'Imprimante', 'Telephone IP',
   'NAS / stockage', 'Onduleur', 'Borne Wi-Fi', 'Base de donnees', 'Routeur', 'Pare-feu', 'Hyperviseur', 'Controleur de domaine', 'Serveur web',
-  'Interface de gestion', 'Automate GTC', 'Affichage dynamique', 'Alarme', 'Appel malade', 'Camera', 'Televiseur', 'Serveur telephonie', 'Terminal de paiement', 'Equipement metier', 'Hote Linux / SSH', 'Hote'
+  'Interface de gestion', 'Automate GTC', 'Affichage dynamique', 'Alarme', 'Appel malade', 'Camera', 'Televiseur', 'Serveur telephonie', 'Terminal de paiement', 'Passerelle LoRaWAN', 'Equipement metier', 'Hote Linux / SSH', 'Hote'
 ];
 /* (lot 167, 27/11) Les alertes d'une machine (par son adresse), d'après le dernier état reçu : un index refait seulement
    quand l'état change — la liste des machines le consulte pour chaque ligne dessinée. */
@@ -7741,6 +8086,7 @@ function rendreHoteDetail(m) {
   if (memeMachine) corps.style.minHeight = corps.offsetHeight + 'px'; else corps.style.minHeight = '';
   const ancienHisto = memeMachine ? corps.querySelector('.sd-histo') : null;
   const hautHisto = ancienHisto ? ancienHisto.offsetHeight : 0;
+  const ancienImpr = memeMachine ? corps.querySelector('.sd-impr') : null;   // (ADRIA, 16/12) impressions par personne
   corps.textContent = '';
   // une fiche qu'on ouvre se pose carte après carte ; un simple redessin, sans bouger
   clearTimeout(rendreHoteDetail.anim);
@@ -7851,13 +8197,12 @@ function rendreHoteDetail(m) {
   ident.append(ban);
   const dI = champs();
   if (m.nom && nomCourt(m) !== m.nom) champ(dI, 'Nom complet', m.nom, { mono: true });
-  champ(dI, 'Catégorie', beau(m.type || 'Hôte') + (m.typeManuel ? (m.typeSource === 'DTA 0008' ? ' (d’après le document d’adressage)' : ' (classée à la main)') : (m.typeSource ? ' (d’après ' + m.typeSource + ')' : '')));
+  champ(dI, 'Catégorie', beau(m.type || 'Hôte') + (m.typeManuel ? (m.typeSource === 'DTA 0008' ? ' (équipement déclaré)' : ' (classée à la main)') : (m.typeSource ? ' (d’après ' + m.typeSource + ')' : '')));   // (ADRIA) « équipement déclaré »
   // (lot 271) un routeur : TOUTES ses adresses — la ligne de l'onglet des routeurs (adresse partagée, adresses propres des routeurs,
   // Wi-Fi, voix), chacune avec son réseau et ce qu'elle répond ; un clic ouvre la sienne. Et les routeurs derrière une adresse partagée.
   const gR = familleDe(m.type) === 'routeurs' ? groupeRouteur(m, pairesRouteurs()) : null;
-  if (gR && (gR.lst.length || gR.derriere.length || gR.partagee)) {
-    const liste = elt('div', 'fp-adr');
-    const ligneAdr = (r, ip, vlan, etat, nomR) => {
+  // (ADRIA, fusion du 16/12) la ligne d'une adresse, sortie du bloc des routeurs : les serveurs rattachés s'en servent aussi
+  const ligneAdr = (r, ip, vlan, etat, nomR) => {
       const ici = ip === m.ip, b = elt(ici || !r ? 'div' : 'button', 'fp-adr-l' + (ici ? ' fp-adr-ici' : ''));
       if (!ici && r) { b.type = 'button'; b.onclick = () => ouvrirHote(r); }
       if (etat[0]) b.dataset.etat = etat[0];
@@ -7869,6 +8214,8 @@ function rendreHoteDetail(m) {
       if (ici) b.append(elt('span', 'fp-adr-note', 'cette fiche'));
       return b;
     };
+  if (gR && (gR.lst.length || gR.derriere.length || gR.partagee)) {
+    const liste = elt('div', 'fp-adr');
     const tete = gR.tete, libT = gR.partagee && !estIpTelephonie(tete.ip) && tete.reseau !== 'Wi-Fi' ? 'VLAN 1 · physique' : libelleTeteRouteur(tete, gR.lst, gR.derriere)[0];
     liste.append(ligneAdr(tete, tete.ip, libT, etatAdresseRouteur(tete)));
     for (const x of gR.lst) liste.append(ligneAdr(x.rec, x.ip, x.vlan, etatAdresseRouteur(x.rec)));
@@ -7877,6 +8224,19 @@ function rendreHoteDetail(m) {
     autres(gR.derriere, 'Routeurs derrière', 'VLAN 1 · physique');
     if (gR.partagee) autres([gR.partagee], 'Adresse partagée', 'VLAN 1 · partagée');
   }
+  // (ADRIA, fusion du 16/12) un serveur rattaché à d'autres adresses (pairesServeurs) : toutes sur sa fiche, un clic ouvre l'autre
+  if (!gR && familleDe(m.type) === 'serveurs') {
+    const PS = pairesServeurs();
+    let teteS = PS.extras.has(m.ip) ? m : null;
+    if (!teteS) for (const [ip, l] of PS.extras) if (l.some(x => x.ip === m.ip)) { teteS = machinesCache.find(x => x.ip === ip) || null; break; }
+    if (teteS) {
+      const lstS = PS.extras.get(teteS.ip) || [];
+      const listeS = elt('div', 'fp-adr');
+      listeS.append(ligneAdr(teteS, teteS.ip, PS.principale, etatAdresseRouteur(teteS)));
+      for (const x of lstS) listeS.append(ligneAdr(x.rec, x.ip, x.vlan, etatAdresseRouteur(x.rec)));
+      champ(dI, 'Adresses (' + (lstS.length + 1) + ')', listeS);
+    }
+  }
   // rôles documentés : ce que Phare ne peut pas deviner du réseau, le schéma le sait
   if ((m.roles || []).length) {
     const rd = elt('span', 'sd-svc');
@@ -7884,11 +8244,23 @@ function rendreHoteDetail(m) {
     rd.append(elt('small', 'fp-source', ' d’après le schéma réseau' + (m.nomDocumente ? ' — ' + m.nomDocumente : '') + (m.zoneDocumentee ? ' (' + m.zoneDocumentee + ')' : '')));
     champ(dI, 'Rôles', rd);
   }
+  if (m.forti) champ(dI, 'Borne FortiGate', [m.forti.nom, m.forti.connecte === false ? 'hors ligne pour le FortiGate' : '', m.forti.serie ? 'n° ' + m.forti.serie : '', m.forti.version, m.forti.clients != null ? m.forti.clients + ' client' + (m.forti.clients > 1 ? 's' : '') : '', m.forti.cpu != null ? 'processeur ' + m.forti.cpu + ' %' : '', m.forti.mem != null ? 'mémoire ' + m.forti.mem + ' %' : ''].filter(Boolean).join(' · '));   // (ADRIA) selon le contrôleur Wi-Fi du FortiGate
+  if (m.hoteVm) {   // (ADRIA) l'hôte vu par le switch (là où elle tourne), sinon celui de l'inventaire GLPI
+    const nomH = (ip) => { const x = machinesCache.find(y => y.ip === ip) || {}; return String(x.nomAdressage || x.nom || '').replace(/\s*\(.*$/, '').split('.')[0] || ip; };
+    const hG = m.hoteVmGlpi && nomH(m.hoteVmGlpi).toLowerCase() !== nomH(m.hoteVm).toLowerCase() ? ' — GLPI la dit sur ' + nomH(m.hoteVmGlpi) + ' (inventaire plus ancien, migrée depuis ?)' : '';
+    champ(dI, 'Machine virtuelle', 'sur ' + nomH(m.hoteVm) + (m.hoteVmSource === 'prise' ? ' (d’après le switch : elle passe par une prise de cet hyperviseur)' + hG : ' (selon GLPI)'));
+  }
+  if (Array.isArray(m.vmsGlpi) && m.vmsGlpi.length) champ(dI, 'Machines virtuelles', m.vmsGlpi.length + ' selon GLPI : ' + m.vmsGlpi.map(v => v.nom).join(', '));   // (ADRIA)
+  // (ADRIA, modification locale) les autres cartes réseau branchées du serveur, chacune à sa prise
+  if (Array.isArray(m.cartesBranchees) && m.cartesBranchees.length) {
+    const origineC = { GLPI: 'selon GLPI', 'déduit': 'même carte physique', 'agrégat': 'agrégat LACP', VM: 'commutateur virtuel' };
+    champ(dI, 'Autres cartes réseau', m.cartesBranchees.map(c => String(c.switch || c.switchIp).split('.')[0] + ' ' + (typeof portCourt === 'function' ? portCourt(c.port) : c.port) + (c.vlan ? ' (VLAN ' + c.vlan + ')' : '') + (c.agregat ? ' [' + c.agregat + ']' : '') + ' — ' + (origineC[c.origine] || c.origine || '')).join(' · '));   // eslint-disable-line no-undef
+  }
   if (m.noteDocumentee) champ(dI, 'Note du schéma', m.noteDocumentee);
   // (lot 105) ce qu'en dit le document d'adressage DTA 0008 (repris seulement quand il concorde avec ce que Phare voit)
   if (m.nomAdressage || m.noteAdressage) {
-    champ(dI, 'Document d’adressage', [m.nomAdressage || '', m.noteAdressage && m.noteAdressage !== m.nomAdressage ? m.noteAdressage : ''].filter(Boolean).join(' — ')
-      + ' · DTA 0008' + (m.ligneAdressage ? ', ligne ' + String(m.ligneAdressage).replace(/^L/, '') : ''));
+    champ(dI, 'Équipement déclaré', [m.nomAdressage || '', m.noteAdressage && m.noteAdressage !== m.nomAdressage ? m.noteAdressage : ''].filter(Boolean).join(' — ')
+      + (m.ligneAdressage ? ' · ligne ' + String(m.ligneAdressage).replace(/^L/, '') : ''));
   }
   // (lot 95) le site, et — quand Phare en a le plan — le chemin vers la vue du bâtiment, cette machine en évidence
   const sBat = siteDeMachine(m);
@@ -7917,6 +8289,15 @@ function rendreHoteDetail(m) {
   const jauge = jaugeFiche;
   const go = (o) => Math.round(o / 1073741824 * 10) / 10;
   poserCarte(corps, (() => { const s = carteFiche(); blocImprimante(m, s, jauge); return s; })());
+  // (ADRIA, 16/12) une imprimante : ses impressions par personne (serveur d'impression) ; tracées il y a moins de cinq
+  // minutes, reprises telles quelles (le serveur d'impression envoie toutes les 15 min). Cachée tant que rien n'arrive.
+  if (m.type === 'Imprimante') {
+    if (ancienImpr && ancienImpr.dataset.ip === m.ip && Date.now() - (+ancienImpr.dataset.lu || 0) < 300000) corps.append(ancienImpr);
+    else {
+      const si = document.createElement('section'); si.className = 'sd-sec sd-impr'; si.dataset.ip = m.ip; si.dataset.lu = String(Date.now()); si.hidden = true;
+      corps.append(si); rendreImpressions(si, m, periodeImpr);
+    }
+  }
   poserCarte(corps, (() => { const s = carteFiche(); blocMateriel(m, s); return s; })());
   if (mt && mt.disponible) {
     const s = carteFiche('Métriques', document.createTextNode(m.mesureA ? 'mesuré' + horodateCourt(m.mesureA) : ''));
@@ -7927,6 +8308,8 @@ function rendreHoteDetail(m) {
       ['Uptime', upt],
       ['Machine', [mt.fabricant, mt.modele].filter(Boolean).join(' ')],
       ['Processeur', [mt.cpuNom, mt.nbCoeurs ? mt.nbCoeurs + ' cœurs' : ''].filter(Boolean).join(' · ')],
+      // (ADRIA, 23/12) la consommation du serveur entier, donnée par sa carte de gestion à Windows
+      ['Consommation', (mt.compteurs || []).filter(k => k.nom === 'Consommation' && k.valeur > 0).map(k => Math.round(k.valeur) + ' W (serveur entier)')[0] || (mt.consoEstimeeW ? 'environ ' + mt.consoEstimeeW + ' W, estimés (processeur mesuré : ' + mt.cpuWatts + ' W)' : '')],
       // (lot 71) la liaison avec l'agent : chiffrée (NSClient++ récent, TLS) ou en clair (agent 0.5)
       ['Agent', mt.source === 'agent' && mt.version ? mt.version + (mt.tls === true ? ' · liaison chiffrée (TLS)' : (mt.tls === false ? ' · liaison en clair' : '')) : ''],
       // (lot 72) un serveur Linux : ses ressources sont lues en SNMP (snmpd), il n'y a pas d'agent
@@ -7936,6 +8319,14 @@ function rendreHoteDetail(m) {
     s.append(dl2);
     if (mt.ramPct != null) s.append(jauge('Mémoire', mt.ramPct, alParType['ram'] || 'ok', mt.ramPct + ' % · ' + go(mt.ramUtiliseeOctets) + '/' + go(mt.ramTotaleOctets) + ' Go'));
     if (mt.cpuPct != null) s.append(jauge('Processeur', mt.cpuPct, alParType['cpu'] || 'ok', mt.cpuPct + ' %'));
+    // (ADRIA, 23/12) ses cartes graphiques : une carte à 100 % travaille, ce n'est pas une alerte — jauges toujours vertes
+    { const gs = [].concat(mt.gpus || []).filter(Boolean), goV = (x) => (x / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+      gs.forEach((g, i) => {
+        const n = gs.length > 1 ? ' ' + (i + 1) : '';
+        ligneInfo(dl2, 'Carte graphique' + n, [g.nom, g.tempC != null ? g.tempC + ' °C' : '', g.watts != null ? g.watts + ' W' + (g.wattsMax ? ' sur ' + g.wattsMax : '') : ''].filter(Boolean).join(' · '));
+        if (g.chargePct != null) s.append(jauge('Carte graphique' + n, g.chargePct, 'ok', g.chargePct + ' % en moyenne sur 5 min' + (g.chargeMaxPct != null ? ' · pointe ' + g.chargeMaxPct + ' %' : '')));
+        if (g.memPct != null) s.append(jauge('Mémoire vidéo' + n, g.memPct, 'ok', g.memPct + ' % · ' + goV(g.memUtiliseeMo) + '/' + goV(g.memTotaleMo) + ' Go'));
+      }); }
     for (const d of (mt.disques || [])) s.append(jauge('Disque ' + d.lettre, 100 - d.pctLibre, alParType['disque-' + d.lettre.replace(/[^A-Za-z0-9]/g, '')] || 'ok', d.pctLibre + ' % libres · ' + d.libreGo + '/' + d.tailleGo + ' Go'));
     blocServices(mt, s, jauge);
     corps.append(s);
@@ -7971,6 +8362,8 @@ function rendreHoteDetail(m) {
   // (lot 75) les conteneurs Docker du serveur qui héberge Phare
   const dk = dernierEtat && dernierEtat.conteneurs;
   if (dk && dk.ip === m.ip && Array.isArray(dk.liste) && dk.liste.length) corps.append(carteConteneurs(dk, alParType));
+  // (ADRIA) les tâches planifiées envoyées par le serveur (TachesServeurs.ps1)
+  if (m.tachesWin) corps.append(carteTachesServeur(m.tachesWin));
   // équipement réseau (SNMP)
   const sn = m.snmp;
   if (sn && sn.atteignable) {
@@ -7998,13 +8391,35 @@ function rendreHoteDetail(m) {
       if (o.chargePct != null) ligneInfo(dl4, 'Charge de la batterie', o.chargePct + ' %');
       if (o.autonomieMin != null) ligneInfo(dl4, 'Autonomie restante', o.autonomieMin + ' min');
       if (o.chargeSortiePct != null) ligneInfo(dl4, 'Charge en sortie', o.chargeSortiePct + ' %');
+      if (o.puissanceW != null) ligneInfo(dl4, 'Puissance fournie', o.puissanceW.toLocaleString('fr-FR') + ' W');
       if (o.tensionEntreeV != null) ligneInfo(dl4, 'Tension d\'entrée', o.tensionEntreeV + ' V');
       if (o.temperatureC != null) ligneInfo(dl4, 'Température batterie', o.temperatureC + ' °C');
       s.append(dl4);
     }
+    // (ADRIA, 09/12) passerelle LoRaWAN Multitech : ce que sa branche SNMP privée dit d'elle. La radio LoRa n'y
+    // figure pas ; l'heure, si : une passerelle sans mise à l'heure date mal ce qu'elle relaie.
+    if (sn.multitech) {
+      const x = sn.multitech;
+      const h5 = document.createElement('h3'); h5.textContent = 'Passerelle Multitech'; s.append(h5);
+      const dl5 = document.createElement('dl'); dl5.className = 'sd-infos';
+      ligneInfo(dl5, 'Modèle', x.modele || '—');
+      if (x.serie) ligneInfo(dl5, 'N° de série', x.serie);
+      if (x.firmware) ligneInfo(dl5, 'Firmware (mPower)', x.firmware);
+      if (x.sntpActif === false) ligneInfo(dl5, 'Mise à l’heure', 'DÉSACTIVÉE — l’horloge n’est plus remise à l’heure (Setup › Time Configuration)', 'critique');
+      else if (x.sntpActif === true) ligneInfo(dl5, 'Mise à l’heure', 'activée' + (x.sntpServeur ? ', ' + x.sntpServeur : '') + (x.sntpIntervalleMin ? ', toutes les ' + x.sntpIntervalleMin + ' min' : ''));
+      if (x.wanActif) ligneInfo(dl5, 'Sortie réseau', x.wanActif);
+      s.append(dl5);
+      const p5 = document.createElement('p'); p5.className = 'sd-pied';
+      p5.textContent = 'Le SNMP de la passerelle ne dit rien de la radio LoRa (messages reçus, signal des capteurs) : c’est le logiciel des capteurs qui le montre.';
+      s.append(p5);
+    }
     if (equipementReseau && (sn.ports || []).length) {
       const grille = document.createElement('div'); grille.className = 'ports-grille';
-      for (const pt of sn.ports) { const sp = document.createElement('span'); sp.className = 'port-case'; sp.dataset.up = pt.operUp ? '1' : '0'; sp.textContent = pt.index; sp.title = pt.nom + (pt.operUp ? ' : actif' : ' : inactif'); grille.append(sp); }
+      // (ADRIA, 23/12) le numéro écrit sur le switch (« 24 », « 2/24 » dans une pile), pas celui de l'interface ; « X » : ses
+      // prises 10 Gb/s, quand elles reprennent les mêmes numéros
+      const noms = sn.ports.map(pt => /(\d+)\/\d+\/(\d+)$/.exec(pt.nom || '')), pile = new Set(noms.map(x => x && x[1])).size > 1, pris = new Set();
+      const numero = sn.ports.map((pt, i) => { let n = noms[i] ? (pile ? noms[i][1] + '/' : '') + noms[i][2] : String(pt.index); if (pris.has(n)) n = 'X' + n; pris.add(n); return n; });
+      for (const [i, pt] of sn.ports.entries()) { const sp = document.createElement('span'); sp.className = 'port-case'; sp.dataset.up = pt.operUp ? '1' : '0'; sp.textContent = numero[i]; sp.title = pt.nom + (pt.operUp ? ' : actif' : ' : inactif'); grille.append(sp); }
       s.append(grille);
     }
     else if (!equipementReseau && (sn.ports || []).length) {
@@ -8054,7 +8469,7 @@ function rendreHoteDetail(m) {
     apresActionLocale();
   };
   fo.append(lc, sel);
-  if (m.typeManuel) fo.append(note(m.typeSource === 'DTA 0008' ? 'classé d’après le document d’adressage (DTA 0008)' : 'classé à la main'));
+  if (m.typeManuel) fo.append(note(m.typeSource === 'DTA 0008' ? 'classé d’après les équipements déclarés' : 'classé à la main'));
 
   // Renommer : beaucoup d'équipements n'ont aucune entrée DNS et remontent sans
   // nom — seul l'exploitant sait ce que c'est.
@@ -8576,6 +8991,21 @@ function boiteBranchement(m) {
 /* Le poste vu par l'agent GLPI (Glpi.ps1) : modèle, mémoire, processeur, et
    chaque volume en jauge avec son chiffrement. Ce sont les chiffres du dernier
    inventaire de l'agent, pas une mesure en direct : la date est écrite dessous. */
+/* (ADRIA, 23/12, « savoir si un PC est en veille ») l'état que le PC envoie lui-même (m.etatPc, EtatPostes.ps1), avec les mêmes règles
+   que Get-EtatPc : perime = il ne vaut plus, on ne sait que ce que dit le ping */
+function etatPcDirect(m) {
+  const e = m && m.etatPc, age = e ? (Date.now() - new Date(e.recu)) / 60000 : NaN; if (isNaN(age)) return null;
+  const veille = e.etat === 'veille', repond = m.etat !== 'injoignable';
+  return { veille, repond, age, allumes: e.allumes, ecrans: e.ecrans, dalles: e.dalles, depuis: e.depuis ? new Date(e.depuis) : null, perime: veille ? age > 10080 || (repond && !e.connectee && age > 12) : age > 12 };
+}
+function tuileEtatPc(m, tuile) {
+  const e = etatPcDirect(m); if (!e) return;
+  const quand = e.depuis && !isNaN(e.depuis) ? ' depuis ' + (e.depuis.toDateString() === new Date().toDateString() ? '' : 'le ' + e.depuis.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) + ' à ') + e.depuis.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+  if (e.perime) { if (e.repond) tuile('État', '—', 'plus de nouvelles du PC depuis ' + dureeCourte(e.age * 60), null, 'Le PC répond au ping, mais son script « Phare - état du PC » n’envoie plus rien'); return; }
+  if (!e.repond && !e.veille) return;   // éteint à l'instant : son dernier mot ne vaut plus
+  const n = e.ecrans || 0, ecrans = n ? n + ' écran' + (n > 1 ? 's' : '') + (e.dalles ? ' et celui du PC' : '') : (e.dalles ? 'écran du PC' : 'écran');
+  tuile('État', e.veille ? 'En veille' : 'Actif', e.veille ? quand.trim() : (e.allumes === false ? 'écrans éteints' + quand : e.allumes == null ? 'état des écrans inconnu' : ecrans + (n > 1 || (n && e.dalles) ? ' allumés' : ' allumé')), null, 'Envoyé par le PC lui-même, à chaque changement');
+}
 function cartePoste(m, corps) {
   const g = m.glpi;
   const base = (dernierEtat && dernierEtat.glpi && dernierEtat.glpi.url) ? String(dernierEtat.glpi.url).replace(/\/+$/, '') : '';
@@ -8613,6 +9043,12 @@ function cartePoste(m, corps) {
     const di = g.inventaire ? new Date(String(g.inventaire).replace(' ', 'T')) : null;
     tuile('Utilisateur', g.utilisateur, di && !isNaN(di) ? 'connecté à l’inventaire du ' + di.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'au dernier inventaire',
       null, 'La session ouverte quand l’agent GLPI a fait son inventaire — ce n’est pas une mesure en direct');
+  }
+  tuileEtatPc(m, tuile);
+  // (ADRIA, 23/12) les écrans de bureau reliés au PC, comptés dans sa consommation estimée
+  if ((g.ecrans || []).length) {
+    const par = new Map(); for (const e of g.ecrans) par.set(e || 'modèle inconnu', (par.get(e || 'modèle inconnu') || 0) + 1);
+    tuile(g.ecrans.length > 1 ? 'Écrans' : 'Écran', String(g.ecrans.length), [...par].map(([n, k]) => n + (k > 1 ? ' × ' + k : '')).join(', '), null, 'Les écrans branchés sur ce PC quand l’agent GLPI a fait son inventaire');
   }
   s.append(tuiles);
   // les logiciels à risque du poste (onglet Sécurité, 03/11)
@@ -8682,6 +9118,7 @@ function blocServices(mt, corps, jauge) {
     }
   }
   for (const k of (mt.compteurs || [])) {
+    if (k.nom === 'Consommation') continue;   // (ADRIA, 23/12) en watts : une ligne de la carte « Métriques », pas une jauge
     const niv = (k.seuilCritique != null && k.valeur >= k.seuilCritique) ? 'critique' : ((k.seuilAlerte != null && k.valeur >= k.seuilAlerte) ? 'alerte' : 'ok');
     corps.append(jauge(k.nom, k.unite === '%' ? k.valeur : 0, niv, k.valeur + (k.unite === '%' ? ' %' : ' ' + k.unite)));
   }
@@ -8767,6 +9204,65 @@ function carteConteneurs(dk, alParType) {
   const p = document.createElement('p'); p.className = 'sd-pied';
   p.textContent = 'Lus toutes les minutes sur le serveur (docker ps). Un conteneur arrêté n’alerte que si Phare l’avait vu en marche.' +
     (dk.versions && dk.versions.nRisque ? ' ' + dk.versions.nRisque + (dk.versions.nRisque > 1 ? ' versions à risque' : ' version à risque') + ' : détail dans Sécurité, onglet Conteneurs.' : '');
+  s.append(p);
+  return s;
+}
+/* (ADRIA, modification locale, 07/12/2026, « remonter s'il y a des tâches planifiées sur les serveurs, dire ce que c'est,
+   la dernière fois exécutée ») LES TÂCHES PLANIFIÉES d'un serveur Windows, envoyées toutes les 15 minutes par sa tâche
+   « Phare - tâches planifiées » (outils/taches-serveurs, TachesServeurs.ps1), sans celles de Windows (dossier \Microsoft\).
+   Les tâches en défaut d'abord. L'état est écrit en toutes lettres, la couleur ne fait que le redire : orange = en échec
+   ou en retard (une alerte est ouverte), gris = désactivée, ou un échec de plus de 30 jours (montré, sans alerte). */
+const RANG_TACHE_SRV = { critique: 0, alerte: 1, ok: 2, neutre: 3 };
+function niveauTacheServeur(t) {
+  if (t.probleme) return t.probleme.alerte ? 'alerte' : 'neutre';
+  return t.etat === 'Disabled' ? 'neutre' : 'ok';
+}
+function dateTacheServeur(s) {
+  if (!s) return '';
+  const d = new Date(s);
+  if (isNaN(d)) return String(s);
+  return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+function carteTachesServeur(tw) {
+  const liste = Array.isArray(tw.taches) ? tw.taches : [];
+  const lignes = liste.map(t => ({ t, niveau: niveauTacheServeur(t) })).sort((a, b) => (RANG_TACHE_SRV[a.niveau] - RANG_TACHE_SRV[b.niveau]) || String(a.t.nom).localeCompare(String(b.t.nom), 'fr'));
+  const enDefaut = lignes.filter(x => x.niveau === 'alerte').length, inactives = liste.filter(t => t.etat === 'Disabled').length;
+  const resume = liste.length ? [liste.length + (liste.length > 1 ? ' tâches' : ' tâche'), enDefaut ? enDefaut + ' en défaut' : '', inactives ? inactives + (inactives > 1 ? ' désactivées' : ' désactivée') : ''].filter(Boolean).join(' · ') + ' · ' : '';
+  const s = carteFiche('Tâches planifiées', document.createTextNode(resume + 'envoyées' + horodateCourt(tw.recuLe)));
+  if (tw.perime) {
+    const p = document.createElement('p'); p.className = 'sd-attente'; p.dataset.niveau = 'alerte';
+    p.textContent = 'Plus d’envoi de ce serveur depuis le ' + dateTacheServeur(tw.recuLe) + ' : cette liste n’est plus à jour (sa tâche « Phare - tâches planifiées » est-elle arrêtée ?).';
+    s.append(p);
+  }
+  if (!liste.length) {
+    const p = document.createElement('p'); p.className = 'sd-attente'; p.textContent = 'Aucune tâche planifiée en dehors de celles de Windows.';
+    s.append(p); return s;
+  }
+  const ul = document.createElement('ul'); ul.className = 'sd-conteneurs';
+  for (const { t, niveau } of lignes) {
+    const dossier = String(t.dossier || '').replace(/^\\+|\\+$/g, '');
+    const complet = (dossier ? '\\' + dossier + '\\' : '') + t.nom;
+    const li = document.createElement('li'); li.dataset.niveau = niveau;
+    li.title = [complet, t.description, t.action ? 'Lance : ' + t.action : '', t.compte ? 'Compte : ' + t.compte : '', t.auteur ? 'Créée par : ' + t.auteur : '', t.planif ? 'Quand : ' + t.planif : ''].filter(Boolean).join('\n');
+    const g = document.createElement('span'); g.className = 'cn-g'; g.textContent = GLYPHE_CONTENEUR[niveau]; g.setAttribute('aria-hidden', 'true');
+    const tx = document.createElement('div'); tx.className = 'cn-t';
+    const l1 = document.createElement('div'); l1.className = 'cn-l1';
+    const n = document.createElement('span'); n.className = 'cn-nom'; n.textContent = t.nom;
+    const q = document.createElement('span'); q.className = 'cn-image'; q.textContent = [dossier ? '\\' + dossier : '', t.planif].filter(Boolean).join(' · ');
+    l1.append(n, q);
+    const st = document.createElement('div'); st.className = 'cn-statut';
+    const prochaine = t.prochaine && t.etat !== 'Disabled' ? ' · prochaine le ' + dateTacheServeur(t.prochaine) : '';
+    if (t.probleme) st.textContent = (t.probleme.genre === 'retard' ? 'En retard : ' : '') + t.probleme.texte + (t.probleme.alerte ? '' : ' (il y a plus de 30 jours, sans alerte)') + prochaine;
+    else if (t.etat === 'Disabled') st.textContent = 'Désactivée' + (t.derniere ? ' · dernière exécution le ' + dateTacheServeur(t.derniere) + (t.texteResultat ? ' : ' + t.texteResultat : '') : '');
+    else if (t.etat === 'Running') st.textContent = 'En cours d’exécution' + (t.derniere ? ' depuis le ' + dateTacheServeur(t.derniere) : '');
+    else st.textContent = (t.derniere ? 'Dernière exécution le ' + dateTacheServeur(t.derniere) + (t.texteResultat ? ' : ' + t.texteResultat : '') : 'Jamais lancée') + prochaine;
+    tx.append(l1, st);
+    if (t.description) { const dsc = document.createElement('div'); dsc.className = 'cn-image'; dsc.textContent = t.description.length > 160 ? t.description.slice(0, 159) + '…' : t.description; tx.append(dsc); }
+    li.append(g, tx); ul.append(li);
+  }
+  s.append(ul);
+  const p = document.createElement('p'); p.className = 'sd-pied';
+  p.textContent = 'Envoyées toutes les 15 minutes par le serveur (sans les tâches de Windows). Une tâche en échec ou en retard ouvre une alerte ; un échec de plus de 30 jours se montre sans alerter. Survolez une tâche pour voir ce qu’elle lance et sous quel compte.';
   s.append(p);
   return s;
 }
@@ -9610,6 +10106,7 @@ const SORTES_NOTIF = [
   { cle: 'services', groupe: 'Serveurs et postes', nom: 'Service arrêté ou port hors schéma', sortes: ['service'], machine: true },
   { cle: 'pagesweb', groupe: 'Serveurs et postes', nom: 'Page web qui ne répond plus', sortes: ['page-web'], machine: true },   // (lot 280)
   { cle: 'support', groupe: 'Serveurs et postes', nom: 'Système hors support', sortes: ['hors-support'], machine: true },
+  { cle: 'taches', groupe: 'Serveurs et postes', nom: 'Tâche planifiée en échec ou en retard', sortes: ['tache-', 'taches-'], machine: true },   // (ADRIA)
   { cle: 'onduleurs', groupe: 'Matériel', nom: 'Onduleur (sur batterie, autonomie, charge)', sortes: ['onduleur-'] },
   { cle: 'imprimantes', groupe: 'Matériel', nom: 'Imprimante : consommable ou panne (papier…)', sortes: ['conso', 'impr-'] },
   { cle: 'securite', groupe: 'Sécurité', nom: 'Sécurité : agent NSClient++ ancien, SNMP par défaut, service en clair, MAC suspecte…', sortes: ['suspect-'], machine: true },
@@ -10792,6 +11289,7 @@ function rendre(etat) {
   if (!$('#vueEnsemble').hidden && (!rendre.tendancesA || Date.now() - rendre.tendancesA > 120000)) {
     rendre.tendancesA = Date.now();
     rendreTendances(periodeParc);
+    if (window.PhareConso) window.PhareConso.rendre(etat);   // (ADRIA, 23/12) la consommation du parc
   }
 
   dernierEtat = etat;

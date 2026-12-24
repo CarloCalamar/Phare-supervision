@@ -77,7 +77,12 @@ function Get-ControlesConteneurs {
     $noms = @{}
     foreach ($c in @($Etat.liste)) {
         $noms[[string]$c.nom] = $c
-        if ($c.etat -eq 'running') { $Vus[[string]$c.nom] = $Maintenant.ToString('o') }
+        # (ADRIA, modification locale) un conteneur PASSAGER n'est pas retenu : lancé à la main sans nom — Docker lui en tire un
+        # au hasard, « adjectif_nom » (goofy_satoshi, magical_gagarin) — et hors docker-compose : un « docker run --rm » de test
+        # ou de maintenance. Sa fin n'est pas une panne (trois « a disparu » le 07/12, pour des vérifications de syntaxe).
+        $projC = ''; try { $projC = [string]$c.projet } catch {}
+        $passager = ([string]$c.nom -cmatch '^[a-z]+_[a-z]+\d?$') -and -not $projC
+        if ($c.etat -eq 'running' -and -not $passager) { $Vus[[string]$c.nom] = $Maintenant.ToString('o') }
     }
     $oubli = $script:CONTENEURS_OUBLI_JOURS
     foreach ($c in @($Etat.liste)) {

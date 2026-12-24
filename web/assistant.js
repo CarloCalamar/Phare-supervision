@@ -3,7 +3,8 @@
    choisie (étapes à gauche, comme les Réglages). Tant que le serveur dit « necessaire », une couche plein écran recouvre
    la page : le CODE d'installation (affiché dans la console de Phare seulement), puis les étapes, puis « Terminer » —
    Phare enregistre (moteur/Installation.ps1), redémarre et lance son premier relevé.
-   Et (« si la télé change d'IP, je peux le régler depuis l'interface web ? ») Réglages › Télé : les adresses des télés. */
+   Et (« si la télé change d'IP, je peux le régler depuis l'interface web ? ») Réglages › Télé : les adresses des télés.
+   (ADRIA, 23/12) Et les ronds qu'elles affichent. */
 (() => {
   const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
   const api = async (url, corps) => {
@@ -355,6 +356,7 @@
     const box = document.getElementById('teleAcces'); if (!box) return;
     const r = await api('/api/tele-acces');
     box.textContent = '';
+    lireRondsTele(r);
     if (!r.ok) { box.append(el('p', 'maint-aide', r.code === 401 ? 'Connectez-vous pour régler les télés.' : 'Réglage indisponible.')); return; }
     const j = r.j, adresses = [].concat(j.adresses || []), conf = [].concat(j.depuisConfig || []);
     if (!j.protegee) box.append(el('p', 'tl-ac-note', 'La lecture n’est pas protégée : tout le monde voit Phare sans se connecter, les télés comprises. Ce réglage ne sert que si la connexion est exigée pour lire.'));
@@ -384,6 +386,104 @@
       box.append(ud);
     }
     if (typeof rgEtat === 'function') rgEtat('tele', dem.length ? dem.length + ' demande' + (dem.length > 1 ? 's' : '') + ' d’accès' : (adresses.length + conf.length) + ' autorisée' + (adresses.length + conf.length > 1 ? 's' : ''), dem.length ? 'alerte' : '');   // eslint-disable-line no-undef
+  }
+  /* (ADRIA, 23/12, « dans les réglages de la télé, faudrait qu'on puisse choisir les petits ronds qu'on souhaite voir apparaître, si je
+     veux rajouter ou enlever les switchs par exemple ») les ronds affichés, dans l'ordre — ✕ retire, ⠿ déplace (à la souris, ou aux
+     flèches gauche et droite), comme sur l'accueil —, et dessous tout ce qui peut en être un : un clic l'ajoute ou le retire. Sans
+     choix, la télé montre ceux d'avant ; le premier geste part de ceux-là. */
+  let choixRonds = null, fileRonds = Promise.resolve(), attenteRonds = 0;   // choixRonds : null, pas encore lu ; [], choix automatique
+  const ronds = () => (window.PhareAccueil && window.PhareAccueil.rondsTele) || null;
+  const etatMur = () => { const e = typeof dernierEtat !== 'undefined' ? dernierEtat : null; return e && window.PhareTele && window.PhareTele.pourLeMur ? window.PhareTele.pourLeMur(e) : e; };   // eslint-disable-line no-undef
+  function lireRondsTele(r) {
+    const bloc = document.getElementById('teleRondsBloc'); if (!bloc) return;
+    bloc.hidden = !r.ok || !Array.isArray(r.j.ronds) || !ronds();   // (pas connecté, ou un serveur d'avant : rien à régler)
+    if (bloc.hidden || attenteRonds) return;
+    choixRonds = r.j.ronds;
+    dessinerPaysageTele(r.j.paysage);
+    // (relu toutes les minutes : pas pendant qu'on s'en sert, le clavier perdrait sa place)
+    if (!bloc.contains(document.activeElement) && !bloc.querySelector('.re-glisse')) dessinerRondsTele();
+  }
+  // (ADRIA, 23/12) le paysage de la télé : un clic l'enregistre, elle suit au prochain état
+  function dessinerPaysageTele(actuel, message, etatMsg) {
+    const bloc = document.getElementById('telePaysageBloc'), box = document.getElementById('telePaysage'); if (!box) return;
+    bloc.hidden = !actuel; if (!actuel) return;
+    const avait = box.contains(document.activeElement) ? document.activeElement.dataset.paysage : '';
+    const g = el('div', 'tl-pg'); g.setAttribute('role', 'group'); g.setAttribute('aria-labelledby', 'telePaysageTitre');
+    for (const [cle, nom, aide] of [['littoral', 'Littoral', 'dessiné, en aplats'], ['panorama', 'Panorama', 'une image par moment']]) {
+      const b = el('button', 'tl-rd-puce'), la = cle === actuel; b.type = 'button'; b.dataset.paysage = cle; b.setAttribute('aria-pressed', String(la));
+      const signe = el('i', null, la ? '✓' : ''); signe.setAttribute('aria-hidden', 'true'); b.append(signe, el('span', null, nom), el('small', null, aide));
+      b.onclick = async () => {
+        if (la) return;
+        dessinerPaysageTele(cle, 'Enregistrement…');
+        const p = await api('/api/tele-acces', { paysage: cle }).catch(() => ({ ok: false, j: {} }));
+        if (p.ok && p.j.paysage) dessinerPaysageTele(p.j.paysage, '✓ Enregistré : la télé suit dans quelques secondes.', 'ok');
+        else dessinerPaysageTele(actuel, p.code === 401 ? 'Connectez-vous pour régler les télés.' : (p.j.erreur || 'Phare n’a pas enregistré ce changement.'), 'critique');
+      };
+      g.append(b);
+    }
+    const msg = el('span', 'tl-rd-msg', message || ''); msg.setAttribute('role', 'status'); msg.dataset.etat = etatMsg || '';
+    box.replaceChildren(g, msg);
+    if (avait) { const b = box.querySelector('[data-paysage="' + avait + '"]'); if (b) b.focus({ preventScroll: true }); }
+  }
+  function listeRondsTele() {
+    const R = ronds(), l = (choixRonds || []).filter(R.valide);
+    if (l.length) return { auto: false, l };
+    const a = window.PhareTele && window.PhareTele.rondsAuto ? window.PhareTele.rondsAuto(etatMur()) : [];
+    return { auto: true, l: a.length ? a : ['sites', 'serveurs'] };
+  }
+  function reglerRondsTele(l, focus) {
+    const avant = choixRonds; choixRonds = l; attenteRonds++;
+    dessinerRondsTele(focus, 'Enregistrement…');
+    fileRonds = fileRonds.then(() => api('/api/tele-acces', { ronds: l })).catch(() => ({ ok: false, j: {} })).then((p) => {
+      attenteRonds--;
+      if (attenteRonds) return;   // (d'autres gestes suivent : le dernier dira ce qu'il en est)
+      if (p.ok && Array.isArray(p.j.ronds)) { choixRonds = p.j.ronds; if (choixRonds.join() !== l.join()) dessinerRondsTele(); direRonds(l.length ? '✓ Enregistré : la télé suit dans quelques secondes.' : '✓ La télé choisit de nouveau ses ronds.', 'ok'); }
+      else { choixRonds = avant; dessinerRondsTele(null, p.code === 401 ? 'Connectez-vous pour régler les télés.' : (p.j.erreur || 'Phare n’a pas enregistré ce changement.'), 'critique'); }
+    });
+  }
+  function direRonds(t, etat) { const m = document.querySelector('#teleRonds .tl-rd-msg'); if (m) { m.textContent = t || ''; m.dataset.etat = etat || ''; } }
+  function dessinerRondsTele(focus, message, etatMsg) {
+    const box = document.getElementById('teleRonds'), R = ronds(); if (!box || !R || !choixRonds) return;
+    const { auto, l: liste } = listeRondsTele(), etat = etatMur() || {}, plein = liste.length >= R.max;
+    const ch = document.getElementById('teleRondsCompte'); if (ch) ch.textContent = auto ? 'choix automatique' : liste.length + ' sur ' + R.max;
+    const rang = el('div', 'tl-rd-rang'); rang.setAttribute('role', 'list'); rang.setAttribute('aria-label', 'Ronds affichés sur la télé, dans l’ordre');
+    const cartes = liste.map((cle) => {
+      const c = el('div', 'tl-rd'), src = R.carte(cle, etat), a = src && src.querySelector('.bi-anneau'); c.setAttribute('role', 'listitem'); c.dataset.rond = cle;
+      if (a && a.querySelector('svg')) { const k = a.cloneNode(true); k.removeAttribute('id'); k.classList.add('tl-rd-rond'); k.setAttribute('aria-hidden', 'true'); c.append(k); c.dataset.etat = src.dataset.etat || ''; }
+      else c.append(el('span', 'tl-rd-rond tl-rd-vide', '—'));
+      const mots = a && a.querySelector('svg') && src.querySelector('.be-court');
+      c.append(el('strong', null, R.nom(cle)), el('small', null, mots ? mots.textContent : 'rien à montrer'));
+      return c;
+    });
+    cartes.forEach((c, i) => {
+      const cle = liste[i], nom = R.nom(cle);
+      const p = el('button', 'tl-rd-poignee', '⠿'); p.type = 'button'; p.title = 'Glisser pour déplacer'; p.setAttribute('aria-label', 'Déplacer « ' + nom + ' » : flèches gauche et droite, ou glisser');
+      p.onkeydown = (ev) => { const j = ev.key === 'ArrowLeft' ? i - 1 : (ev.key === 'ArrowRight' ? i + 1 : -1); if (j < 0 || j >= liste.length) return; ev.preventDefault(); const l = liste.slice(); l.splice(j, 0, l.splice(i, 1)[0]); reglerRondsTele(l, { cle, quoi: '.tl-rd-poignee' }); };
+      p.onpointerdown = (ev) => R.glisser(ev, c, i, liste, cartes, (l, k) => reglerRondsTele(l, { cle: k, quoi: '.tl-rd-poignee' }));
+      const x = el('button', 'tl-rd-x', '✕'); x.type = 'button'; x.disabled = liste.length < 2; x.title = x.disabled ? 'Il en faut au moins un' : 'Retirer ce rond'; x.setAttribute('aria-label', 'Retirer « ' + nom + ' »');
+      x.onclick = () => reglerRondsTele(liste.filter(k => k !== cle), { cle: liste[i + 1] || liste[i - 1], quoi: '.tl-rd-x' });
+      c.append(p, x);
+    });
+    rang.append(...cartes);
+    const suite = el('p', 'tl-rd-suite'), msg = el('span', 'tl-rd-msg', message || (auto ? 'Ce sont ceux que la télé choisit toute seule.' : '')); msg.setAttribute('role', 'status'); msg.dataset.etat = etatMsg || '';
+    suite.append(msg);
+    if (!auto) { const b = el('button', 'lien-txt', 'Revenir au choix automatique'); b.type = 'button'; b.onclick = () => reglerRondsTele([], { quoi: '.tl-rd-puce' }); suite.append(b); }
+    const cat = el('div', 'tl-rd-cat'); cat.append(el('h4', 'tl-ac-h', 'Ajouter ou retirer'));
+    let groupe = null, boite = null;
+    for (const it of R.catalogue(etat)) {
+      if (it.groupe !== groupe) { groupe = it.groupe; boite = el('div', 'tl-rd-puces'); boite.setAttribute('role', 'group'); boite.setAttribute('aria-label', groupe); cat.append(el('p', 'tl-rd-g', groupe), boite); }
+      const la = liste.includes(it.cle), b = el('button', 'tl-rd-puce'); b.type = 'button'; b.dataset.rond = it.cle; b.setAttribute('aria-pressed', String(la));
+      const signe = el('i', null, la ? '✓' : '+'); signe.setAttribute('aria-hidden', 'true'); b.append(signe, el('span', null, it.nom)); if (it.detail) b.append(el('small', null, it.detail));
+      b.disabled = la ? liste.length < 2 : plein; b.title = !b.disabled ? (la ? 'Retirer de la télé' : 'Ajouter sur la télé') : (la ? 'Il en faut au moins un' : R.max + ' ronds au plus : retirez-en un d’abord');
+      b.onclick = () => reglerRondsTele(la ? liste.filter(k => k !== it.cle) : liste.concat(it.cle), { cle: it.cle, quoi: '.tl-rd-puce' });
+      boite.append(b);
+    }
+    const haut = box.querySelector('.tl-rd-rang') ? box.querySelector('.tl-rd-rang').scrollLeft : 0;
+    box.replaceChildren(rang, suite, cat); rang.scrollLeft = haut;
+    if (focus) {   // le clavier revient où il était
+      const k = focus.cle ? '[data-rond="' + CSS.escape(focus.cle) + '"]' : '', c = box.querySelector(focus.quoi === '.tl-rd-puce' ? '.tl-rd-puce' + k : '.tl-rd' + k + ' ' + focus.quoi);
+      if (c && !c.disabled) c.focus({ preventScroll: true });
+    }
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.rg-item[data-rg="tele"]'); if (b) rendreTeleAcces(); });
   setTimeout(rendreTeleAcces, 1500);

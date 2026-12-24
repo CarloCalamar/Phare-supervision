@@ -1,0 +1,47 @@
+﻿Phare — remontée des tâches planifiées des serveurs Windows
+==========================================================
+
+Ce que ça fait
+  Sur chaque serveur, une tâche « Phare - tâches planifiées » (compte SYSTEM, toutes les 15 minutes) lit le
+  Planificateur de tâches — sans les tâches de Windows (dossier \Microsoft\) — et envoie la liste à Phare en HTTPS.
+  Lecture seule : rien n'est modifié sur le serveur, et Phare n'a aucun droit dessus.
+
+  Dans Phare :
+    - fiche du serveur, rubrique « Tâches planifiées » : chaque tâche, ce qu'elle lance (au survol), quand,
+      la dernière exécution et son résultat, la prochaine ;
+    - une ALERTE par tâche en échec (dernière exécution de moins de 30 jours) ou en retard (exécutions manquées,
+      ou prochaine exécution dépassée d'une heure) ; elle se referme d'elle-même quand la tâche repasse ;
+    - une alerte si un serveur n'envoie plus rien depuis une heure ;
+    - Réglages › Notifications : « Tâche planifiée en échec ou en retard » (gravité « alerte »).
+
+Le dossier
+  Installer-Phare-Taches-Serveur.ps1   l'installeur (à lancer sur chaque serveur)
+  Phare-Taches-Serveur.ps1             le script d'envoi (copié par l'installeur)
+  phare-taches-jeton.txt               le jeton que Phare attend (secret : ne pas le diffuser)
+
+Installer
+  1. Copier ce dossier sur un partage que les serveurs lisent, par exemple \\SRV-AD\NETLOGON\phare-taches
+     (un contrôleur de domaine, ou tout autre partage lisible par les serveurs).
+  2. Sur chaque serveur, PowerShell en administrateur :
+       powershell -ExecutionPolicy Bypass -File \\SRV-AD\NETLOGON\phare-taches\Installer-Phare-Taches-Serveur.ps1
+     Il doit finir par une ligne « [ok] … envoyées à Phare ».
+     Serveur hors domaine (SRV-SAUVEGARDE…) : copier le dossier en local (C:\Temp\phare-taches) et lancer depuis là.
+  3. Ou par GPO, comme NSClient++ : script de démarrage, onglet « Scripts » :
+       Programme  : powershell.exe
+       Paramètres : -NoProfile -ExecutionPolicy Bypass -File \\SRV-AD\NETLOGON\phare-taches\Installer-Phare-Taches-Serveur.ps1
+     Déjà installé à l'identique, il ne fait rien.
+
+Vérifier sur un serveur
+  Le dernier envoi :   Get-Content "C:\Program Files\Phare\taches\phare-taches-dernier.txt"
+  Sans rien envoyer :  powershell -ExecutionPolicy Bypass -File "C:\Program Files\Phare\taches\Phare-Taches-Serveur.ps1" -Essai
+  Le journal de l'installeur : C:\Windows\Temp\phare-taches-installation.log
+
+Retirer
+  powershell -ExecutionPolicy Bypass -File Installer-Phare-Taches-Serveur.ps1 -Desinstaller
+
+Côté Phare (srv-docker)
+  config.json, section « tachesServeurs » : actif, jeton, sources (réseaux d'où les envois sont acceptés :
+  10.0.1.0/24, 10.0.2.0/24, 10.0.3.0/24). Un envoi est rangé sous l'adresse du serveur qui l'a fait :
+  un serveur ne peut parler que de lui-même.
+  Si le serveur n'arrive pas à joindre Phare en HTTPS (« certificat ») : l'autorité de certification du domaine doit
+  être dans ses autorités racines de confiance.

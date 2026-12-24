@@ -12,7 +12,6 @@
 # se construit pas, Phare n'est pas touché ; si Phare ne redémarre pas bien avec elle, l'ancienne est remise seule.
 set -uo pipefail
 
-DOSSIER=${PHARE_DOSSIER:-/mnt/docker-data/docker-shared/phare}
 SANTE=${PHARE_SANTE:-http://127.0.0.1:8777/api/sante}
 ATTENTE=${PHARE_ATTENTE:-240}      # secondes laissées à Phare pour repartir
 IMAGE=phare:2
@@ -23,6 +22,24 @@ dire()   { printf '%s\n' "$*"; }
 titre()  { printf '\n== %s\n' "$*"; }
 erreur() { printf '\nERREUR : %s\n' "$*" >&2; }
 finir()  { erreur "$*"; exit 1; }
+
+# (ADRIA, 16/12) l'installation se lit sur le conteneur en service — son dossier, son ou ses fichiers compose, son projet —,
+# avec Compose v2 (« docker compose ») ou, à défaut, v1 (« docker-compose ») : à l'ADRIA, Phare vit dans /home/docker/phare,
+# créé par docker-compose 1.29 avec docker-compose.adria.yml. Les variables PHARE_DOSSIER / PHARE_COMPOSE / PHARE_PROJET
+# l'emportent ; sans conteneur ni variable, les valeurs d'origine.
+etiquette() { docker inspect -f "{{index .Config.Labels \"$1\"}}" phare 2>/dev/null | tr -d '\r'; }
+DOSSIER=${PHARE_DOSSIER:-$(etiquette com.docker.compose.project.working_dir)}
+DOSSIER=${DOSSIER:-/mnt/docker-data/docker-shared/phare}
+FICHIERS_COMPOSE=${PHARE_COMPOSE:-$(etiquette com.docker.compose.project.config_files)}
+FICHIERS_COMPOSE=${FICHIERS_COMPOSE:-docker-compose.yml}
+PROJET=${PHARE_PROJET:-$(etiquette com.docker.compose.project)}
+ARGS_COMPOSE=(); IFS=',' read -ra LISTE_COMPOSE <<< "$FICHIERS_COMPOSE"
+for f in "${LISTE_COMPOSE[@]}"; do ARGS_COMPOSE+=(-f "$f"); done
+[ -n "$PROJET" ] && ARGS_COMPOSE+=(-p "$PROJET")
+if docker compose version >/dev/null 2>&1; then COMPOSE=(docker compose)
+elif command -v docker-compose >/dev/null 2>&1; then COMPOSE=(docker-compose)
+else COMPOSE=(); fi
+compose() { "${COMPOSE[@]}" "${ARGS_COMPOSE[@]}" "$@"; }
 
 # --- ce qu'on demande
 MODE=maj; OUI=0; DEMANDE=''
@@ -37,8 +54,11 @@ for a in "$@"; do
   esac
 done
 [ "$(id -u)" -eq 0 ] || [ "${PHARE_ESSAI:-}" = 1 ] || finir "à lancer avec sudo : sudo bash $0"
-cd "$DOSSIER" 2>/dev/null || finir "dossier introuvable : $DOSSIER"
-[ -s Dockerfile ] && [ -s docker-compose.yml ] || finir "Dockerfile ou docker-compose.yml absent de $DOSSIER"
+cd "$DOSSIER" 2>/dev/null || finir "dossier introuvable : $DOSSIER (on peut le donner : sudo PHARE_DOSSIER=/chemin/de/phare bash $0)"
+[ -s Dockerfile ] || finir "Dockerfile absent de $DOSSIER"
+for f in "${LISTE_COMPOSE[@]}"; do [ -s "$f" ] || finir "fichier compose absent : $f (dans $DOSSIER)"; done
+[ ${#COMPOSE[@]} -gt 0 ] || finir "ni « docker compose » ni « docker-compose » sur ce serveur"
+dire "Phare : $DOSSIER · ${FICHIERS_COMPOSE} · ${COMPOSE[*]}${PROJET:+ · projet $PROJET}"
 for c in docker curl python3 sha256sum; do command -v "$c" >/dev/null || finir "commande absente : $c"; done
 exec 9>"${PHARE_VERROU:-/run/lock/mettre-a-jour-phare.lock}" && flock -n 9 || finir "une mise à jour est déjà en cours"
 
@@ -62,7 +82,21 @@ attendre_phare() {
   done
   return 1
 }
-demarrer() { docker compose up -d --no-build --force-recreate phare; }
+# (ADRIA, 16/12) docker-compose 1.29 ne sait plus RECRÉER un conteneur avec un Docker récent : « KeyError: 'ContainerConfig' »,
+# après avoir arrêté et renommé l'ancien (« ae5c336e94f2_phare ») — Phare restait arrêté, retour en arrière compris. Avec lui,
+# le conteneur du service est donc retiré (par ses étiquettes compose, et par son nom), puis un neuf est créé : les données
+# sont dans le volume, le code dans le dépôt, rien ne se perd. Compose v2 recrée comme avant.
+demarrer() {
+  if [ "${COMPOSE[*]}" = docker-compose ]; then
+    local ids
+    ids=$( (docker ps -aq --filter "label=com.docker.compose.project=${PROJET:-phare}" --filter label=com.docker.compose.service=phare
+            docker ps -aq --filter name=^phare$) | sort -u)
+    [ -n "$ids" ] && docker rm -f $ids >/dev/null
+    compose up -d --no-build phare
+  else
+    compose up -d --no-build --force-recreate phare
+  fi
+}
 ancien_dockerfile() { [ -s Dockerfile.avant-maj ] && cat Dockerfile.avant-maj > Dockerfile; }
 
 # Quoi qu'il arrive (échec, Ctrl+C, connexion perdue), on ne laisse pas Phare à moitié changé
@@ -173,7 +207,7 @@ ETAPE=construction
 sed -E "s/^ARG PWSH_VERSION=.*/ARG PWSH_VERSION=$CIBLE/; s/^ARG PWSH_SHA256=.*/ARG PWSH_SHA256=$EMPREINTE/" Dockerfile.avant-maj > "$TMP/Dockerfile" \
   && cat "$TMP/Dockerfile" > Dockerfile || finir "Dockerfile non modifié"
 OPTIONS=(--pull); [ "$MODE" = reconstruire ] && OPTIONS+=(--no-cache)
-docker compose build "${OPTIONS[@]}" phare || finir "la construction a échoué"
+compose build "${OPTIONS[@]}" phare || finir "la construction a échoué"
 
 titre "Essai de la nouvelle image"
 ESSAI=$(docker run --rm --network none --entrypoint pwsh "$IMAGE" -NoLogo -NoProfile -Command \

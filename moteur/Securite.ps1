@@ -38,19 +38,19 @@ $script:REGLES_LOGICIELS = @(
        cves = 'CVE-2024-46461'; raison = 'faille corrigée en 3.0.21' }
     @{ id = 'java8'; recherche = 'Java'; motif = '^Java 8 Update'; libelle = 'Java 8'; gravite = 'alerte'; min = '8.0.4010'
        raison = "Java 8 d'avant 2024 : des dizaines de failles corrigées depuis" }
-    @{ id = 'firefox'; recherche = 'Firefox'; motif = '^Mozilla Firefox(?! ESR)'; libelle = 'Firefox'; gravite = 'alerte'; retard = 2
+    @{ id = 'firefox'; recherche = 'Firefox'; motif = '^Mozilla Firefox(?! ESR)'; libelle = 'Firefox'; gravite = 'alerte'; retard = 2; unique = $true
        raison = 'en retard sur le reste du parc : la mise à jour automatique ne passe pas' }
-    @{ id = 'chrome'; recherche = 'Chrome'; motif = '^Google Chrome$'; libelle = 'Chrome'; gravite = 'alerte'; retard = 2
+    @{ id = 'chrome'; recherche = 'Chrome'; motif = '^Google Chrome$'; libelle = 'Chrome'; gravite = 'alerte'; retard = 2; unique = $true
        raison = 'en retard sur le reste du parc : la mise à jour automatique ne passe pas' }
     @{ id = 'acrobat'; recherche = 'Acrobat'; motif = '^Adobe Acrobat'; libelle = 'Acrobat'; gravite = 'alerte'; retard = 0
        raison = "une version plus récente a été publiée" }
-    @{ id = 'edge'; recherche = 'Edge'; motif = '^Microsoft Edge$'; libelle = 'Edge'; gravite = 'alerte'; retard = 2
+    @{ id = 'edge'; recherche = 'Edge'; motif = '^Microsoft Edge$'; libelle = 'Edge'; gravite = 'alerte'; retard = 2; unique = $true
        raison = 'en retard sur le reste du parc : la mise à jour automatique ne passe pas' }
     @{ id = 'anydesk'; recherche = 'AnyDesk'; motif = '^AnyDesk\b'; libelle = 'AnyDesk'; gravite = 'info'; presence = $true
        raison = 'outil de prise en main à distance, à côté de TeamViewer : voulu ?' }
     # versions SUIVIES sans jugement propre : la veille du CERT-FR les compare à ses avis
     @{ id = 'firefoxesr'; motif = '^Mozilla Firefox ESR'; suivi = $true }
-    @{ id = 'thunderbird'; motif = '^Mozilla Thunderbird'; suivi = $true }
+    @{ id = 'thunderbird'; motif = '^Mozilla Thunderbird'; suivi = $true; unique = $true }
     @{ id = 'kaspersky'; motif = '^Kaspersky Endpoint Security'; suivi = $true }
     @{ id = 'forticlient'; motif = '^FortiClient'; suivi = $true }
     @{ id = 'keepass'; motif = '^KeePass'; suivi = $true }
@@ -72,10 +72,50 @@ function Compare-VersionPhare {
     return 0
 }
 
+# (ADRIA, 23/12, « il ne faut plus de fausse alerte ») CE QUI EST VRAIMENT INSTALLÉ. GLPI range sous le même nom le programme
+# (lu dans le registre : architecture i586 ou x86_64) et le paquet Windows qui l'accompagne (neutral, x64, x86), dont la version
+# ne suit pas les mises à jour : « Edge 153 » sur un PC dont Edge est en 159, « Acrobat 26.0.0.1 » à côté de la 26.003.22210.
+# Seul le programme compte. Et un navigateur n'est installé qu'une fois : d'une ligne oubliée et de la vraie, la plus récente.
+function Get-InstallationsReelles {
+    param([hashtable]$Installations)
+    Set-StrictMode -Off
+    $res = @{}
+    if (-not $Installations) { return $res }
+    $uniques = @($script:REGLES_LOGICIELS | Where-Object { $_.unique })
+    foreach ($id in @($Installations.Keys)) {
+        $l = [System.Collections.Generic.List[object]]::new(); $mieux = @{}
+        foreach ($x in @($Installations[$id])) {
+            if (-not $x -or [string]$x.a -in @('neutral', 'x64', 'x86', 'arm', 'arm64')) { continue }
+            $rg = $null; foreach ($u in $uniques) { if ([string]$x.n -match $u.motif) { $rg = $u; break } }
+            if (-not $rg) { $l.Add($x) }
+            elseif (-not $mieux.ContainsKey($rg.id) -or (Compare-VersionPhare $x.v $mieux[$rg.id].v) -gt 0) { $mieux[$rg.id] = $x }
+        }
+        foreach ($x in $mieux.Values) { $l.Add($x) }
+        if ($l.Count) { $res[[string]$id] = $l }
+    }
+    return $res
+}
+
+# Les postes dont l'inventaire GLPI date (plus de deux mois, comme les avis suivis ; ou jamais) : leurs versions ont pu changer
+# depuis — un avis les dit « à vérifier », pas « touchés ». Rend id GLPI -> vrai.
+function Get-InventairesAnciens {
+    param($Fiches, [int]$Jours = 60, [datetime]$Maintenant = (Get-Date))
+    Set-StrictMode -Off
+    $r = @{}
+    if (-not $Fiches) { return $r }
+    foreach ($k in @($Fiches.Keys)) {
+        $d = $null
+        try { $d = [datetime]::Parse([string]$Fiches[$k].fiche.inventaire, [Globalization.CultureInfo]::InvariantCulture) } catch {}
+        if ($null -eq $d -or ($Maintenant - $d).TotalDays -gt $Jours) { $r[[string]$k] = $true }
+    }
+    return $r
+}
+
 # Les logiciels de chaque poste (id GLPI -> @{ n = nom ; v = version }) jugés par
 # les règles. Rend parPoste (id -> touchés) et le résumé par règle.
+# (ADRIA, 23/12) -Anciens : les postes à l'inventaire ancien ne sont pas jugés « en retard » sur le parc.
 function Get-AnalyseLogiciels {
-    param([hashtable]$Installations)
+    param([hashtable]$Installations, [hashtable]$Anciens = @{})
     Set-StrictMode -Off
     $majeure = { param($v) $m = [regex]::Match([string]$v, '\d+'); if ($m.Success) { [int]$m.Value } else { -1 } }
     # la plus récente de chaque logiciel jugé « en retard » : la référence est le parc lui-même
@@ -97,7 +137,7 @@ function Get-AnalyseLogiciels {
                 $touche = $false; $raison = [string]$rg.raison
                 if ($rg.fin -or $rg.presence) { $touche = $true }
                 elseif ($rg.min) { $touche = (Compare-VersionPhare $l.v $rg.min) -lt 0 }
-                elseif ($rg.ContainsKey('retard') -and $maxi.ContainsKey($rg.id)) {
+                elseif ($rg.ContainsKey('retard') -and $maxi.ContainsKey($rg.id) -and -not $Anciens.ContainsKey([string]$idC)) {
                     $mj = & $majeure $l.v
                     $touche = $mj -ge 0 -and $mj -lt $maxi[$rg.id] - [int]$rg.retard
                     $raison = "version $mj, alors que le parc a déjà la $($maxi[$rg.id]) : " + [string]$rg.raison
@@ -293,7 +333,9 @@ $script:TravailVeille = {
             if ($P.relireKev) {
                 $k = $h.GetStringAsync('https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json').GetAwaiter().GetResult() | ConvertFrom-Json -Depth 6
                 $res.kev = @{ lu = (Get-Date).ToString('o'); ids = @($k.vulnerabilities | ForEach-Object { [string]$_.cveID })
-                    rancon = @($k.vulnerabilities | Where-Object { $_.knownRansomwareCampaignUse -eq 'Known' } | ForEach-Object { [string]$_.cveID }) }
+                    rancon = @($k.vulnerabilities | Where-Object { $_.knownRansomwareCampaignUse -eq 'Known' } | ForEach-Object { [string]$_.cveID }); produits = @{} }
+                # (ADRIA, 23/12) et le produit que vise chaque faille : un avis en cite souvent plusieurs
+                foreach ($kv in @($k.vulnerabilities)) { if ($kv.cveID) { $res.kev.produits[[string]$kv.cveID] = [string]$kv.vendorProject + '|' + [string]$kv.product } }
             }
         }
         catch { $res.erreur = $_.Exception.GetBaseException().Message }
@@ -368,6 +410,10 @@ $script:TravailVeille = {
                 }
                 $l.Add(@{ branche = $nb; fix = $nf; fixTxt = $fixTxt })
             }
+            # (ADRIA, 23/12) « PHP toutes versions 8.0.x » : une gamme entière, sans version qui la corrige
+            foreach ($m in [regex]::Matches([string]$d, '(?i)toutes?\s+(?:les\s+)?versions?\s+(\d+(?:\.\d+)*)\.x|(\d+(?:\.\d+)*)\.x\s*,?\s+toutes?\s+(?:les\s+)?versions?')) {
+                $l.Add(@{ branche = @([regex]::Matches($m.Groups[1].Value + $m.Groups[2].Value, '\d+') | ForEach-Object { [long]$_.Value }); fix = $null; fixTxt = ''; toutes = $true })
+            }
         }
         return , $l
     }
@@ -378,7 +424,7 @@ $script:TravailVeille = {
         return $dans
     }
     $touchee = {
-        param([string]$version, [string[]]$descriptions)
+        param([string]$version, [string[]]$descriptions, [string]$suivi = '')
         $generale = $false; $branches = [System.Collections.Generic.List[object]]::new()
         $nv = @([regex]::Matches($version, '\d+') | ForEach-Object { [long]$_.Value })
         $cl = & $clausesDe $descriptions
@@ -388,6 +434,7 @@ $script:TravailVeille = {
                 if (-not (& $dansGamme $nv $c.branche)) { continue }
             }
             else { $generale = $true }
+            if ($c.toutes) { return 'oui' }
             if ((& $comparer $nv $c.fix) -lt 0) { return 'oui' }
         }
         # plus ancienne que toutes les gammes que l'avis cite (PHP 5.2 quand l'avis
@@ -397,10 +444,13 @@ $script:TravailVeille = {
         # antérieures à 22.23.5 ; Node.js versions 26.x antérieures à 26.13.1 » —
         # la 22.23.5, corrigée selon la première, passait « plus ancienne que la
         # gamme 26 », donc touchée)
+        # (ADRIA, 23/12, « il ne faut plus de fausse alerte ») « plus maintenue » se vérifie : l'avis de Node.js du 22/12 ne cite que
+        # les 26.x et 27.x parce que les 22.x et 24.x, toujours suivies, ne sont PAS touchées. -suivi (table des fins de support) :
+        # « fin » = touchée ; « suivi » = l'éditeur l'aurait citée, donc pas touchée ; inconnu = à vérifier, sans alerte.
         if ($branches.Count -and -not $generale) {
             $plusAncienne = $true
             foreach ($nb in $branches) { if ((& $comparer $nv $nb) -ge 0) { $plusAncienne = $false; break } }
-            if ($plusAncienne) { return 'oui' }
+            if ($plusAncienne) { return $(if ($suivi -eq 'fin') { 'oui' } elseif ($suivi -eq 'suivi') { 'non' } else { '?' }) }
         }
         return $(if ($cl.Count) { 'non' } else { '?' })
     }
@@ -412,7 +462,7 @@ $script:TravailVeille = {
         $nv = @([regex]::Matches($version, '\d+') | ForEach-Object { [long]$_.Value })
         $mieux = $null; $mieuxTxt = ''
         foreach ($c in (& $clausesDe $descriptions)) {
-            if ($null -ne $c.branche -and -not (& $dansGamme $nv $c.branche)) { continue }
+            if ($c.toutes -or ($null -ne $c.branche -and -not (& $dansGamme $nv $c.branche))) { continue }
             if ((& $comparer $nv $c.fix) -ge 0) { continue }
             if ($null -eq $mieux -or (& $comparer $c.fix $mieux) -lt 0) { $mieux = $c.fix; $mieuxTxt = $c.fixTxt }
         }
@@ -420,6 +470,23 @@ $script:TravailVeille = {
     }
     $kevIds = @{}; $kevRancon = @{}
     $kevSrc = if ($res.kev) { $res.kev } else { $P.kev }
+    # (ADRIA, 23/12) UNE FAILLE EXPLOITÉE NE L'EST QUE DANS SON PRODUIT : l'avis Fortinet du 18/12 couvre dix produits, ses failles
+    # exploitées visent FortiManager, FortiAnalyzer et FortiWeb — le FortiGate n'est pas attaqué par elles. Le catalogue KEV dit le
+    # produit : s'il désigne un AUTRE produit de l'avis, celui-ci n'est pas exploité ; au moindre doute, il le reste.
+    $exploiteDans = {
+        param([string]$cve, [string]$cle, $motsProduits)
+        $q = [string]$(if ($kevSrc.produits) { $kevSrc.produits[$cve] } else { '' })
+        if (-not $q) { return $true }
+        $edK = @(& $mots ($q -split '\|', 2)[0]); $k = @(& $mots ($q -split '\|', 2)[1] | Where-Object { $_ -notin $edK })
+        if (-not $k.Count) { return $true }
+        $nomme = { param($m) $m = @($m); [bool]($m.Count -and (-not @($m | Where-Object { $_ -notin $k }).Count -or -not @($k | Where-Object { $_ -notin $m }).Count)) }
+        if (& $nomme $motsProduits[$cle]) { return $true }
+        foreach ($autre in @($motsProduits.Keys)) { if ($autre -ne $cle -and (& $nomme $motsProduits[$autre])) { return $false } }
+        return $true
+    }
+    # (ADRIA, 23/12) ce qui ne vise qu'un autre système : « Office LTSC pour Mac 2021 versions antérieures à 16.118 » déclarait touché
+    # l'Office 2021 d'un PC Windows (16.0.x). Ignoré tant que GLPI ne connaît aucun Mac ni appareil mobile. (« iOS », pas « IOS » de Cisco)
+    $autreSysteme = '(?:pour|sur|for|on)\s+(?:Mac(?:\s?OS(?:\s?X)?)?|macOS|iOS|iPadOS|Android)\b'
     foreach ($i in @($kevSrc.ids)) { if ($i) { $kevIds[[string]$i] = $true } }
     foreach ($i in @($kevSrc.rancon)) { if ($i) { $kevRancon[[string]$i] = $true } }
     # (lot 151) UN AVIS RESTE TANT QU'UN ÉQUIPEMENT EST TOUCHÉ. Avant, seuls les avis des 60 derniers jours étaient
@@ -452,6 +519,12 @@ $script:TravailVeille = {
             if (-not $parProduit.Contains($cle)) { $parProduit[$cle] = @{ editeur = [string]$pr.editeur; produit = $nomP; desc = [System.Collections.Generic.List[string]]::new() } }
             $parProduit[$cle].desc.Add([string]$pr.description)
         }
+        # (ADRIA, 23/12) les failles exploitées de l'avis, et les mots de chaque produit pour savoir lequel elles visent
+        $kevAv = @(@($av.cves) | Where-Object { $kevIds.ContainsKey([string]$_) }); $motsProduits = @{}
+        foreach ($cleP in @($parProduit.Keys)) {
+            $parProduit[$cleP].cle = $cleP
+            if ($kevAv.Count) { $edP = @(& $mots $parProduit[$cleP].editeur); $motsProduits[$cleP] = @(& $mots $parProduit[$cleP].produit | Where-Object { $_ -notin $edP }) }
+        }
         $lignes = [System.Collections.Generic.List[object]]::new()
         foreach ($pp in $parProduit.Values) {
             $mp = @(& $mots $pp.produit)
@@ -472,22 +545,35 @@ $script:TravailVeille = {
                 if ($tous) { $vus.Add($x.e) }
             }
             if (-not $vus.Count) { continue }
+            $desc = @($pp.desc | Where-Object { $P.autresSystemes -or [string]$_ -cnotmatch $autreSysteme -or [string]$_ -cmatch 'Windows|Linux' })
+            if (-not $desc.Count) { continue }
             # versions connues : on compte les machines touchées ; sinon « à vérifier »
             $nTouches = 0; $nConnus = 0; $verTouchees = @{}; $presents = 0
+            # (ADRIA, 23/12) GLPI tient parfois plusieurs fiches au même nom (sept « Microsoft Edge », une par éditeur écrit autrement) :
+            # chacune portait tous les postes, et l'avis annonçait 112 installations pour 16. Un poste ne compte qu'une fois.
+            $dejaCompte = @{}
             $cibles = [System.Collections.Generic.List[object]]::new()   # les équipements touchés (« g » + id GLPI, « i » + adresse)
             foreach ($e in $vus) {
-                $presents += [int]$(if ($e.n) { $e.n } else { 0 })
+                $doubles = 0; $neufs = @{}
+                foreach ($vv in @(@($e.versions) + @(@{ v = ''; ids = @($e.ids) }))) {
+                    if (-not $vv) { continue }
+                    $idsV = @($vv.ids | Where-Object { $_ }); $nNeufs = 0
+                    foreach ($id in $idsV) { $kC = "$($e.produit)|$($vv.v)|$id"; if ($dejaCompte.ContainsKey($kC)) { $doubles++ } else { $dejaCompte[$kC] = $true; $nNeufs++ } }
+                    $neufs[[string]$vv.v] = $(if ($nNeufs -eq $idsV.Count) { [int]$vv.n } else { $nNeufs })
+                }
+                $presents += [math]::Max(0, [int]$(if ($e.n) { $e.n } else { 0 }) - $doubles)
                 foreach ($vv in @($e.versions)) {
                     if (-not $vv -or -not $vv.v) { continue }
-                    $nConnus += [int]$vv.n
-                    $t = & $touchee ([string]$vv.v) @($pp.desc)
+                    $nV = [int]$neufs[[string]$vv.v]; if (-not $nV) { continue }
+                    $nConnus += $nV
+                    $t = & $touchee ([string]$vv.v) $desc ([string]$vv.s)
                     if ($t -eq 'oui') {
-                        $nTouches += [int]$vv.n; $verTouchees[[string]$vv.v] = [int]$verTouchees[[string]$vv.v] + [int]$vv.n
-                        $corr = & $corrigee ([string]$vv.v) @($pp.desc)   # (lot 148)
+                        $nTouches += $nV; $verTouchees[[string]$vv.v] = [int]$verTouchees[[string]$vv.v] + $nV
+                        $corr = & $corrigee ([string]$vv.v) $desc   # (lot 148)
                         foreach ($id in @($vv.ids)) { if ($id) { $cibles.Add(@{ id = [string]$id; v = [string]$vv.v; corr = $corr }) } }
                     }
                     elseif ($t -eq '?') {
-                        $nConnus -= [int]$vv.n
+                        $nConnus -= $nV
                         # (lot 238) une version que l'avis ne permet pas de situer : ses équipements restent « à vérifier », nommés
                         foreach ($id in @($vv.ids)) { if ($id) { $cibles.Add(@{ id = [string]$id; v = [string]$vv.v; a = $true }) } }
                     }
@@ -510,12 +596,13 @@ $script:TravailVeille = {
                     produit = $pp.produit; editeur = $pp.editeur; statut = $statut; touches = $nTouches; presents = $presents
                     exemple = [string]$vus[0].libelle; autres = [math]::Max(0, $vus.Count - 1)
                     versions = @($verTouchees.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 4 | ForEach-Object { [ordered]@{ v = $_.Key; n = $_.Value } })
-                    description = (@($pp.desc) | Select-Object -First 2) -join ' ; '
+                    description = (@($desc) | Select-Object -First 2) -join ' ; '
+                    exploitees = @($kevAv | Where-Object { & $exploiteDans ([string]$_) $pp.cle $motsProduits })
                     cibles = @($cibles)
                 })
         }
         if (-not $lignes.Count) { continue }
-        $exploitees = @(@($av.cves) | Where-Object { $kevIds.ContainsKey([string]$_) })
+        $exploitees = @($lignes | ForEach-Object { $_.exploitees } | Select-Object -Unique)
         $concernes.Add([ordered]@{
                 ref = $av.ref; type = $av.type; titre = $av.titre; date = $av.date; lien = $av.lien
                 statut = $(if (@($lignes | Where-Object { $_.statut -eq 'concerne' }).Count) { 'concerne' } else { 'a-verifier' })
@@ -532,7 +619,7 @@ $script:TravailVeille = {
 # Ce que Phare sait du parc, mis en « produits » comparables aux avis : éditeur,
 # produit, nombre et versions quand on les connaît.
 function Get-CataloguePourVeille {
-    param($Hotes, $LogicielsGlpi, [hashtable]$Installations, $VersionsGlpi, [string]$VersionUnifi, $Conteneurs = @(), $Autocoms = @())
+    param($Hotes, $LogicielsGlpi, [hashtable]$Installations, $VersionsGlpi, [string]$VersionUnifi, $Conteneurs = @(), $Autocoms = @(), [hashtable]$Anciens = @{})
     Set-StrictMode -Off
     $cat = [System.Collections.Generic.List[object]]::new()
     # -ids : les équipements eux-mêmes (« i » + adresse) quand on ne connaît pas leur
@@ -547,9 +634,14 @@ function Get-CataloguePourVeille {
     # 1. les logiciels de GLPI (pas les mises à jour KB ni les modules de langue) ;
     #    chaque version garde ses postes (« g » + id GLPI, « i » + adresse pour le
     #    matériel) : un avis du CERT-FR sait ainsi QUELS équipements il touche
-    $parNom = @{}
+    #    (ADRIA, 23/12) -Anciens : un inventaire de plus de deux mois ne dit plus la version — « à vérifier »
+    $parNom = @{}; $parNomAncien = @{}
     if ($Installations) {
         foreach ($idC in @($Installations.Keys)) { foreach ($l in @($Installations[$idC])) {
+                if ($Anciens.ContainsKey([string]$idC)) {
+                    $k = [string]$l.n; if (-not $parNomAncien.ContainsKey($k)) { $parNomAncien[$k] = [System.Collections.Generic.HashSet[string]]::new() }
+                    $null = $parNomAncien[$k].Add('g' + [string]$idC); continue
+                }
                 $k = [string]$l.n; if (-not $parNom.ContainsKey($k)) { $parNom[$k] = @{} }
                 $vv = [string]$l.v; if (-not $parNom[$k].ContainsKey($vv)) { $parNom[$k][$vv] = [System.Collections.Generic.List[string]]::new() }
                 $parNom[$k][$vv].Add('g' + [string]$idC)
@@ -563,7 +655,8 @@ function Get-CataloguePourVeille {
             $vers = @($parNom[$nom].GetEnumerator() | ForEach-Object { [ordered]@{ v = $_.Key; n = $_.Value.Count; ids = @($_.Value) } })
             $n = 0; foreach ($x in $vers) { $n += $x.n }
         }
-        & $ajouter ([string]$s.editeur) $nom $nom $n $vers
+        $anciensN = @(); if ($parNomAncien.ContainsKey($nom)) { $anciensN = @($parNomAncien[$nom]); $n = [int]$n + $anciensN.Count }
+        & $ajouter ([string]$s.editeur) $nom $nom $n $vers $anciensN
     }
     # 2. les systèmes : Windows des postes (GLPI), Windows Server (SMB)
     $recs = @($Hotes.Values)
@@ -719,7 +812,7 @@ function Get-CataloguePourVeille {
     # Versions.ps1) : leur identité est « c<conteneur>|<logiciel> » ; les avis qui les visent remontent au conteneur
     foreach ($cV in @($Conteneurs)) {
         if (-not $cV -or -not $cV.v) { continue }
-        & $ajouter ([string]$cV.ed) ([string]$cV.pr) ([string]$cV.lib + ' (conteneur ' + [string]$cV.conteneur + ')') 1 @([ordered]@{ v = [string]$cV.v; n = 1; ids = @('c' + [string]$cV.cle) })
+        & $ajouter ([string]$cV.ed) ([string]$cV.pr) ([string]$cV.lib + ' (conteneur ' + [string]$cV.conteneur + ')') 1 @([ordered]@{ v = [string]$cV.v; n = 1; ids = @('c' + [string]$cV.cle); s = [string]$cV.suivi })
     }
     return @($cat)
 }

@@ -71,6 +71,7 @@ $script:FAMILLES_INCIDENT = [ordered]@{
     'certificat'      = 'Certificat'
     'hors-support'    = 'Hors support'
     'infra'           = 'Contrôle d''infrastructure'
+    'tache'           = 'Tâche planifiée'   # (ADRIA, 07/12/2026) TachesServeurs.ps1
     'autre'           = 'Autre'
 }
 
@@ -199,8 +200,10 @@ function Get-FamilleIncident {
         '^infra-'            { return 'infra' }
         '^hors-support$'     { return 'hors-support' }
         '^suspect-'          { return 'suspect' }   # (lot 104) équipements suspects
+        '^taches?-'          { return 'tache' }     # (ADRIA) tâches planifiées des serveurs
         '^page-web$'         { return 'page-web' }  # (lot 280) page web surveillée
     }
+    if ($Raison -match '^Tâches? planifiées? ') { return 'tache' }
     if ($Raison -match '^(Service injoignable|Contrôle en échec)') { return 'infra' }
     if ($Raison -match '^Certificat') { return 'certificat' }
     return 'autre'
@@ -775,6 +778,8 @@ function New-IndexMachinesIncidents {
             surveille = [bool](Get-ChampIncident $r 'surveille')
             premierVuT = (ConvertTo-EpochIncident (Get-ChampIncident $r 'premierVu'))
             roleReseau = [string](Get-ChampIncident $r 'roleReseau')
+            # (ADRIA, 23/12) l'adresse du switch cœur dans un VLAN : sa passerelle (document d'adressage : « Switch HPE 5130 (coeur) »)
+            passerelle = [bool]([string](Get-ChampIncident $r 'type') -eq 'Equipement reseau' -and [string](Get-ChampIncident $r 'nomAdressage') -match '(?i)\bc(oe|\u0153)ur\b')
         }
         $parIp[$ip] = $m
         $tout.Add($m)
@@ -987,6 +992,14 @@ function Get-Disponibilite {
     foreach ($m in $index.liste) {
         if ($m.type -ne 'Routeur' -and $m.roleReseau -ne 'routeur') { continue }
         if (-not $m.siteCle) { continue }
+        if (-not $routeurs.ContainsKey($m.siteCle)) { $routeurs[$m.siteCle] = [System.Collections.Generic.List[object]]::new() }
+        $routeurs[$m.siteCle].Add($m)
+    }
+    # (ADRIA, 23/12, « je n'ai qu'un seul site, il faudrait les 8 liaisons des VLAN ») un réseau sans routeur à lui est un VLAN du
+    # bâtiment : sa liaison, c'est sa passerelle — l'adresse du switch cœur dans ce VLAN, si Phare la surveille
+    foreach ($m in $index.liste) {
+        if (-not $m.passerelle -or -not $m.surveille -or -not $m.siteCle) { continue }
+        if ($routeurs.ContainsKey($m.siteCle) -and -not @($routeurs[$m.siteCle] | Where-Object { $_.passerelle }).Count) { continue }
         if (-not $routeurs.ContainsKey($m.siteCle)) { $routeurs[$m.siteCle] = [System.Collections.Generic.List[object]]::new() }
         $routeurs[$m.siteCle].Add($m)
     }

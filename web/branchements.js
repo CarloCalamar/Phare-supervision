@@ -21,7 +21,7 @@
   const ICO = { 'Routeur': '⇆', 'Pare-feu': '🛡️', 'Serveur Windows': '🗄️', 'Serveur Linux': '🐧', 'Serveur web': '🌐', 'Hyperviseur': '▦',
     'NAS / stockage': '💾', 'NAS': '💾', 'Onduleur': '🔋', 'Serveur telephonie': '☎️', 'Interface de gestion': '🔧', 'Equipement reseau': '🔀',
     'Borne Wi-Fi': '📶', 'Imprimante': '🖨️', 'Camera': '📷', 'Telephone IP': '📞', 'Appel malade': '🔔', 'Automate GTC': '🌡️', 'Televiseur': '📺',
-    'Affichage dynamique': '🖥️', 'Poste Windows': '💻', 'Machine Windows': '💻', 'Hote Linux / SSH': '🐧', 'Equipement metier': '⚙️', 'Terminal de paiement': '💳',
+    'Affichage dynamique': '🖥️', 'Poste Windows': '💻', 'Machine Windows': '💻', 'Hote Linux / SSH': '🐧', 'Equipement metier': '⚙️', 'Passerelle LoRaWAN': '📡', 'Terminal de paiement': '💳',
     'Controleur de domaine': '🔑', 'Base de donnees': '🛢️', 'Alarme': '🚨' };
   // (lot 227, « les copieurs à rajouter à tous les plans des sites, et autre équipement qui te semble utile, et pouvoir filtrer
   // les équipements qu'on souhaite voir ») les FAMILLES du schéma : chacune se montre ou se cache d'un clic dans la légende
@@ -38,6 +38,9 @@
     { cle: 'batiment', nom: 'Bâtiment (GTC, alarme, appel malade)', un: 'équipement du bâtiment', types: ['Automate GTC', 'Alarme', 'Appel malade'], ajout: true, cache: true, grouper: true },
     { cle: 'ecrans', nom: 'Écrans', un: 'écran', types: ['Televiseur', 'Affichage dynamique'], ajout: true, cache: true, grouper: true },
     { cle: 'metier', nom: 'Métier (paiement…)', un: 'équipement métier', types: ['Equipement metier', 'Terminal de paiement'], ajout: true, cache: true, grouper: true },
+    // (ADRIA, « pourquoi ma passerelle LoRaWAN n'apparaît pas sur le plan ? » ; « une catégorie passerelle LoRaWAN plutôt ») les
+    // passerelles des capteurs : montrées d'office, et au plan même sans prise connue (il n'y en a que deux)
+    { cle: 'lorawan', nom: 'Passerelles LoRaWAN', un: 'passerelle LoRaWAN', types: ['Passerelle LoRaWAN'], ajout: true },
     { cle: 'autres', nom: 'Autres suivis', types: [] }
   ];
   const familleDe = (m) => { if (/^(Routeur|Pare-feu|Equipement reseau)$/.test(String(m.type || ''))) return 'reseau'; const f = FAMILLES.find(x => x.types.includes(String(m.type || ''))); return f ? f.cle : 'autres'; };
@@ -47,7 +50,8 @@
   // (lot 209, « les bornes Wi-Fi sur le plan, et tout équipement mis en important ») : les bornes, et ce qui est important (la
   // case de la fiche, ou l'importance que Phare donne à un switch qui dessert des bornes) ou suivi de près
   const important = (m) => m.important === true || (m.important !== false && !!(m.importance || ''));
-  const auSchema = (m) => TYPES_BAIE.has(m.type) || TYPES_AJOUT.has(m.type) || !!m.surveille || m.type === 'Borne Wi-Fi' || important(m) || !!m.epingle;
+  // (ADRIA) et toute machine virtuelle d'un hyperviseur : un poste virtuel (WIN11_Talend) fait partie du serveur qui le porte
+  const auSchema = (m) => TYPES_BAIE.has(m.type) || TYPES_AJOUT.has(m.type) || !!m.surveille || m.type === 'Borne Wi-Fi' || important(m) || !!m.epingle || !!m.hoteVm;
   // les couleurs des VLAN, dans l'ordre de leurs numéros (les mêmes que le plan du lycée de Kerbernez pour 1 et la suite)
   // (lot 209, « une autre couleur pour le VLAN 29, on dirait un port éteint en gris ») la 6e teinte n'est plus le gris ardoise
   // (#64748b) mais un ocre : la candidate la plus éloignée des 9 autres en vision normale (ΔE 16,4) qui reste lisible sur les
@@ -59,7 +63,12 @@
   // (lot 212) les formats de feuille proposés à l'impression, en paysage (mm)
   const PAPIERS = { A4: { l: 297, h: 210 }, A3: { l: 420, h: 297 } };
   const VLAN_ROLES =[[/t[ée]l[ée]phon|\bvoip\b|\bvoice\b|\btoip\b/i, '#16a34a'], [/invit|usager|guest|visiteur/i, '#8b5cf6'], [/\bnac\b/i, '#dc2626']];
-  const PALETTE = ['#0e7490', '#db2777', '#ea580c', '#c026d3', '#92400e', '#be185d', '#0d9488'];   // (la sarcelle, trop près du cyan, en dernier)
+  // (ADRIA, modification locale, « des couleurs pour les VLAN, tout gris difficile de s'y retrouver » ; « beaucoup qui tirent vers
+  // le bleu / vert ») 18 teintes au lieu de 7 : au-delà du 7e VLAN, tout était gris (#94a3b8, la couleur d'un port éteint). Les 10
+  // premières (les 10 VLAN de l'ADRIA) : un seul vert, un seul cyan — le bleu est aux rocades, l'or au PoE —, le reste dans les
+  // violets, oranges, rouges, roses et bruns, en alternant clair et foncé ; au-delà de 18, la palette reboucle
+  const PALETTE = ['#7e22ce', '#f97316', '#c81e1e', '#15803d', '#db2777', '#7c2d12', '#0e7490', '#c026d3', '#b45309', '#9f1239',
+    '#65a30d', '#6d28d9', '#0d9488', '#e11d48', '#4338ca', '#be185d', '#86198f', '#047857'];
   // (lot 226) l'icône d'un hyperviseur : un serveur en baie (trois tiroirs, leurs voyants), à la couleur du texte
   const icoServeur = () => {
     const s = document.createElementNS(SVG, 'svg'); s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('width', '20'); s.setAttribute('height', '20');
@@ -100,7 +109,10 @@
   const fr1 = (x) => (Math.round(x * 10) / 10).toLocaleString('fr-FR');
   const vitesse = (v) => !v ? '' : v >= 1000 ? fr1(v / 1000) + ' Gb/s' : v + ' Mb/s';
   const court = (n) => (typeof portCourt === 'function' ? portCourt(n) : String(n || ''));   // eslint-disable-line no-undef
-  const nomDe = (m) => m.nom ? (typeof nomCourt === 'function' ? nomCourt(m) : String(m.nom).split('.')[0]) : (m.ip || '');   // eslint-disable-line no-undef
+  // (ADRIA, modification locale) le nom DÉCLARÉ d'abord pour une machine (« Imprimante Zebra ZD421 », pas le nom périmé du DNS
+  // inverse) ; les équipements réseau et les bornes gardent leur nom
+  const nomDe = (m) => (m.nomAdressage && !/^(Routeur|Pare-feu|Equipement reseau|Borne Wi-Fi)$/.test(String(m.type || ''))) ? String(m.nomAdressage)
+    : m.nom ? (typeof nomCourt === 'function' ? nomCourt(m) : String(m.nom).split('.')[0]) : (m.ip || '');   // eslint-disable-line no-undef
   const etatDe = (m) => { try { return typeof etatPlan === 'function' ? etatPlan(m) : (m.etat === 'ok' ? 'ok' : 'inconnu'); } catch (e) { return 'inconnu'; } };   // eslint-disable-line no-undef
   /* (lot 257, « quand un équipement tombe, sur le plan le mettre en rouge clignotant, et tous les équipements impactés derrière »)
      CE QUI EST TOMBÉ, ET CE QUI EST COUPÉ DERRIÈRE. Tombé : un équipement surveillé qui ne répond plus (ou une borne, un
@@ -257,7 +269,7 @@
   // (lot 224, « 3 équipements branchés sur un seul port ? ») une machine virtuelle se reconnaît à sa MAC : VMware, Hyper-V,
   // KVM / Proxmox, Xen, VirtualBox, Parallels. Sur la prise d'un hyperviseur, elle passe par SON câble.
   const macDeVm = (mac) => /^(00[:-]0c[:-]29|00[:-]50[:-]56|00[:-]05[:-]69|00[:-]1c[:-]14|00[:-]15[:-]5d|52[:-]54[:-]00|00[:-]16[:-]3e|08[:-]00[:-]27|00[:-]1c[:-]42)/i.test(String(mac || ''));
-  const estVm = (m) => !!m && m.type !== 'Hyperviseur' && !/^(Routeur|Pare-feu|Equipement reseau)$/.test(String(m.type || '')) && macDeVm(m.mac);
+  const estVm = (m) => !!m && m.type !== 'Hyperviseur' && !/^(Routeur|Pare-feu|Equipement reseau)$/.test(String(m.type || '')) && (macDeVm(m.mac) || !!m.hoteVm);   // (ADRIA) ou une VM connue de GLPI
   // ceux d'une prise, l'hyperviseur d'abord avec ses machines virtuelles : [{ m, vms }]
   const rangerOccupants = (o) => {
     const h = o.find(m => m.type === 'Hyperviseur');
@@ -268,6 +280,31 @@
   const etiquettePort = (p) => { const n = court(p.nom); if (/^\d+$/.test(n)) return n; const m = n.match(/(\d+)\s*$/); return m ? (/^[A-Za-z]\d+$/.test(n) ? n : m[1]) : n.slice(0, 3); };
   const natifDe = (p) => { const s = [].concat(p.vlansSans ?? []); return s.length ? +s[0] : (p.vlanNatif != null && +p.vlanNatif > 0 ? +p.vlanNatif : null); };
   const etiqDe = (p) => [].concat(p.vlansEtiq ?? []).map(Number).filter(v => v > 0);
+  // (ADRIA, modification locale) une PILE de switchs (IRF, stack) : le membre d'un port se lit dans son nom
+  // (« GigabitEthernet3/0/12 » : membre 3). Sur la façade, un bloc par membre, numéroté, séparé des autres — dans le même cadre.
+  const membrePile = (p) => { const m = String((p && p.nom) || '').match(/(\d+)\/\d+\/\d+\s*$/); return m ? +m[1] : null; };
+  const pileDe = (n) => {
+    if (!n || !Array.isArray(n.ports)) return null;
+    if (n._pileDe === n.ports) return n._pile;
+    const g = new Map();
+    for (const p of n.ports) { const k = membrePile(p); const c = k == null || k === 0 ? 'autres' : k; if (!g.has(c)) g.set(c, []); g.get(c).push(p); }
+    const num = [...g.keys()].filter(k => k !== 'autres');
+    n._pileDe = n.ports;
+    n._pile = num.length > 1 ? num.sort((a, b) => a - b).map(k => [k, g.get(k)]).concat(g.has('autres') ? [['autres', g.get('autres')]] : []) : null;
+    return n._pile;
+  };
+  // la rangée d'un port sur la façade à deux rangées : 1 en haut, 2 en bas — comptée dans son membre pour une pile
+  const rangPort = (n, p) => {
+    const pl = pileDe(n);
+    if (pl) { for (const [, l] of pl) { const j = l.indexOf(p); if (j >= 0) return (j % 2) + 1; } return 0; }
+    const i = n.ports.indexOf(p); return i < 0 ? 0 : (i % 2) + 1;
+  };
+  // la colonne d'un port sur la façade, de gauche à droite (la disposition range les équipements dans cet ordre)
+  const colonnePort = (n, p) => {
+    const pl = n.ports.length > 12 ? pileDe(n) : null;
+    if (pl) { let c0 = 1; for (const [, l] of pl) { const j = l.indexOf(p); if (j >= 0) return c0 + 1 + Math.floor(j / 2); c0 += 1 + Math.ceil(l.length / 2); } return 9999; }
+    const i = n.ports.indexOf(p); return i < 0 ? 9999 : (n.ports.length > 12 ? Math.floor(i / 2) : i);
+  };
   // (lot 212) une prise qui délivre du PoE (HP : drapeau poe ; UniFi : les watts) ; un équipement du réseau (bout de rocade)
   const poeDe = (p) => !!p && (p.poe === true || +p.poeW > 0);
   const enReseau = (n) => !!n && (n.facade || n.tiers || /^(Routeur|Pare-feu|Equipement reseau)$/.test(String(n.m.type || '')));
@@ -334,6 +371,29 @@
       const nomme = noms.find(n => /nominal|principal|\bmain\b/i.test(n.m.nom)) || noms.find(n => !/secours|backup|spare|\bvip\b/i.test(n.m.nom)) || noms[0];
       principal.titre = nomme ? nomDe(nomme.m) : 'Routeur';
     }
+    // (ADRIA, modification locale) un même serveur sous plusieurs adresses (« SRV-HOTE1 » et « SRV-HOTE1 (2e adresse) », l'adresse
+    // du cluster Hyper-V portée par un nœud…) : UNE carte, qui donne ses adresses — comme le routeur ; chaque câble est gardé
+    {
+      // (ADRIA, « l'outil ne trouve pas 192.0.2.152 ? ») un serveur SANS NOM n'est regroupé avec personne : son « nom » est son
+      // adresse, et la coupe au premier point (pour ôter le domaine) en faisait « 192 » — tous les serveurs sans nom du bâtiment
+      // finissaient sur une seule carte (192.0.2.1, .2 et .152)
+      const cleSrv = (m) => {
+        const brut = String(m.nomAdressage || nomDe(m) || '').replace(/\s*\(.*$/, '').trim();
+        if (!brut || brut === m.ip || /^\d{1,3}(\.\d{1,3}){3}$/.test(brut)) return '';
+        return brut.split('.')[0].trim().toLowerCase();
+      };
+      const grp = new Map();
+      for (const n of noeuds) {
+        if (alias.has(n.ip) || !/^(Hyperviseur|Serveur|NAS)/.test(String(n.m.type || ''))) continue;
+        const k = cleSrv(n.m); if (!k || /^\d{1,3}(\.\d{1,3}){3}$/.test(k)) continue;
+        if (!grp.has(k)) grp.set(k, []); grp.get(k).push(n);
+      }
+      for (const l of grp.values()) {
+        if (l.length < 2) continue;
+        l.sort((a, b) => (/\(/.test(a.m.nomAdressage || '') - /\(/.test(b.m.nomAdressage || '')) || ((b.m.type === 'Hyperviseur') - (a.m.type === 'Hyperviseur')) || (!!b.m.branchement - !!a.m.branchement) || numIp(a.ip) - numIp(b.ip));
+        for (const n of l.slice(1)) alias.set(n.ip, l[0]);
+      }
+    }
     if (alias.size) {
       for (const [ip, r] of alias) { r.adresses = r.adresses || [r.ip]; r.adresses.push(ip); parIp.set(ip, r); }
       for (let k = noeuds.length - 1; k >= 0; k--) if (alias.has(noeuds[k].ip)) noeuds.splice(k, 1);
@@ -360,12 +420,15 @@
       };
       const hyps = new Map();
       for (const n of noeuds) if (n.m.type === 'Hyperviseur') { const k = prise(n.m); if (k && !hyps.has(k)) hyps.set(k, n); }
-      if (hyps.size) for (const n of noeuds) {
+      // (ADRIA, modification locale) l'hôte d'une VM d'après GLPI (l'inventaire de l'hyperviseur), sinon la prise partagée
+      const hypsVus = new Set();
+      const hypDe = (m) => { if (m.hoteVm) { const H0 = parIp.get(m.hoteVm); if (H0 && H0.m && H0.m.type === 'Hyperviseur') return H0; } return hyps.get(prise(m)); };
+      for (const n of noeuds) {
         if (n.facade || !estVm(n.m)) continue;
-        const H = hyps.get(prise(n.m)); if (!H) continue;
-        (H.vms = H.vms || []).push(n.m); n.vmDe = H.ip;
+        const H = hypDe(n.m); if (!H) continue;
+        (H.vms = H.vms || []).push(n.m); n.vmDe = H.ip; hypsVus.add(H);
       }
-      for (const H of hyps.values()) if (H.vms) {
+      for (const H of hypsVus) if (H.vms) {
         H.vms.sort((a, b) => numIp(a.ip) - numIp(b.ip));
         for (const m of H.vms) virtuels.push({ a: H.ip, b: m.ip, pa: null, pb: null, virtuel: true, natif: null, etiq: [], vitesse: null, sources: ['machine virtuelle'] });
       }
@@ -432,8 +495,31 @@
       if (c.pa && B.facade) versSwitch.set(c.a + '|' + c.pa.index, c.b);
       if (c.pb && A.facade) versSwitch.set(c.b + '|' + c.pb.index, c.a);
     }
+    // (ADRIA, « qu'est-ce que tu me vois sur ce port ? j'ai 2 équipements ? une borne wifi plus un autre ? » — HW-5720-48G-VLAN4
+    // port 40 : le FortiAP du labo, et deux portables vus sur SA prise, dont l'un en Wi-Fi sur elle d'après le FortiGate) une
+    // borne fait passer le trafic de ses clients Wi-Fi par son propre câble : le switch apprend leurs adresses MAC sur la prise de
+    // la borne. Ce ne sont pas des câbles : un client vu sur la prise d'une borne lui est relié par un lien Wi-Fi (tirets, sans
+    // numéro). Pas pour une prise montante, ni une prise qui mène à un switch ou un agrégat ; ni pour ce que le contrôleur UniFi
+    // place lui-même sur la prise (un appareil filaire qu'il connaît), ni pour un équipement du réseau ou un hyperviseur.
+    const prisesBorne = new Map();   // 'switch|index' -> ip de la borne
+    for (const m of (tous || eqs)) {
+      if (m.type !== 'Borne Wi-Fi') continue;
+      const br = m.branchement; if (!br || !br.switchIp || br.cache || !parIp.has(br.switchIp)) continue;
+      const S = parIp.get(br.switchIp), p = trouverPort(S, br.port);
+      if (!S.facade || !p || p.uplink || versSwitch.has(S.ip + '|' + p.index) || (p.agregat && Array.isArray(p.agregat.ports) && p.agregat.ports.length > 1)) continue;
+      if (!prisesBorne.has(S.ip + '|' + p.index)) prisesBorne.set(S.ip + '|' + p.index, m.ip);
+    }
+    const borneDe = (m) => {
+      const br = m && m.branchement;
+      if (!prisesBorne.size || !br || !br.switchIp || br.cache || br.source === 'unifi' || !parIp.has(br.switchIp)) return null;
+      if (/^(Borne Wi-Fi|Equipement reseau|Routeur|Pare-feu|Hyperviseur)$/.test(String(m.type || ''))) return null;
+      const S = parIp.get(br.switchIp), p = trouverPort(S, br.port);
+      const b = p ? prisesBorne.get(S.ip + '|' + p.index) : null;
+      return b && b !== m.ip ? b : null;
+    };
     for (const n0 of tousNoeuds) {
       if (n0.vmDe) continue;   // (lot 225) une VM passe par le câble de son hyperviseur, reliée à lui par un lien virtuel
+      if (borneDe(n0.m)) { n0.wifiDe = borneDe(n0.m); continue; }   // (ADRIA) un client Wi-Fi : lien vers sa borne, plus bas
       // (lot 208) chaque adresse d'un boîtier compte : les passerelles VRRP d'un bâtiment, vues sur plusieurs prises
       const n = Object.assign({}, n0, { ip: parIp.get(n0.ip).ip });
       const br = n.m.branchement;
@@ -494,7 +580,7 @@
       for (const c of cables.values()) { lies0.add(c.a); lies0.add(c.b); if (c.pa) cablees0.add(c.a + '|' + c.pa.index); if (c.pb) cablees0.add(c.b + '|' + c.pb.index); }
       const parNom = new Map();
       for (const n of noeuds) {
-        if (n.facade || n.tiers || n.hors || n.vmDe || !n.m.nom || /^\d{1,3}(\.\d{1,3}){3}$/.test(String(n.m.nom))) continue;
+        if (n.facade || n.tiers || n.hors || n.vmDe || n.wifiDe || !n.m.nom || /^\d{1,3}(\.\d{1,3}){3}$/.test(String(n.m.nom))) continue;
         const nc = String(n.m.nom).split('.')[0].trim().toLowerCase();
         if (nc.length < 4) continue;
         parNom.set(nc, parNom.has(nc) ? null : (lies0.has(n.ip) ? null : n));   // déjà câblé, ou deux du même nom : rien
@@ -589,13 +675,16 @@
       for (const [kp, v] of parPrise) v.autres = v.l.some(x => String(x.N.m.type || '') === 'Borne Wi-Fi') ? [] : (autresSur.get(kp) || []);
       const vuLe = (N) => { const t = Date.parse((N.m.branchement && N.m.branchement.vu) || ''); return t > 0 ? new Date(t).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : '?'; };
       for (const { S, p, l, autres, vieux } of parPrise.values()) {
+        // (ADRIA, « port 209 » sur la pile Huawei) le NOM du port dans les textes (« Gi4/0/48 ») : son index SNMP (209) ne dit rien ;
+        // l'identifiant de la carte (nm:switch:index) garde l'index, pour que sa place enregistrée ne change pas
+        const np = court(p.nom) || String(p.index);
         // (derrière une borne, les machines vues sur sa prise sont ses clients Wi-Fi, pas des appareils câblés)
         if (l.length < 2 && !(l.length === 1 && autres.length && !estSwitch(l[0].N) && String(l[0].N.m.type || '') !== 'Borne Wi-Fi')) {
           // un seul appareil sur la prise aujourd'hui : il la tient ; les vieilles places n'y ont plus de câble (sauf derrière un switch)
           const seul = l[0];
           for (const x of vieux) {
             cables.delete(x.k);
-            if (seul && estSwitch(seul.N)) ajouter(seul.N.ip, null, x.N.ip, null, 'derrière ' + nomDe(seul.N.m) + ' (vu sur le port ' + p.index + ' de ' + nomDe(S.m) + ' le ' + vuLe(x.N) + ')');
+            if (seul && estSwitch(seul.N)) ajouter(seul.N.ip, null, x.N.ip, null, 'derrière ' + nomDe(seul.N.m) + ' (vu sur le port ' + np + ' de ' + nomDe(S.m) + ' le ' + vuLe(x.N) + ')');
           }
           continue;
         }
@@ -603,18 +692,18 @@
         let R = l.find(x => estSwitch(x.N) && vm && String(x.N.m.mac || '').toLowerCase() === vm) || null;
         if (!R) { const sws = l.filter(x => estSwitch(x.N)); if (sws.length === 1) R = sws[0]; }
         if (R) {
-          for (const x of l) if (x !== R) { cables.delete(x.k); ajouter(R.N.ip, null, x.N.ip, null, 'derrière ' + nomDe(R.N.m) + ' (même prise que lui : port ' + p.index + ' de ' + nomDe(S.m) + ')'); }
-          for (const x of vieux) { cables.delete(x.k); ajouter(R.N.ip, null, x.N.ip, null, 'derrière ' + nomDe(R.N.m) + ' (vu sur le port ' + p.index + ' de ' + nomDe(S.m) + ' le ' + vuLe(x.N) + ')'); }
+          for (const x of l) if (x !== R) { cables.delete(x.k); ajouter(R.N.ip, null, x.N.ip, null, 'derrière ' + nomDe(R.N.m) + ' (même prise que lui : port ' + np + ' de ' + nomDe(S.m) + ')'); }
+          for (const x of vieux) { cables.delete(x.k); ajouter(R.N.ip, null, x.N.ip, null, 'derrière ' + nomDe(R.N.m) + ' (vu sur le port ' + np + ' de ' + nomDe(S.m) + ' le ' + vuLe(x.N) + ')'); }
           continue;
         }
         const ip = 'nm:' + S.ip + ':' + p.index;
         const t = { ip, m: { ip: '', nom: 'Petit switch non géré', type: 'Equipement reseau', etat: 'inconnu' }, d: null, ports: [], facade: false, tiers: true,
-          nonGere: true, derriere: l.length + autres.length, prise: p.index, switchDe: nomDe(S.m), natif: natifDe(p), autres: autres.map(m => nomDe(m) + (m.ip ? ' (' + m.ip + ')' : '')) };
+          nonGere: true, derriere: l.length + autres.length, prise: np, switchDe: nomDe(S.m), natif: natifDe(p), autres: autres.map(m => nomDe(m) + (m.ip ? ' (' + m.ip + ')' : '')) };
         noeuds.push(t); parIp.set(ip, t);
         for (const x of l) cables.delete(x.k);
         ajouter(S.ip, p.index, ip, null, 'déduit : ' + (l.length + autres.length) + ' appareils sur la même prise');
-        for (const x of l) ajouter(ip, null, x.N.ip, null, 'derrière le port ' + p.index + ' de ' + nomDe(S.m) + ' (petit switch déduit)');
-        for (const x of vieux) { cables.delete(x.k); ajouter(ip, null, x.N.ip, null, 'derrière le port ' + p.index + ' de ' + nomDe(S.m) + ' (petit switch déduit ; vu là le ' + vuLe(x.N) + ')'); }
+        for (const x of l) ajouter(ip, null, x.N.ip, null, 'derrière le port ' + np + ' de ' + nomDe(S.m) + ' (petit switch déduit)');
+        for (const x of vieux) { cables.delete(x.k); ajouter(ip, null, x.N.ip, null, 'derrière le port ' + np + ' de ' + nomDe(S.m) + ' (petit switch déduit ; vu là le ' + vuLe(x.N) + ')'); }
       }
     }
     // (lot 209, « une box usagers pour la sortie usagers, sur le VLAN 29 du switch ») une prise SEULE dans le VLAN des usagers (un
@@ -694,6 +783,27 @@
           cables.set(a + '|' + b + '|carte:' + mac, { a, b, pa, pb, sources: ['déduit : 2e carte réseau de ' + nomDe(vm.m) + ' (même machine virtuelle, MAC ' + mac + ')'] });
           (H.cartesVm = H.cartesVm || []).push({ vm: vm.m, mac, switchIp: S.ip, port: court(p.nom), natif: natifDe(p) });
         }
+      }
+    }
+    // (ADRIA, modification locale) les cartes réseau d'un serveur connues de GLPI (cartesBranchees) : un câble par carte, vers
+    // la prise du switch où sa MAC est vue — un hyperviseur à deux cartes de gestion a ses deux câbles
+    for (const n of noeuds) {
+      for (const cB of [].concat((n.m && n.m.cartesBranchees) || [])) {
+        if (!cB || !cB.switchIp || cB.port == null || cB.port === '') continue;
+        const br = n.m.branchement;
+        if (br && br.switchIp === cB.switchIp && String(br.port) === String(cB.port)) continue;
+        const S = parIp.get(cB.switchIp); if (!S || !S.facade || S.ip === n.ip) continue;
+        const p0 = trouverPort(S, cB.port); if (!p0) continue;
+        if (prisesBorne.has(S.ip + '|' + p0.index)) continue;   // (ADRIA) une carte Wi-Fi, vue sur la prise d'une borne : pas un câble
+        // un membre d'agrégat : le câble part du port maître, un seul pour tout l'agrégat (comme les autres câbles)
+        const p = (p0.agregat && +p0.agregat.maitre !== +p0.index) ? (S.ports.find(x => +x.index === +p0.agregat.maitre) || p0) : p0;
+        if ([...cables.values()].some(c => (c.a === S.ip && c.pa && +c.pa.index === +p.index) || (c.b === S.ip && c.pb && +c.pb.index === +p.index))) continue;
+        const [a, pa, b, pb] = numIp(S.ip) < numIp(n.ip) ? [S.ip, p, n.ip, null] : [n.ip, null, S.ip, p];
+        const srcC = cB.origine === 'agrégat' ? 'membre de l’agrégat de liens ' + (cB.agregat || '') + ' (LACP) : d’après le switch'
+          : cB.origine === 'VM' ? 'commutateur virtuel : ses machines virtuelles passent par cette prise'
+          : cB.origine === 'déduit' ? 'autre port de la même carte réseau (MAC ' + cB.mac + ') : déduit de la table d’adresses du switch'
+          : 'carte ' + (cB.nom || '') + ' (MAC ' + cB.mac + ') : selon GLPI et la table d’adresses du switch';
+        cables.set(a + '|' + b + '|carte:' + (cB.mac || cB.switchIp + ':' + cB.port), { a, b, pa, pb, sources: [srcC + (cB.vlan ? ' — VLAN ' + cB.vlan : '')] });
       }
     }
     // (lot 226, « où est branché l'autocom sur le plan, même si tu ne peux pas le pinger : c'est un équipement important de la
@@ -796,7 +906,7 @@
         const mbr = su.flatMap(i => sur.get(i));
         if (mbr.length < 3) continue;
         // la prise du câble : celle du milieu de la suite, dans la rangée qui en porte le plus (haut ou bas de la façade)
-        const rg = (p) => S.ports.length > 12 ? (S.ports.indexOf(p) % 2) + 1 : 0;
+        const rg = (p) => S.ports.length > 12 ? rangPort(S, p) : 0;   // (ADRIA) par membre pour une pile
         const r1 = mbr.filter(x => rg(x.p) === 1).length, rangee = r1 * 2 > mbr.length ? 1 : 2;
         const cand0 = mbr.filter(x => rg(x.p) === rangee || rg(x.p) === 0), cand = cand0.length ? cand0 : mbr;
         const pm = cand[Math.floor((cand.length - 1) / 2)].p;
@@ -863,7 +973,7 @@
           for (const p of S.ports) { const i = +p.index; if (bons.has(i)) cur.push(p); else if (cablees.has(S.ip + '|' + i)) { if (cur.length) suites.push(cur); cur = []; } }
           if (cur.length) suites.push(cur);
           for (const su of suites) {
-            const rg = (p) => S.ports.length > 12 ? (S.ports.indexOf(p) % 2) + 1 : 0;
+            const rg = (p) => S.ports.length > 12 ? rangPort(S, p) : 0;   // (ADRIA) par membre pour une pile
             const r1 = su.filter(p => rg(p) === 1).length, rangee = r1 * 2 > su.length ? 1 : 2;
             const cand0 = su.filter(p => rg(p) === rangee || rg(p) === 0), cand = cand0.length ? cand0 : su;
             const pm = cand[Math.floor((cand.length - 1) / 2)];
@@ -896,7 +1006,7 @@
       // caméras, automates… dont la prise n'est pas connue (66 copieurs sur 115) ne vont pas au schéma : la ligne du résumé les
       // compte (« 2 copieurs sans prise connue »), la liste au survol ; la recherche les trouve encore. Un équipement épinglé reste.
       for (const f of FAMILLES.filter(x => x.grouper)) {
-        const sans = noeuds.filter(n => !n.facade && !n.groupe && f.types.includes(String(n.m.type)) && !lies.has(n.ip) && !n.m.epingle);
+        const sans = noeuds.filter(n => !n.facade && !n.groupe && f.types.includes(String(n.m.type)) && !lies.has(n.ip) && !n.m.epingle && !n.wifiDe);   // (ADRIA) un client Wi-Fi a sa borne
         if (!sans.length) continue;
         for (const n of sans) { const i = noeuds.indexOf(n); if (i >= 0) noeuds.splice(i, 1); parIp.delete(n.ip); }
         sansPrise.push({ cle: f.cle, un: f.un || f.nom.toLowerCase(), membres: sans.map(n => n.m) });
@@ -921,7 +1031,7 @@
     // violet, le NAC en rouge, le reste tu improvises ») un VLAN prend la couleur de son RÔLE, reconnu à son nom ; les autres,
     // des teintes calculées loin de ce code (ni bleu, ni jaune, ni gris), dans l'ordre de leurs numéros
     const couleurs = new Map(); let iAutre = 0;
-    for (const id of ids) { const nom = vlans.get(id) || '', r = VLAN_ROLES.find(([re]) => re.test(nom)); couleurs.set(id, r ? r[1] : (PALETTE[iAutre++] || '#94a3b8')); }
+    for (const id of ids) { const nom = vlans.get(id) || '', r = VLAN_ROLES.find(([re]) => re.test(nom)); couleurs.set(id, r ? r[1] : PALETTE[iAutre++ % PALETTE.length]); }   // (ADRIA) plus de gris : la palette reboucle
     // un câble sans prise connue, doublé d'un câble à prise connue entre les mêmes équipements : il est de trop
     for (const [k, c] of [...cables]) if (!c.pa && !c.pb && [...cables.values()].some(x => x !== c && x.a === c.a && x.b === c.b && (x.pa || x.pb))) cables.delete(k);
     const liste = [...cables.values()];
@@ -938,6 +1048,31 @@
       c.accord = (c.pa && c.pb && (natifDe(c.pa) != null || etiqDe(c.pa).length) && (natifDe(c.pb) != null || etiqDe(c.pb).length))
         ? (natifDe(c.pa) === natifDe(c.pb) && etiqDe(c.pa).sort().join(',') === etiqDe(c.pb).sort().join(',') ? 'oui' : 'non') : '';
     }
+    // (ADRIA, modification locale, « le schéma toujours le bordel ») plusieurs câbles entre une même machine et un même switch (un
+    // hyperviseur et ses 6 cartes, le Veeam et ses 5) : UN câble, un FAISCEAU, posé sur la prise du milieu ; ses prises sous un
+    // cadre « N câbles » sur la façade, comme les bornes regroupées ; le détail de chaque carte reste au survol
+    {
+      const paires = new Map();
+      for (const c of liste) {
+        if (c.virtuel || c.groupe || c.agregat) continue;
+        const A = parIp.get(c.a), B = parIp.get(c.b); if (!A || !B) continue;
+        let S = null, N = null, pS = null;
+        if (A.facade && !B.facade && c.pa && !c.pb) { S = A; N = B; pS = c.pa; } else if (B.facade && !A.facade && c.pb && !c.pa) { S = B; N = A; pS = c.pb; } else continue;
+        const k = S.ip + '|' + N.ip; if (!paires.has(k)) paires.set(k, []); paires.get(k).push({ c, S, pS });
+      }
+      const retires = new Set();
+      for (const l of paires.values()) {
+        if (l.length < 2) continue;
+        l.sort((x, y) => colonnePort(x.S, x.pS) - colonnePort(y.S, y.pS));
+        const g = l[Math.floor((l.length - 1) / 2)], c = g.c;
+        c.groupe = l.map(x => +x.pS.index); c.nGroupe = l.length; c.texteGroupe = l.length + ' câbles'; c.groupeIp = g.S.ip;
+        c.vitesse = l.reduce((t, x) => t + (+x.c.vitesse || 0), 0) || c.vitesse;
+        c.sources = [l.length + ' câbles vers ' + nomDe(g.S.m) + ' : ' + l.map(x => court(x.pS.nom) + (x.c.natif != null ? ' (VLAN ' + x.c.natif + ')' : '')).join(', ')]
+          .concat([...new Set(l.flatMap(x => x.c.sources || []))]);
+        for (const x of l) if (x.c !== c) retires.add(x.c);
+      }
+      if (retires.size) for (let i = liste.length - 1; i >= 0; i--) if (retires.has(liste[i])) liste.splice(i, 1);
+    }
     // (lot 227) les VLAN d'une VM, sur son lien virtuel : celui de la prise de son serveur (natif, la prise n'étant pas un
     // trunk), puis ceux de ses autres cartes vues ailleurs (SRV-FOG : VLAN 1 par SW0108 port 18, VLAN 4 par SW0110 port 8)
     for (const v of virtuels) {
@@ -948,8 +1083,23 @@
       for (const x of v.cartes) if (x.natif != null && !l.includes(x.natif)) l.push(x.natif);
       v.vlans = l;
     }
+    // (ADRIA) les clients Wi-Fi des bornes (voir prisesBorne) : toutes les machines du parc vues sur la prise d'une borne, pour la
+    // bulle et le tableau des ports ; et, pour celles du schéma, un lien Wi-Fi vers la borne (ou la carte qui la regroupe) — sauf
+    // si un vrai câble la relie déjà ailleurs
+    const wifi = new Map(), wifiClients = new Map();   // ip du client -> ip de la borne ; ip de la borne -> [machines]
+    for (const m of (tous || eqs)) {
+      const b = borneDe(m); if (!b) continue;
+      wifi.set(m.ip, b); if (!wifiClients.has(b)) wifiClients.set(b, []); wifiClients.get(b).push(m);
+    }
+    for (const n of noeuds) {
+      if (!n.wifiDe) continue;
+      const B = parIp.get(n.wifiDe); if (!B || B === n || !noeuds.includes(B)) continue;
+      if (liste.some(c => c.a === n.ip || c.b === n.ip)) continue;
+      n.wifiLien = true;
+      virtuels.push({ a: B.ip, b: n.ip, pa: null, pb: null, virtuel: true, wifi: true, natif: null, etiq: [], vitesse: null, vlans: [], sources: ['client Wi-Fi de la borne'] });
+    }
     return { noeuds, parIp, cables: liste, occupants, vlans, couleurs, ids, relations: relations.filter(r => parIp.has(r.a) && parIp.has(r.b) && r.a !== r.b),
-      virtuels: virtuels.filter(v => parIp.has(v.a) && parIp.has(v.b) && noeuds.includes(parIp.get(v.b))), sansPrise };
+      virtuels: virtuels.filter(v => parIp.has(v.a) && parIp.has(v.b) && noeuds.includes(parIp.get(v.b))), sansPrise, wifi, wifiClients };
   }
 
   // ------------------------------------------------------------------ la disposition automatique, depuis le routeur ---
@@ -964,9 +1114,22 @@
     const ar = (v) => Math.round(v / GRILLE) * GRILLE;
     const adj = new Map();
     // la rangée de la prise sur la façade (1 en haut, 2 en bas, 0 : une seule rangée ou pas de prise) — voir facade()
-    const rangDe = (ip, p) => { const n = M.parIp.get(ip); if (!n || !p || n.ports.length <= 12) return 0; const i = n.ports.indexOf(p); return i < 0 ? 0 : (i % 2) + 1; };
+    const rangDe = (ip, p) => { const n = M.parIp.get(ip); if (!n || !p || n.ports.length <= 12) return 0; return rangPort(n, p); };   // (ADRIA) par membre pour une pile
     const lien = (a, b, port, rang) => { if (!adj.has(a)) adj.set(a, []); if (!adj.get(a).some(e => e.ip === b)) adj.get(a).push({ ip: b, port, rang }); };
-    for (const c of M.cables) { lien(c.a, c.b, c.pa ? +c.pa.index : 999, rangDe(c.a, c.pa)); lien(c.b, c.a, c.pb ? +c.pb.index : 999, rangDe(c.b, c.pb)); }
+    // (ADRIA, modification locale) l'ordre d'une prise : sa COLONNE sur la façade, pas son numéro d'interface (dans une pile
+    // Huawei, le membre 4 a des numéros plus petits que le membre 3 : ses équipements passaient avant, et les câbles se
+    // croisaient). Un équipement à plusieurs câbles vers un même switch (un hyperviseur et ses 6 cartes) : la colonne médiane
+    // de ses prises, et la rangée qui en porte le plus — plus seulement celles de son premier câble.
+    const ordreP = (ip, p) => { const n = M.parIp.get(ip); return n && p ? colonnePort(n, p) * 4 + (rangDe(ip, p) || 0) : 99999; };
+    const parPaire = new Map();
+    const noter = (a, b, p) => { const k = a + '|' + b; if (!parPaire.has(k)) parPaire.set(k, { a, b, l: [] }); if (p) parPaire.get(k).l.push({ o: ordreP(a, p), r: rangDe(a, p) }); };
+    for (const c of M.cables) { noter(c.a, c.b, c.pa); noter(c.b, c.a, c.pb); }
+    for (const { a, b, l } of parPaire.values()) {
+      if (!l.length) { lien(a, b, 99999, 0); continue; }
+      const os = l.map(x => x.o).sort((x, y) => x - y), med = os[Math.floor((os.length - 1) / 2)];
+      const n1 = l.filter(x => x.r === 1).length, n2 = l.filter(x => x.r === 2).length;
+      lien(a, b, med, !n1 && !n2 ? l[0].r : (n1 >= n2 ? 1 : 2));
+    }
     for (const r of (M.relations || [])) { lien(r.a, r.b, 999); lien(r.b, r.a, 999); }
     for (const v of (M.virtuels || [])) { lien(v.a, v.b, 999); lien(v.b, v.a, 999); }   // (lot 225) une VM près de son hyperviseur
     const parIp = new Map(M.noeuds.map(n => [n.ip, n]));
@@ -1063,10 +1226,47 @@
     const colonnes = (ip, enfants, l) => {
       const t = T(ip), kids = enfants.get(ip) || [];
       const sansSuite = (k) => !(enfants.get(k) || []).length;
+      // (ADRIA, modification locale, « le schéma toujours autant le bordel ») un HYPERVISEUR (une carte, pas un switch) et ses VM,
+      // qui n'alimentent rien d'autre : un BLOC posé avec les cartes de son switch — la carte de l'hyperviseur côté façade, ses
+      // VM en grille derrière elle. Avant, il faisait une colonne à part, au bout de la rangée des switchs : ses six câbles et
+      // ceux de ses VM traversaient tout le plan.
+      const blocs = kids.filter(k => !sansSuite(k) && !parIp.get(k).facade && (enfants.get(k) || []).every(v => sansSuite(v) && !parIp.get(v).facade));
       const feuilles = kids.filter(k => sansSuite(k) && !parIp.get(k).facade), sats = kids.filter(k => sansSuite(k) && parIp.get(k).facade);
-      const branches = kids.filter(k => !feuilles.includes(k) && !sats.includes(k));
+      const branches = kids.filter(k => !feuilles.includes(k) && !sats.includes(k) && !blocs.includes(k));
       const rg = (k) => ((adj.get(ip) || []).find(e => e.ip === k) || {}).rang;
-      const gH = grille(feuilles.filter(k => rg(k) === 1), t.w), gB = grille(feuilles.filter(k => rg(k) !== 1), t.w);
+      const portK = (k) => ((adj.get(ip) || []).find(e => e.ip === k) || {}).port;
+      const enBlocs = (ks, haut) => {
+        if (!ks.length) return { w: 0, h: 0, poser: () => {} };
+        const bl = ks.map(k => {
+          const vms = (enfants.get(k) || []).slice();
+          const cw = vms.length ? Math.max(...vms.map(v => T(v).w)) + GX : 0;
+          const g = grille(vms, Math.max(T(k).w, Math.min(3, Math.ceil(Math.sqrt(vms.length))) * cw - GX));
+          return { k, g, w: Math.max(T(k).w, g.w), h: T(k).h + (g.h ? 70 + g.h : 0) };
+        });
+        const w = bl.reduce((s, b) => s + b.w, 0) + GX * (bl.length - 1), h = Math.max(...bl.map(b => b.h));
+        return { w, h, poser: (x, y) => {
+          let cx = x;
+          for (const b of bl) {
+            // collé à la façade : en bas de la bande du haut, en haut de celle du bas ; les VM du côté opposé
+            const yb = haut ? y + h - b.h : y, xk = cx + (b.w - T(b.k).w) / 2, xg = cx + (b.w - b.g.w) / 2;
+            if (haut) { if (b.g.h) b.g.poser(xg, yb); pos.set(b.k, { x: ar(xk), y: ar(yb + (b.g.h ? b.g.h + 70 : 0)) }); }
+            else { pos.set(b.k, { x: ar(xk), y: ar(yb) }); if (b.g.h) b.g.poser(xg, yb + T(b.k).h + 70); }
+            cx += b.w + GX;
+          }
+        } };
+      };
+      // une bande (au-dessus ou au-dessous de la façade) : les blocs dont les prises sont à gauche de celles des cartes, la grille
+      // des cartes, puis les autres blocs — chaque câble monte (ou descend) sans croiser ceux des cartes
+      const bande = (fs, bs, haut) => {
+        const g = grille(fs, t.w);
+        const ps = fs.map(portK).filter(v => v != null).sort((a, b) => a - b), med = ps.length ? ps[Math.floor(ps.length / 2)] : Infinity;
+        const bG = enBlocs(bs.filter(k => (portK(k) ?? Infinity) < med), haut), bD = enBlocs(bs.filter(k => !((portK(k) ?? Infinity) < med)), haut);
+        const parts = [bG, g, bD].filter(p => p.w);
+        const w = parts.reduce((s, p) => s + p.w, 0) + GX * Math.max(0, parts.length - 1), h = Math.max(0, ...parts.map(p => p.h));
+        return { w, h, poser: (x, y) => { let cx = x; for (const p of parts) { p.poser(cx, haut ? y + h - p.h : y); cx += p.w + GX; } } };
+      };
+      const gH = bande(feuilles.filter(k => rg(k) === 1), blocs.filter(k => rg(k) === 1), true);
+      const gB = bande(feuilles.filter(k => rg(k) !== 1), blocs.filter(k => rg(k) !== 1), false);
       const sH = enLigne(sats.filter(k => rg(k) === 1)), sB = enLigne(sats.filter(k => rg(k) !== 1));
       l.push({ ip, t, gH, gB, sH, sB, colW: Math.max(t.w, gH.w, gB.w, sH.w, sB.w),
         hHaut: (gH.h ? gH.h + GY : 0) + (sH.h ? sH.h + GY : 0), hBas: t.h + (gB.h ? GY + gB.h : 0) + (sB.h ? GY + sB.h : 0) });
@@ -1159,7 +1359,107 @@
     let sx = 0, sy = bas + (arbres.length ? 160 : 0), sh = 0;
     const lim = Math.max(1200, x - 140);
     for (const n of seuls.sort((a, b) => (b.facade - a.facade) || numIp(a.ip) - numIp(b.ip))) { const t = T(n.ip); if (sx > 0 && sx + t.w > lim) { sx = 0; sy += sh + 70; sh = 0; } pos.set(n.ip, { x: ar(sx), y: ar(sy) }); sx += t.w + GX; sh = Math.max(sh, t.h); }
+    ameliorerDisposition(pos, { T, M, parIp, rangDe, estRouteur, fixes });
     return pos;
+  }
+
+  // (ADRIA, modification locale, « essaie de faire les câbles le plus courts possible, avec le moins de croisements ») une
+  // AMÉLIORATION après la disposition en arbre : deux cartes (pas les switchs, ni le routeur du dessus) reliées au même switch —
+  // ou au même hyperviseur — échangent leurs places tant que « longueur des câbles + 400 px par croisement » baisse, sans
+  // qu'aucune carte n'en chevauche une autre. Les câbles y sont des segments droits entre la prise (sa colonne sur la façade, en
+  // haut ou en bas) et le centre de la carte : une estimation, mais qui suit les tracés réels. 1,5 s au plus.
+  function ameliorerDisposition(pos, { T, M, parIp, rangDe, estRouteur, fixes }) {
+    const fac = (ip) => { const n = parIp.get(ip); return !!(n && n.facade); };
+    const pt = (ip, p) => {
+      const q = pos.get(ip); if (!q) return null;
+      const t = T(ip), n = parIp.get(ip);
+      if (n && n.facade && p) { const rg = rangDe(ip, p); return [q.x + 16 + colonnePort(n, p) * 35, rg === 2 ? q.y + t.h : (rg === 1 ? q.y : q.y + t.h / 2)]; }
+      return [q.x + t.w / 2, q.y + t.h / 2];
+    };
+    const liens = [];
+    for (const c of M.cables) if (pos.has(c.a) && pos.has(c.b)) liens.push({ a: c.a, b: c.b, pa: c.pa, pb: c.pb, w: 1 });
+    for (const v of (M.virtuels || [])) if (pos.has(v.a) && pos.has(v.b)) liens.push({ a: v.a, b: v.b, pa: null, pb: null, w: 0.5 });
+    if (liens.length < 3) return 0;
+    const parNoeud = new Map();
+    liens.forEach((l, i) => { for (const ip of [l.a, l.b]) { if (!parNoeud.has(ip)) parNoeud.set(ip, []); parNoeud.get(ip).push(i); } });
+    const seg = new Array(liens.length);
+    const maj = (i) => { const l = liens[i]; seg[i] = [pt(l.a, l.pa), pt(l.b, l.pb)]; };
+    for (let i = 0; i < liens.length; i++) maj(i);
+    const longueur = (i) => { const s = seg[i]; return (Math.abs(s[0][0] - s[1][0]) + Math.abs(s[0][1] - s[1][1])) * liens[i].w; };
+    const o3 = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    const croise = (i, j) => {
+      const l1 = liens[i], l2 = liens[j];
+      if (l1.a === l2.a || l1.a === l2.b || l1.b === l2.a || l1.b === l2.b) return 0;   // un bout commun : pas un croisement
+      const [p, q] = seg[i], [r, s] = seg[j];
+      if (Math.max(p[0], q[0]) < Math.min(r[0], s[0]) || Math.max(r[0], s[0]) < Math.min(p[0], q[0]) || Math.max(p[1], q[1]) < Math.min(r[1], s[1]) || Math.max(r[1], s[1]) < Math.min(p[1], q[1])) return 0;
+      return (o3(p, q, r) !== o3(p, q, s) && o3(r, s, p) !== o3(r, s, q)) ? 1 : 0;
+    };
+    const PX = 400;
+    const coutDe = (idx) => {
+      let k = 0; const dans = new Set(idx);
+      for (const i of idx) {
+        k += longueur(i);
+        for (let j = 0; j < liens.length; j++) if (j !== i && !(dans.has(j) && j < i)) k += PX * croise(i, j) * Math.max(liens[i].w, liens[j].w);
+      }
+      return k;
+    };
+    const rectDe = (ip, q) => { const t = T(ip); return { g: q.x, h: q.y, d: q.x + t.w, b: q.y + t.h }; };
+    const touche = (r, s) => r.g < s.d + 20 && r.d > s.g - 20 && r.h < s.b + 20 && r.b > s.h - 20;
+    const chevauche = (ip, q, sauf) => { const r = rectDe(ip, q); for (const [k, p] of pos) { if (k === ip || sauf.has(k)) continue; if (touche(r, rectDe(k, p))) return true; } return false; };
+    // ce qui peut bouger, et avec qui : les cartes reliées à un même switch (ou les VM d'un même hyperviseur)
+    const mobiles = [...pos.keys()].filter(ip => !fac(ip) && parNoeud.has(ip) && !(fixes && fixes.has(ip)) && !estRouteur(parIp.get(ip)));
+    const parent = (ip) => {
+      for (const i of parNoeud.get(ip) || []) { const l = liens[i], o = l.a === ip ? l.b : l.a, n = parIp.get(o); if (fac(o) || (n && n.m && n.m.type === 'Hyperviseur' && o !== ip)) return o; }
+      return '';
+    };
+    const groupes = new Map();
+    for (const ip of mobiles) { const k = parent(ip); if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(ip); }
+    const t0 = performance.now(), GARDE = 4000; let echanges = 0;
+    // un échange de places entre A et B : le coût de leurs liens avant et après ; rendu tel quel s'il chevauche, ou si « garder »
+    // le refuse (alors tout est remis comme avant)
+    const essayer = (A, B, garder) => {
+      const qa = pos.get(A), qb = pos.get(B);
+      const idx = [...new Set([...(parNoeud.get(A) || []), ...(parNoeud.get(B) || [])])];
+      const avant = coutDe(idx);
+      const na = { x: qb.x, y: qb.y }, nb = { x: qa.x, y: qa.y }, sauf = new Set([A, B]);
+      pos.set(A, na); pos.set(B, nb);
+      if (touche(rectDe(A, na), rectDe(B, nb)) || chevauche(A, na, sauf) || chevauche(B, nb, sauf)) { pos.set(A, qa); pos.set(B, qb); return null; }
+      idx.forEach(maj);
+      const delta = coutDe(idx) - avant;
+      if (garder(delta)) { echanges++; return delta; }
+      pos.set(A, qa); pos.set(B, qb); idx.forEach(maj); return null;
+    };
+    // 1. les échanges qui améliorent, groupe par groupe, jusqu'à ce qu'aucun n'améliore plus
+    for (let passe = 0; passe < 6; passe++) {
+      let gain = false;
+      for (const l of groupes.values()) for (let x = 0; x < l.length; x++) for (let y = x + 1; y < l.length; y++) {
+        if (performance.now() - t0 > GARDE) return echanges;
+        if (essayer(l[x], l[y], (dl) => dl < -1) !== null) gain = true;
+      }
+      if (!gain) break;
+    }
+    // 2. un RECUIT pour sortir des impasses : des échanges au hasard, un moins bon accepté de moins en moins souvent ; la
+    // meilleure disposition vue est gardée. Tirage DÉTERMINISTE (graine fixe) et nombre d'essais fixe : un même plan donne
+    // toujours la même disposition, quelle que soit la vitesse du poste
+    const grp = [...groupes.values()].filter(l => l.length > 1);
+    if (grp.length) {
+      let graine = 0x9e3779b9;
+      const hasard = () => { graine |= 0; graine = graine + 0x6d2b79f5 | 0; let t = Math.imul(graine ^ graine >>> 15, 1 | graine); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+      const total = () => { let k = 0; for (let i = 0; i < liens.length; i++) { k += longueur(i); for (let j = i + 1; j < liens.length; j++) k += PX * croise(i, j) * Math.max(liens[i].w, liens[j].w); } return k; };
+      let courant = total(), meilleur = courant, sauve = new Map(pos), temp = 500;
+      const ESSAIS = Math.min(40000, Math.max(8000, 600 * mobiles.length));   // à la mesure du plan : ~1 s pour 60 cartes
+      for (let it = 1; it <= ESSAIS; it++) {
+        if (performance.now() - t0 > GARDE) break;
+        const l = grp[Math.floor(hasard() * grp.length)], A = l[Math.floor(hasard() * l.length)], B = l[Math.floor(hasard() * l.length)];
+        if (A === B) continue;
+        const tirage = hasard();
+        const dl = essayer(A, B, (d) => d < 0 || tirage < Math.exp(-d / temp));
+        if (dl !== null) { courant += dl; if (courant < meilleur - 1) { meilleur = courant; sauve = new Map(pos); } }
+        if (it % 150 === 0) temp *= 0.93;
+      }
+      for (const [k, v] of sauve) pos.set(k, v);
+    }
+    return echanges;
   }
 
   // ----------------------------------------------------------------------------------------------- les câbles ---
@@ -1222,6 +1522,9 @@
       if (manquants.length) Promise.all(manquants.map(m => opts.lireDetail(m.ip).then(d => !!d))).then(r => { if (r.some(Boolean)) relire(); });
     }
     const racine = el('section', 'bx' + (opts.mur ? ' bx-mur' : ''));
+    // (ADRIA, « mettre un filtre et enlever les câbles en transparence ») les câbles des autres prises d'un LAG ou d'un faisceau :
+    // cachés sauf demande (puce « Câbles en plus » de la légende, choix retenu sur ce poste, pour tous les bâtiments)
+    if (!lsLire('phare-bx-cables-en-plus', false)) racine.classList.add('bx-sans-fantomes');
     // (lot 227) le filtre par famille : ce qui est caché ne va pas au schéma (switchs, routeur et pare-feu toujours) ; la
     // disposition garde la place de ce qui est caché
     const famCachees = famillesCachees();
@@ -1249,6 +1552,7 @@
     seul.onchange = () => lsEcrire('phare-bx-plan-seul', seul.checked);
     labSeul.title = 'Imprimer le plan sans le titre ni la légende, en plus grand'; labSeul.append(seul, el('span', '', 'Plan seul'));
     gZoom.append(bouton('−', 'Zoom arrière', () => zoomer(st.zoom / 1.2)), zoomTxt, bouton('+', 'Zoom avant', () => zoomer(st.zoom * 1.2)), bouton('Ajuster', 'Tout le bâtiment dans la fenêtre', () => ajuster()),
+      // (ADRIA, fusion du 16/12) le bouton local « Schéma seul » du 09/12 cède la place à la case « Plan seul » du lot 256, qui fait la même chose
       bouton('Imprimer', 'Imprimer le schéma du bâtiment et sa légende (une page paysage, au format choisi à côté)', () => imprimer(papier.value, seul.checked)), papier, labSeul);
     const gEd = el('div', 'bx-groupe bx-ed');
     // (lot 227, « pouvoir rechercher un équipement ») un nom, une adresse, une MAC : sur les cartes, et dans ce qui est branché sur
@@ -1296,9 +1600,32 @@
       const x = el('span', 'bx-cchip bx-c-secours'); x.title = 'Câble du routeur de secours : en transparence, il ne sert qu’en cas de panne du nominal';
       x.append(el('i'), el('b', '', 'Secours')); code.append(x);
     }
-    if ((M.virtuels || []).length) {   // (lot 225)
+    if ((M.virtuels || []).some(v => !v.wifi)) {   // (lot 225)
       const x = el('span', 'bx-cchip bx-c-vm'); x.title = 'Lien entre un hyperviseur et une machine virtuelle qu’il héberge : ce n’est pas un câble, la VM passe par le câble de son serveur';
       x.append(el('i'), el('b', '', 'Machine virtuelle')); code.append(x);
+    }
+    if ((M.virtuels || []).some(v => v.wifi)) {   // (ADRIA) les clients Wi-Fi d'une borne
+      const x = el('span', 'bx-cchip bx-c-wifi'); x.title = 'Client Wi-Fi d’une borne : ce n’est pas un câble. La borne fait passer le trafic de ses clients par son propre câble, et le switch voit leurs adresses sur la prise de la borne';
+      x.append(el('i'), el('b', '', 'Wi-Fi')); code.append(x);
+    }
+    // (ADRIA) la puce qui montre ou cache les câbles des autres prises (tracerFantomes) ; cachés, ils ne sont même pas calculés :
+    // le premier clic les trace
+    const prisesEnPlus = (p) => !!(p && p.agregat && Array.isArray(p.agregat.ports) && p.agregat.ports.length > 1);
+    if (M.cables.some(c => prisesEnPlus(c.pa) || prisesEnPlus(c.pb) || (c.texteGroupe && Array.isArray(c.groupe) && c.groupe.length > 1))) {
+      const x = el('button', 'bx-cchip bx-c-fantome'); x.type = 'button';
+      x.append(el('i'), el('b', '', 'Câbles en plus'));
+      const maj = () => {
+        const vus = !racine.classList.contains('bx-sans-fantomes');
+        x.classList.toggle('bx-masque', !vus); x.setAttribute('aria-pressed', String(vus));
+        x.title = (vus ? 'Cacher' : 'Montrer') + ' les câbles des autres prises d’un LAG ou d’un faisceau (fins, en transparence, sous les câbles du plan) — choix retenu sur ce poste, pour tous les bâtiments';
+      };
+      x.onclick = () => {
+        const vus = racine.classList.contains('bx-sans-fantomes');   // le nouvel état
+        lsEcrire('phare-bx-cables-en-plus', vus);
+        racine.classList.toggle('bx-sans-fantomes', !vus); maj();
+        if (vus && typeof racine._fantomesAFaire === 'function') { const f = racine._fantomesAFaire; racine._fantomesAFaire = null; f(); }
+      };
+      maj(); code.append(x);
     }
     // (lot 227) les familles d'équipements : un clic les cache ou les montre (choix retenu sur ce poste, pour tous les bâtiments)
     const fam = el('div', 'bx-vlans bx-familles');
@@ -1352,21 +1679,47 @@
     const nds = new Map();   // ip -> { n, e, x, y }
     const portsEl = new Map();   // ip|index -> bouton
     const occ = (n, p) => M.occupants.get(n.ip + '|' + p.index) || [];
+    // (ADRIA, modification locale, « sur le port 4 j'ai rien ? il est tout blanc ») un port actif dont le switch ne donne AUCUN
+    // VLAN (Huawei : le membre d'un Eth-Trunk que Phare ne sait pas lire — ses VLAN et ses adresses sont sur l'Eth-Trunk) mais
+    // relié par un câble connu : les VLAN lus à l'AUTRE bout de ce câble, marqués comme déduits
+    const vlansDeduits = (n, p) => {
+      if (!p || !p.up || natifDe(p) != null || etiqDe(p).length) return null;
+      for (const [i, c] of M.cables.entries()) {
+        const ici = c.a === n.ip ? c.pa : c.b === n.ip ? c.pb : null; if (!ici || +ici.index !== +p.index) continue;
+        const la = c.a === n.ip ? c.pb : c.pa, autre = M.parIp.get(c.a === n.ip ? c.b : c.a);
+        if (la && (natifDe(la) != null || etiqDe(la).length)) return { nv: natifDe(la), et: etiqDe(la), num: i + 1, la, autre };
+      }
+      return null;
+    };
     const montrer = (b, n, p) => {
       bulle.textContent = '';
       bulle.append(el('b', '', nomDe(n.m) + ' · port ' + court(p.nom) + (p.up ? ' · ' + vitesse(p.vitesse) : ' · rien de branché')));
+      if (pileDe(n) && membrePile(p)) bulle.append(el('div', 'bx-muet', 'Switch n° ' + membrePile(p) + ' de la pile'));   // (ADRIA)
       if (p.alias) bulle.append(el('div', 'bx-muet', '« ' + p.alias + ' »'));
       const nv = natifDe(p), et = etiqDe(p);
       if (nv != null) { const x = el('div'); x.append('Natif : ', chip(nv)); bulle.append(x); }
       if (et.length) { const x = el('div'); x.append('Étiquetés : '); et.forEach(v => x.append(chip(v))); bulle.append(x); }
+      const dd = vlansDeduits(n, p);
+      if (dd) {
+        bulle.append(el('div', 'bx-muet', 'Ce switch ne donne aucun VLAN pour ce port (membre d’un agrégat qu’il ne déclare pas ?). Ceux de l’autre bout du câble ' + dd.num + ' (' + (dd.autre ? nomDe(dd.autre.m) : '?') + prise(dd.la, dd.autre) + ') :'));
+        if (dd.nv != null) { const x = el('div'); x.append('Natif (déduit) : ', chip(dd.nv)); bulle.append(x); }
+        if (dd.et.length) { const x = el('div'); x.append('Étiquetés (déduits) : '); dd.et.forEach(v => x.append(chip(v))); bulle.append(x); }
+      }
       if (p.profil) bulle.append(el('div', '', 'Profil : ' + p.profil));
       if (poeDe(p)) bulle.append(el('div', '', 'Délivre du PoE' + (+p.poeW > 0 ? ' : ' + fr1(+p.poeW) + ' W' : '')));
       if (p.agregat && Array.isArray(p.agregat.ports) && p.agregat.ports.length > 1) {
         const tot = p.agregat.ports.map(i => n.ports.find(x => +x.index === +i)).filter(x => x && x.up && x.vitesse).reduce((t, x) => t + +x.vitesse, 0);
-        bulle.append(el('div', '', 'Agrégat (LAG) : ports ' + p.agregat.ports.join('+') + (tot ? ', ' + vitesse(tot) + ' en tout' : '') + (+p.agregat.maitre === +p.index ? '' : ' — réglage du port ' + p.agregat.maitre)));
+        const maitreP = n.ports.find(x => +x.index === +p.agregat.maitre);
+        bulle.append(el('div', '', 'Agrégat ' + nomLag(p) + (p.nomAgregat ? ' (' + p.nomAgregat + ')' : '') + ' : ' + prisesLag(p, n).join(' + ') + (tot ? ', ' + vitesse(tot) + ' en tout' : '') + (+p.agregat.maitre === +p.index ? '' : ' — réglage du port ' + (maitreP ? court(maitreP.nom) : p.agregat.maitre))));
       }
-      const o = rangerOccupants(occ(n, p)), dit = (m) => nomDe(m) + (m.ip ? ' (' + m.ip + ')' : '');
+      // (ADRIA) les clients Wi-Fi de la borne de cette prise ne sont pas « branchés » : leur ligne à eux
+      const o0 = occ(n, p), wf = o0.filter(m => M.wifi && M.wifi.has(m.ip));
+      const o = rangerOccupants(o0.filter(m => !wf.includes(m))), dit = (m) => nomDe(m) + (m.ip ? ' (' + m.ip + ')' : '');
       if (o.length) bulle.append(el('div', '', 'Branché : ' + o.slice(0, 6).map(x => dit(x.m) + (x.vms.length ? ', hyperviseur' : '')).join(', ') + (o.length > 6 ? ' et ' + (o.length - 6) + ' autre(s)' : '')));
+      if (wf.length) {
+        bulle.append(el('div', '', 'En Wi-Fi par la borne : ' + wf.slice(0, 6).map(dit).join(', ') + (wf.length > 6 ? ' et ' + (wf.length - 6) + ' autre(s)' : '')));
+        bulle.append(el('div', 'bx-muet', 'Pas des câbles : la borne fait passer le trafic de ses clients Wi-Fi par sa prise'));
+      }
       // (lot 224) ses machines virtuelles passent par le même câble ; des MAC de VM sans hyperviseur connu : il est derrière la prise
       for (const x of o) if (x.vms.length) bulle.append(el('div', '', '↳ ' + (x.vms.length > 1 ? x.vms.length + ' machines virtuelles' : '1 machine virtuelle') + ' sur ce serveur, par le même câble : ' + x.vms.slice(0, 6).map(dit).join(', ') + (x.vms.length > 6 ? ' et ' + (x.vms.length - 6) + ' autre(s)' : '')));
       // (lot 226) ce que le contrôleur UniFi y voit et que Phare ne connaît pas, sous le nom qu'un administrateur lui a donné
@@ -1384,7 +1737,7 @@
         const autreIp = c.a === n.ip ? c.b : c.a, pl = c.a === n.ip ? c.pb : c.pa, o2 = M.parIp.get(autreIp);
         if (!o2) return;
         const nom2 = o2.groupe ? o2.groupe.length + ' ' + (o2.groupeNom || 'bornes Wi-Fi') : o2.titre ? (c.secours && o2.secours ? o2.secours : o2.titre) : o2.hors ? o2.m.nom : nomDe(o2.m);
-        bulle.append(el('div', '', 'Câble ' + (i + 1) + ' → ' + nom2 + (pl ? prise(pl) : '') + (c.secours ? ' (secours)' : '')));
+        bulle.append(el('div', '', 'Câble ' + (i + 1) + ' → ' + nom2 + (pl ? prise(pl, o2) : '') + (c.secours ? ' (secours)' : '')));
       });
       // (lot 237) ce que la table d'adresses d'un switch lu en SNMP voit sur la prise (8 adresses au plus, avec leur fabricant)
       const vusP = Array.isArray(p.vus) ? p.vus.filter(v => v && v.mac) : [];
@@ -1409,16 +1762,21 @@
       const t = el('div', 'bx-tete');
       const nm = el('button', 'bx-nom', nomDe(n.m)); nm.type = 'button'; nm.title = 'Voir ses ports dans le tableau';
       nm.onclick = (e) => { if (st.edition) return; e.stopPropagation(); choisir(n.ip, null); };
-      t.append(el('i', 'bx-pastille'), nm, el('span', 'bx-sous', [n.ip, (n.m.identite && n.m.identite.produit) || (n.m.unifi && n.m.unifi.modele) || ''].filter(Boolean).join(' · ')));
+      const plT = n.ports.length > 12 ? pileDe(n) : null, nbM = plT ? plT.filter(([k]) => k !== 'autres').length : 0;   // (ADRIA) une pile
+      t.append(el('i', 'bx-pastille'), nm, el('span', 'bx-sous', [n.ip, (n.m.identite && n.m.identite.produit) || (n.m.unifi && n.m.unifi.modele) || '', nbM ? 'pile de ' + nbM + ' switchs' : ''].filter(Boolean).join(' · ')));
       if (typeof opts.ouvrir === 'function') { const o = el('button', 'bx-fiche', '↗'); o.type = 'button'; o.title = 'Ouvrir sa fiche'; o.onclick = (e) => { if (st.edition) return; e.stopPropagation(); opts.ouvrir(n.ip); }; t.append(o); }
       f.append(t);
       if (!n.ports.length) { f.append(el('div', 'bx-nonlu', n.d ? 'aucun port physique lu' : 'ports pas encore lus')); return f; }
       const deux = n.ports.length > 12, g = el('div', 'bx-ports' + (deux ? ' bx-deux' : ''));
+      // (ADRIA, modification locale) une pile : un bloc de colonnes par membre, précédé de son numéro (colonne de séparation)
+      const plF = deux ? pileDe(n) : null, placeP = new Map(), etiqM = [];
+      if (plF) { let c0 = 1; for (const [k, l] of plF) { etiqM.push({ k, c: c0 }); l.forEach((p, j) => placeP.set(p, { r: (j % 2) + 1, c: c0 + 1 + Math.floor(j / 2) })); c0 += 1 + Math.ceil(l.length / 2); } }
       n.ports.forEach((p, i) => {
         const b = el('button', 'bx-port ' + (p.up ? 'bx-actif' : 'bx-eteint') + (p.coupe ? ' bx-coupe' : '') + (poeDe(p) ? ' bx-poe' : '') + (versRouteur.has(n.ip + '|' + p.index) ? ' bx-vers-routeur' : ''), etiquettePort(p)); b.type = 'button';
-        const nv = natifDe(p); b.style.setProperty('--c', nv != null && !st.masques.has(nv) ? coul(nv) : 'var(--bord-fort)');
-        if (deux) { b.style.gridRow = String((i % 2) + 1); b.style.gridColumn = String(Math.floor(i / 2) + 1); b.dataset.rang = String((i % 2) + 1); }
-        const et = vis(etiqDe(p)); if (et.length) { const q = el('span', 'bx-etq'); et.forEach(v => { const x = el('i'); x.style.background = coul(v); q.append(x); }); b.append(q); }
+        const dd = vlansDeduits(n, p); if (dd) b.classList.add('bx-deduit');   // (ADRIA) VLAN lus à l'autre bout du câble
+        const nv = dd ? dd.nv : natifDe(p); b.style.setProperty('--c', nv != null && !st.masques.has(nv) ? coul(nv) : 'var(--bord-fort)');
+        if (deux) { const q = placeP.get(p) || { r: (i % 2) + 1, c: Math.floor(i / 2) + 1 }; b.style.gridRow = String(q.r); b.style.gridColumn = String(q.c); b.dataset.rang = String(q.r); }
+        const et = vis(dd ? dd.et : etiqDe(p)); if (et.length) { const q = el('span', 'bx-etq'); et.forEach(v => { const x = el('i'); x.style.background = coul(v); q.append(x); }); b.append(q); }
         if (p.uplink) b.append(el('span', 'bx-haut', '▲'));
         b.setAttribute('aria-label', nomDe(n.m) + ' port ' + court(p.nom) + ', ' + (p.up ? vitesse(p.vitesse) : 'rien de branché') + (nv != null ? ', natif ' + nv : '') + (et.length ? ', étiquetés ' + et.join(' ') : ''));
         b.addEventListener('mouseenter', () => { if (!st.edition) montrer(b, n, p); });
@@ -1429,6 +1787,14 @@
         portsEl.set(n.ip + '|' + p.index, b);
         g.append(b);
       });
+      // (ADRIA) le numéro de chaque membre de la pile, APRÈS les prises (les cadres retrouvent les prises par leur rang)
+      for (const { k, c } of etiqM) {
+        const s = el('span', 'bx-membre', k === 'autres' ? '·' : String(k));
+        s.title = k === 'autres' ? 'Autres ports' : 'Switch n° ' + k + ' de la pile';
+        s.style.cssText = 'grid-row:1 / span 2;grid-column:' + c + ';display:flex;align-items:center;justify-content:center;font:700 12px/1 system-ui,sans-serif;opacity:.7;padding:0 4px;'
+          + (c > 1 ? 'border-left:2px dashed var(--bord-fort);margin-left:8px;padding-left:8px;' : '');
+        g.append(s);
+      }
       // (lot 210, « une conf de port différente quand c'est un agrégat, comme à la DG : on dirait 2 ports séparés ») les prises
       // d'un même agrégat sous UN cadre commun, marqué « LAG » ; le survol de chacune dit l'agrégat et sa vitesse
       // (lot 211, « pourquoi tu m'entoures un port où il n'y a pas de borne ») les cadres suivent EXACTEMENT leurs prises : un
@@ -1438,18 +1804,35 @@
       f._cadres = [];
       const agr = new Map();
       n.ports.forEach((p, i) => { if (p.agregat && Array.isArray(p.agregat.ports) && p.agregat.ports.length > 1) { const k = +p.agregat.maitre; if (!agr.has(k)) agr.set(k, []); agr.get(k).push(i); } });
-      for (const is of agr.values()) {
+      // (ADRIA, modification locale, « j'ai du mal à me retrouver quel port est avec quel LAG ») chaque agrégat porte son NUMÉRO
+      // (Bridge-Aggregation8, Eth-Trunk 8, Port-channel8 : « LAG 8 ») sur chacun de ses cadres — dans une pile, ses deux moitiés
+      // se reconnaissent —, et le survol d'une de ses prises fait ressortir tous ses cadres
+      for (const [k, is] of agr) {
         if (is.length < 2) continue;
         const tot = is.reduce((t, i) => t + (n.ports[i].up && n.ports[i].vitesse ? +n.ports[i].vitesse : 0), 0);
-        f._cadres.push({ is, lag: true, texte: 'LAG' + (tot ? ' ' + vitesse(tot) : ''), couleur: 'var(--texte)' });
-        is.forEach(i => g.children[i].classList.add('bx-agrege'));
+        const num = (String(is.map(i => n.ports[i].nomAgregat).find(Boolean) || '').match(/(\d+)\s*$/) || [])[1] || '';
+        const nomL = 'LAG' + (num ? ' ' + num : '');
+        f._cadres.push({ is, lag: true, id: String(k), court: nomL, texte: nomL + (tot ? ' · ' + vitesse(tot) : ''), couleur: 'var(--texte)' });
+        is.forEach(i => { g.children[i].classList.add('bx-agrege'); g.children[i].dataset.lag = String(k); });
       }
       // (lot 210) les bornes regroupées : leurs prises sous un cadre à la couleur du câble, « N bornes »
-      for (const c of M.cables) {
+      // (ADRIA, modification locale, « 6 câbles de branchés ici mais sur le schéma rien ») un faisceau réparti sur plusieurs
+      // switchs d'une pile part d'UNE prise : son cadre dit « câble N », les autres « → câble N » ; le survol les fait ressortir
+      for (const [ci, c] of M.cables.entries()) {
         if (!c.groupe || (c.a !== n.ip && c.b !== n.ip)) continue;
         const is = c.groupe.map(ix => n.ports.findIndex(p => +p.index === +ix)).filter(i => i >= 0 && i < nP);
         if (is.length < 2) continue;
-        f._cadres.push({ is, lag: false, texte: c.nGroupe + ' bornes', couleur: c.natif != null && !st.masques.has(c.natif) ? coul(c.natif) : 'var(--texte)' });
+        const pc = c.a === n.ip ? c.pa : c.pb, porte = pc ? n.ports.findIndex(p => +p.index === +pc.index) : -1;
+        f._cadres.push({ is, lag: false, id: 'f' + (ci + 1), num: ci + 1, porte, texte: c.texteGroupe || (c.nGroupe + ' bornes'), couleur: c.natif != null && !st.masques.has(c.natif) ? coul(c.natif) : 'var(--texte)' });
+        is.forEach(i => { if (!g.children[i].dataset.lag) g.children[i].dataset.lag = 'f' + (ci + 1); });
+      }
+      if (f._cadres.some(cd => cd.id)) {
+        const viser = (id) => {
+          g.classList.toggle('bx-lag-survol', !!id);
+          for (const x of g.querySelectorAll('[data-lag]')) x.classList.toggle('bx-lag-vise', !!id && x.dataset.lag === id);
+        };
+        g.addEventListener('pointerover', (ev) => { const b = ev.target.closest && ev.target.closest('.bx-port[data-lag]'); viser(b ? b.dataset.lag : ''); });
+        g.addEventListener('pointerleave', () => viser(''));
       }
       f.append(g);
       return f;
@@ -1464,19 +1847,59 @@
         const svgC = document.createElementNS(SVG, 'svg'); svgC.setAttribute('class', 'bx-cadres');
         svgC.setAttribute('width', g.scrollWidth); svgC.setAttribute('height', g.scrollHeight);
         const P = 4;
+        // (ADRIA, modification locale, « j'ai du mal à me retrouver ») les étiquettes posées sur cette façade : une nouvelle ne se
+        // pose pas sur une autre. Un cadre de la rangée du BAS a la sienne sous la façade (au-dessus, elle couvrait les prises de
+        // la rangée du haut) ; à défaut de place, l'autre bord, puis de côté
+        const hautG = Math.min(...[...g.children].filter(b => b.classList.contains('bx-port')).map(b => b.offsetTop));
+        const etiq = [];
+        const poserEtiq = (tx, x, yH, yB, enBas) => {
+          g.append(tx);
+          const w = tx.offsetWidth, h = tx.offsetHeight;
+          const boite = (cx, cy) => ({ g: cx - w / 2 - 2, d: cx + w / 2 + 2, h: cy - h / 2 - 1, b: cy + h / 2 + 1 });
+          const libre = (r) => !etiq.some(q => r.g < q.d && r.d > q.g && r.h < q.b && r.b > q.h);
+          const ys = enBas ? [yB, yH] : [yH, yB], essais = [];
+          for (const y of ys) for (const dx of [0, -(w / 2 + 6), w / 2 + 6, -(w + 10), w + 10]) essais.push([x + dx, y]);
+          let ok = essais.find(([cx, cy]) => libre(boite(cx, cy))) || essais[0];
+          tx.style.left = Math.round(ok[0]) + 'px'; tx.style.top = Math.round(ok[1]) + 'px'; tx.style.transform = 'translate(-50%, -50%)';
+          etiq.push(boite(ok[0], ok[1]));
+        };
         for (const cd of e._cadres) {
           const bs = cd.is.map(i => g.children[i]).filter(Boolean).map(b => ({ l: b.offsetLeft, t: b.offsetTop, r: b.offsetLeft + b.offsetWidth, b: b.offsetTop + b.offsetHeight }));
           if (!bs.length) continue;
           const rangs = [...new Set(bs.map(x => x.t))].sort((a, b) => a - b).map(t => { const l = bs.filter(x => x.t === t); return { l: Math.min(...l.map(x => x.l)) - P, r: Math.max(...l.map(x => x.r)) + P, t: t - P, b: Math.max(...l.map(x => x.b)) + P }; });
           let d;
           const A = rangs[0], B = rangs[rangs.length - 1];
-          if (rangs.length === 1 || A.r < B.l || B.r < A.l) d = rangs.map(R => 'M' + R.l + ',' + R.t + ' H' + R.r + ' V' + R.b + ' H' + R.l + ' Z').join(' ');
+          // (ADRIA, modification locale) des prises éloignées sur une même rangée (un agrégat entre deux switchs d'une pile) : un
+          // cadre par suite de prises voisines, pas un grand rectangle qui engloberait tout ce qui est entre elles
+          const suitesC = [];
+          for (const t of [...new Set(bs.map(x => x.t))]) {
+            const l = bs.filter(x => x.t === t).sort((a, b) => a.l - b.l), pas = 2 * Math.max(...l.map(x => x.r - x.l));
+            let s = null;
+            for (const x of l) { if (s && x.l - s.r <= pas) { s.r = x.r; s.b = Math.max(s.b, x.b); } else { s = { l: x.l, r: x.r, t: x.t, b: x.b }; suitesC.push(s); } }
+          }
+          if (suitesC.length > rangs.length) d = suitesC.map(R => 'M' + (R.l - P) + ',' + (R.t - P) + ' H' + (R.r + P) + ' V' + (R.b + P) + ' H' + (R.l - P) + ' Z').join(' ');
+          else if (rangs.length === 1 || A.r < B.l || B.r < A.l) d = rangs.map(R => 'M' + R.l + ',' + R.t + ' H' + R.r + ' V' + R.b + ' H' + R.l + ' Z').join(' ');
           else { const m = (A.b - P + B.t + P) / 2; d = 'M' + A.l + ',' + A.t + ' H' + A.r + ' V' + m + ' H' + B.r + ' V' + B.b + ' H' + B.l + ' V' + m + ' H' + A.l + ' Z'; }
           const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); p.setAttribute('class', cd.lag ? 'bx-cadre-lag' : 'bx-cadre-grp'); p.style.setProperty('--gc', cd.couleur);
+          if (cd.id) p.setAttribute('data-lag', cd.id);
           svgC.append(p);
-          const tx = el('span', 'bx-cadre-tx', cd.texte); tx.style.setProperty('--gc', cd.couleur);
-          tx.style.left = Math.round((A.l + A.r) / 2) + 'px'; tx.style.top = A.t + 'px';
-          g.append(tx);
+          // (ADRIA) des cadres séparés (un agrégat entre deux switchs d'une pile) : l'étiquette sur CHACUN, au milieu de son cadre
+          // — sinon le 2e cadre, sans câble (il part du port maître), semblait ne rien porter ; le 1er dit aussi la vitesse
+          const parts = suitesC.length > rangs.length
+            ? suitesC.map(R => ({ x: (R.l + R.r) / 2, yH: R.t - P, yB: R.b + P, bas: R.t > hautG + 1, g: R.l - P, d: R.r + P }))
+            : [{ x: (A.l + A.r) / 2, yH: A.t, yB: B.b, bas: A.t + P > hautG + 1 }];
+          // le cadre d'où part le câble d'un faisceau éclaté
+          let kC = 0;
+          if (!cd.lag && cd.num && parts.length > 1 && cd.porte >= 0 && g.children[cd.porte]) {
+            const bp = g.children[cd.porte], bx = bp.offsetLeft + bp.offsetWidth / 2, by = bp.offsetTop + bp.offsetHeight / 2;
+            const k = parts.findIndex(q => bx >= q.g && bx <= q.d && by >= q.yH && by <= q.yB); if (k >= 0) kC = k;
+          }
+          parts.forEach((q, k) => {
+            const txt = cd.lag ? (k ? (cd.court || 'LAG') : cd.texte) : (parts.length > 1 && cd.num ? (k === kC ? cd.texte + ' · câble ' + cd.num : '→ câble ' + cd.num) : cd.texte);
+            const tx = el('span', 'bx-cadre-tx', txt); tx.style.setProperty('--gc', cd.couleur);
+            if (cd.id) tx.dataset.lag = cd.id;
+            poserEtiq(tx, q.x, q.yH, q.yB, q.bas);
+          });
         }
         g.append(svgC);
       }
@@ -1593,6 +2016,8 @@
       // de qui elle dépend
       if (n.vms && n.vms.length) tx.append(el('span', 'bx-sous', n.vms.length > 1 ? n.vms.length + ' machines virtuelles' : '1 machine virtuelle'));
       if (n.vmDe && M.parIp.get(n.vmDe)) tx.append(el('span', 'bx-sous', 'machine virtuelle · sur ' + nomDe(M.parIp.get(n.vmDe).m)));
+      if (n.wifiLien && M.parIp.get(n.wifiDe)) tx.append(el('span', 'bx-sous', 'en Wi-Fi · par ' + nomDe(M.parIp.get(n.wifiDe).m)));   // (ADRIA)
+      const clientsWifi = (M.wifiClients && M.wifiClients.get(n.ip)) || [];   // (ADRIA) une borne : ses clients vus sur sa prise
       // (lot 212, « pourquoi la borne a des pointillés ? ») un équipement muet le dit, avec depuis quand : sa place est la dernière
       // connue (AP1502 de Tigwen, muette depuis le 25/11)
       if (n.m.etat === 'injoignable') {
@@ -1601,9 +2026,12 @@
         muette.title = 'Sa place sur le schéma est la dernière connue'; tx.append(muette);
       }
       c.append(tx, el('i', 'bx-pastille'));
-      c.title = nomDe(n.m) + ' — ' + n.m.type + '\n' + adr.join('\n') + (adr.length > 1 ? '\n(le routeur du bâtiment : une adresse par réseau, Wi-Fi et passerelle VRRP comprises)' : '')
+      c.title = nomDe(n.m) + ' — ' + n.m.type + '\n' + adr.join('\n') + (adr.length > 1 ? (n.m.type === 'Routeur' ? '\n(le routeur du bâtiment : une adresse par réseau, Wi-Fi et passerelle VRRP comprises)' : '\n(le même serveur sous plusieurs adresses)') : '')
         + (n.cartesVm && n.cartesVm.length ? '\nAutre(s) câble(s), déduit(s) d’une 2e carte de machine virtuelle : ' + n.cartesVm.map(x => nomDe(M.parIp.get(x.switchIp).m) + ' port ' + x.port + ' (' + nomDe(x.vm) + ')').join(', ') : '')
-        + (n.vms && n.vms.length ? '\nSes machines virtuelles, sur le même câble :\n' + n.vms.map(m => '· ' + nomDe(m) + ' — ' + m.ip + (etatDe(m) !== 'ok' ? ' (' + etatDe(m) + ')' : '')).join('\n') : '') + (typeof opts.ouvrir ==='function' ? '\nClic : ouvrir sa fiche' : '');
+        + (n.vms && n.vms.length ? '\nSes machines virtuelles, sur le même câble :\n' + n.vms.map(m => '· ' + nomDe(m) + ' — ' + m.ip + (etatDe(m) !== 'ok' ? ' (' + etatDe(m) + ')' : '')).join('\n') : '')
+        + (n.wifiLien && M.parIp.get(n.wifiDe) ? '\nEn Wi-Fi par ' + nomDe(M.parIp.get(n.wifiDe).m) + ' : pas de câble, le switch voit son adresse sur la prise de la borne' : '')
+        + (clientsWifi.length ? '\nClients Wi-Fi vus sur sa prise :\n' + clientsWifi.slice(0, 12).map(m => '· ' + nomDe(m) + ' — ' + m.ip + (m.type ? ' · ' + m.type : '')).join('\n') + (clientsWifi.length > 12 ? '\n· et ' + (clientsWifi.length - 12) + ' autre(s)' : '') : '')
+        + (typeof opts.ouvrir ==='function' ? '\nClic : ouvrir sa fiche' : '');
       c.addEventListener('click', () => { if (!st.edition && typeof opts.ouvrir === 'function' && /^\d/.test(n.ip)) opts.ouvrir(n.ip); });
       return c;
     };
@@ -1903,7 +2331,7 @@
       tracerCadres();
       requestAnimationFrame(() => { if (opts.mur) cadrerMur(); else dessinerBoucles(); colorerCables(); });   // (lot 257) une fois ce dessin fini
       svg.textContent = ''; pastilles.forEach(p => p.remove()); pastilles.length = 0;
-      const o = plan.getBoundingClientRect();
+      let o = plan.getBoundingClientRect();   // (ADRIA, 09/12) let : relue par tracerFantomes, qui peut venir bien plus tard
       const rects = new Map();
       for (const [ip, x] of nds) { const t = tailles.get(ip) || { w: x.e.offsetWidth, h: x.e.offsetHeight }; rects.set(ip, { g: x.x + MARGE, h: x.y + MARGE, d: x.x + MARGE + t.w, b: x.y + MARGE + t.h }); }
       const obstacles = [...rects.values()];
@@ -1979,10 +2407,13 @@
       // (lot 225, « quand je zoome dans le plan de la DG, le lien 8 change de place ») le budget se compte en TRACÉS ESSAYÉS, plus
       // en millisecondes : selon la charge du moment, les derniers câbles avaient ou non droit à la recherche complète, et le
       // même plan sortait autrement d'un dessin à l'autre. Mêmes places = mêmes tracés ; le temps ne sert plus que de garde-fou.
-      const t0 = performance.now(); let essais = 0;
+      let t0 = performance.now(), essais = 0;   // (ADRIA) let : les câbles de plus ont leur propre budget (tracerFantomes)
       const plusProches = (l, ref, n) => l.sort((u, v) => Math.abs(u - ref) - Math.abs(v - ref)).slice(0, n);
       const chercher = (A, B) => {
-        const presse = essais > BUDGET_TRACES || performance.now() - t0 > 2500;
+        // (ADRIA, modification locale, « j'arrive pas à déplacer les machines, ça bug énormément ») pendant qu'on déplace un
+        // équipement, des tracés SIMPLES (la recherche complète, jusqu'à 2,5 s par dessin sur un grand plan, refaite à chaque
+        // mouvement de souris, figeait la page) ; le tracé soigné revient au lâcher
+        const presse = !!racine._rapide || essais > BUDGET_TRACES || performance.now() - t0 > 2500;
         let best = null, bestC = Infinity, bestP = 0;
         const essai = (pts) => { essais++; const k = cout(pts); if (k < bestC) { bestC = k; best = pts; bestP = penalite; } };
         const xs = [...A.s, ...B.s].map(p => p[0]), ys = [...A.s, ...B.s].map(p => p[1]);
@@ -2025,7 +2456,17 @@
       }
       // (lot 224) les bouts de chaque câble ; sur une carte, le rang de chaque câble selon la place de son autre bout
       // (lot 225) les liens virtuels hyperviseur → VM se tracent avec eux (sorties étalées, écarts), après les câbles numérotés
-      const lc = M.cables.concat((M.virtuels || []).filter(v => rects.has(v.a) && rects.has(v.b)), boucles.flatMap(b => b.liens).filter(l => rects.has(l.a) && rects.has(l.b)));   // (lot 269) et le câble d'une boucle que le plan ne montrait pas
+      // (ADRIA, modification locale, « faire un seul lien logique à la base des hyperV pour réduire le nombre de liens ») les VM
+      // d'un hyperviseur (deux ou plus) se tracent en ARBRE : voir tracerArbresVm, après les câbles. Elles sortent ici de la
+      // liste des liens tracés un par un (plus le peigne d'avant, qui ne valait que pour des VM toutes du même côté).
+      const enArbre = new Set(), arbresVm = [];
+      for (const H of M.noeuds) {
+        if (!H.vms || !rects.has(H.ip)) continue;
+        const vmsP = H.vms.filter(m => rects.has(m.ip)); if (vmsP.length < 2) continue;
+        arbresVm.push({ H, vmsP }); for (const m of vmsP) enArbre.add(H.ip + '|' + m.ip);
+      }
+      // (ADRIA) les VM en arbre restent hors des liens tracés un par un ; (lot 269) et le câble d'une boucle que le plan ne montrait pas
+      const lc = M.cables.concat((M.virtuels || []).filter(v => rects.has(v.a) && rects.has(v.b) && !enArbre.has(v.a + '|' + v.b)), boucles.flatMap(b => b.liens).filter(l => rects.has(l.a) && rects.has(l.b)));
       const bouts = lc.map(c => ({ A: sorties(c.a, c.pa), B: sorties(c.b, c.pb) }));
       // L'ordre des sorties le long d'un bord évite que les câbles se croisent en partant : vers la droite, le câble qui tourne
       // le plus loin du bord sort le plus à gauche (son coude passe sous les autres), et à égalité celui qui va le plus loin ;
@@ -2169,7 +2610,320 @@
         }
         R.set(i, { route, A, B, ve, trunk, ep });
       });
+      // (ADRIA, modification locale, « j'ai des croisements de partout » sur les VM, « faire un seul lien logique à la base des
+      // hyperV ») les VM d'un hyperviseur en ARBRE : UN départ de la carte de l'hyperviseur, puis des branches. Chaque VM se
+      // raccroche au point le plus proche de ce qui est déjà tracé (Prim : la VM la moins chère d'abord, arbre de Steiner à
+      // angles droits), où qu'on ait posé les cartes, d'un côté ou des deux. Une branche ne passe derrière aucune carte, ne
+      // croise ni ne longe l'arbre, et ne se raccroche jamais à la DENT d'une autre VM (son premier tronçon, qui lui est propre,
+      // à la couleur de son VLAN) ; un point marque chaque embranchement. Le côté du départ (haut, bas, gauche, droite) : celui
+      // qui donne l'arbre le moins cher. Tracé APRÈS les câbles, qu'il évite ; pendant un déplacement, un arbre simplifié.
+      const tracerArbresVm = () => {
+        if (!arbresVm.length) return;
+        const t1 = performance.now();
+        // les câbles tels qu'ils sont tracés (après l'écartement) : un arbre ne les longe pas, et les croise le moins possible
+        poses.length = 0;
+        for (const [i, r] of R) for (let k = 0; k + 1 < r.route.length; k++) poses.push([r.route[k][0], r.route[k][1], r.route[k + 1][0], r.route[k + 1][1], r.ep, i]);
+        epCourant = 3.4; idxCourant = -1; mulLonge = 1000;
+        const ar = Math.round;
+        // les quatre départs d'une carte : [le point sur son bord, 14 px au-delà]
+        const cotes = (r) => { const x = ar((r.g + r.d) / 2), y = ar((r.h + r.b) / 2); return [[[x, ar(r.b)], [x, ar(r.b) + 14]], [[x, ar(r.h)], [x, ar(r.h) - 14]], [[ar(r.g), y], [ar(r.g) - 14, y]], [[ar(r.d), y], [ar(r.d) + 14, y]]]; };
+        // sans points doublés ni alignés
+        const net = (pts) => {
+          const q = [];
+          for (const p of pts) {
+            const z = q[q.length - 1]; if (z && z[0] === p[0] && z[1] === p[1]) continue;
+            if (q.length >= 2) { const a = q[q.length - 2]; if ((a[0] === z[0] && z[0] === p[0]) || (a[1] === z[1] && z[1] === p[1])) q.pop(); }
+            q.push(p);
+          }
+          return q;
+        };
+        const seg = (p, q) => { const h = p[1] === q[1]; return { h, c: h ? p[1] : p[0], a: Math.min(h ? p[0] : p[1], h ? q[0] : q[1]), b: Math.max(h ? p[0] : p[1], h ? q[0] : q[1]) }; };
+        // ce qu'une branche fait à l'arbre déjà tracé : le croiser (on croirait un embranchement), le longer de près, le doubler
+        const propre = (pts, segs) => {
+          let k = 0;
+          for (let i = 0; i + 1 < pts.length; i++) {
+            const s1 = seg(pts[i], pts[i + 1]);
+            for (const s2 of segs) {
+              if (s1.h === s2.h) {
+                const ov = Math.min(s1.b, s2.b) - Math.max(s1.a, s2.a), dc = Math.abs(s1.c - s2.c);
+                if (ov > 4) k += dc === 0 ? (s2.att === false ? 1000 : 150) : (dc < 22 ? 600 : 0);   // passer SUR la dent d'une VM : jamais
+                else if (dc > 0 && dc < 30 && -ov < 30) k += 100;   // un « escalier » : deux épines voisines décalées de quelques px
+              }
+              else if (s2.c > s1.a + 1 && s2.c < s1.b - 1 && s1.c > s2.a + 1 && s1.c < s2.b - 1) k += 400;
+            }
+          }
+          return k;
+        };
+        // un tronc qui longe une carte à moins de 30 px : collé à une colonne de VM, il obligeait celles d'en face à de longues
+        // dents ; l'épine se met au milieu du couloir
+        const marge = (pts) => {
+          let k = 0;
+          for (let i = 0; i + 1 < pts.length; i++) {
+            const s = seg(pts[i], pts[i + 1]); if (s.b - s.a < 2) continue;
+            for (const r of proches) {
+              const lo = s.h ? r.h : r.g, hi = s.h ? r.b : r.d, a = s.h ? r.g : r.h, b = s.h ? r.d : r.b;
+              const d = s.c < lo ? lo - s.c : s.c > hi ? s.c - hi : -1; if (d < 0 || d >= 30) continue;
+              const ov = Math.min(s.b, b) - Math.max(s.a, a); if (ov > 0) k += ov * (30 - d) / 30 * 4;
+            }
+          }
+          return k;
+        };
+        const geom = (pts) => { let k = 25 * (pts.length - 2) + marge(pts); for (let i = 0; i + 1 < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[i + 1]; k += Math.abs(x2 - x1) + Math.abs(y2 - y1) + 4000 * traverse(x1, y1, x2, y2); } return k; };
+        const ext = (pts) => { let k = 0; for (let i = 0; i + 1 < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[i + 1]; k += mulLonge * longe(x1, y1, x2, y2) + 40 * croise(x1, y1, x2, y2); } return k; };
+        const plusPres = (l, ref, n) => [...new Set(l)].sort((u, v) => Math.abs(u - ref) - Math.abs(v - ref)).slice(0, n);
+        // la meilleure façon de raccrocher une VM (ou une épine) à un des tronçons segs[depuis..] (ceux qui l'acceptent) ; obst :
+        // les épines pas encore raccrochées, qu'on ne croise pas plus que l'arbre
+        const relier = (v, segs, depuis, simple, obst) => {
+          const cands = [];
+          for (let j = depuis; j < segs.length; j++) {
+            const s = segs[j]; if (!s.att) continue;
+            for (const [o, e] of v.s) {
+              const P = s.h ? [Math.min(s.b, Math.max(s.a, e[0])), s.c] : [s.c, Math.min(s.b, Math.max(s.a, e[1]))];
+              const xm = ar((e[0] + P[0]) / 2), ym = ar((e[1] + P[1]) / 2);
+              let X = [xm], Y = [ym];
+              if (!simple) {
+                // les couloirs entre les cartes qui sont sur le chemin
+                const x0 = Math.min(e[0], P[0]) - 40, x1 = Math.max(e[0], P[0]) + 40, y0 = Math.min(e[1], P[1]) - 40, y1 = Math.max(e[1], P[1]) + 40;
+                for (const r of proches) if (r.d > x0 && r.g < x1 && r.b > y0 && r.h < y1) { X.push(ar(r.g) - 18, ar(r.d) + 18); Y.push(ar(r.h) - 18, ar(r.b) + 18); }
+                X = plusPres(X, xm, 5); Y = plusPres(Y, ym, 5);
+              }
+              const formes = [[o, e, [P[0], e[1]], P], [o, e, [e[0], P[1]], P]];
+              for (const x of X) formes.push([o, e, [x, e[1]], [x, P[1]], P]);
+              for (const y of Y) formes.push([o, e, [e[0], y], [P[0], y], P]);
+              for (const f of formes) {
+                const pts = net(f); if (pts.length < 2) continue;
+                // une fin de tracé qui LONGE le tronçon visé (dans son axe) : on se raccroche là où elle le quitte (deux pointillés
+                // superposés faisaient une ligne plus dense)
+                let Q = P;
+                while (pts.length > 2) {
+                  const z = pts[pts.length - 2], dansAxe = s.h ? z[1] === s.c && z[0] >= s.a && z[0] <= s.b : z[0] === s.c && z[1] >= s.a && z[1] <= s.b;
+                  if (!dansAxe) break; pts.pop(); Q = pts[pts.length - 1];
+                }
+                cands.push({ pts, P: Q, kc: geom(pts) + propre(pts, segs) + (obst && obst.length ? propre(pts, obst) : 0) });
+              }
+            }
+          }
+          if (!cands.length) return null;
+          cands.sort((u, w) => u.kc - w.kc);
+          let best = null;
+          for (const c of cands.slice(0, simple ? 1 : 5)) { const k = c.kc + (simple ? 0 : ext(c.pts)); if (!best || k < best.k) best = { k, pts: c.pts, P: c.P, n: segs.length }; }
+          return best;
+        };
+        // la DENT d'une VM : les 36 derniers px avant sa carte, à elle seule (à la couleur de son VLAN) ; au-delà, son premier
+        // tronçon devient du tronc, où d'autres VM peuvent se raccrocher (sinon la première VM servie gardait toute sa longue dent,
+        // et les suivantes tiraient une ligne parallèle à côté)
+        const DENT = 36;
+        const decouper = (pts) => {
+          const [o, p1] = pts, l = Math.abs(p1[0] - o[0]) + Math.abs(p1[1] - o[1]);
+          if (l <= DENT + 8) return pts;
+          const cut = [o[0] + Math.sign(p1[0] - o[0]) * DENT, o[1] + Math.sign(p1[1] - o[1]) * DENT];
+          return [o, cut, ...pts.slice(1)];
+        };
+        // (« croisements de partout », suite) les COLONNES de VM : des cartes empilées (leurs largeurs se recouvrent). Chacune a
+        // son ÉPINE, droite, dans le couloir tourné vers l'hyperviseur — ou dans le couloir PARTAGÉ avec la colonne d'en face —, et
+        // une dent par VM, comme on le dessinerait à la main. L'arbre (Prim) ne relie plus que les épines et les VM isolées.
+        const epine = (l, x) => {
+          x = ar(x);
+          const ys = l.map(([v]) => ar((v.r.h + v.r.b) / 2)), y1 = Math.min(...ys), y2 = Math.max(...ys);
+          if (y2 > y1 && traverse(x, y1, x, y2)) return null;
+          const dents = [];
+          for (const [v, cote] of l) {
+            const y = ar((v.r.h + v.r.b) / 2), xe = ar(cote === 'd' ? v.r.d : v.r.g);
+            if (cote === 'd' ? xe > x - 8 : xe < x + 8) return null;   // la carte touche l'épine
+            if (traverse(xe, y, x, y)) return null;
+            dents.push({ v, pts: [[xe, y], [x, y]] });
+          }
+          return { x, y1, y2, dents };
+        };
+        const colonnesVm = (vms, rh) => {
+          const grp = vms.map((v, i) => i), chef = (i) => grp[i] === i ? i : (grp[i] = chef(grp[i]));
+          for (let i = 0; i < vms.length; i++) for (let j = i + 1; j < vms.length; j++) {
+            const a = vms[i].r, b = vms[j].r;
+            if (Math.min(a.d, b.d) - Math.max(a.g, b.g) >= 0.4 * Math.min(a.d - a.g, b.d - b.g)) grp[chef(i)] = chef(j);
+          }
+          const par = new Map(); vms.forEach((v, i) => { const k = chef(i); if (!par.has(k)) par.set(k, []); par.get(k).push(v); });
+          const C = [...par.values()].filter(l => l.length >= 2).map(l => ({ l, g: Math.min(...l.map(v => v.r.g)), d: Math.max(...l.map(v => v.r.d)), h: Math.min(...l.map(v => v.r.h)), b: Math.max(...l.map(v => v.r.b)) })).sort((a, b) => a.g - b.g);
+          const E = [], faites = new Set(), xH = (rh.g + rh.d) / 2;
+          for (let i = 0; i + 1 < C.length; i++) {   // deux colonnes face à face : une seule épine, au milieu du couloir
+            const A = C[i], B = C[i + 1]; if (faites.has(A) || faites.has(B)) continue;
+            if (B.g - A.d < 30 || B.g - A.d > 240 || Math.min(A.b, B.b) - Math.max(A.h, B.h) < 0) continue;
+            const e = epine([...A.l.map(v => [v, 'd']), ...B.l.map(v => [v, 'g'])], (A.d + B.g) / 2);
+            if (e) { E.push(e); faites.add(A); faites.add(B); }
+          }
+          for (const A of C) {
+            if (faites.has(A)) continue;
+            const adroite = (A.g + A.d) / 2 < xH;   // l'épine du côté de l'hyperviseur
+            for (const sens of [adroite, !adroite]) for (const dx of [24, 40, 60]) {
+              if (faites.has(A)) break;
+              const e = epine(A.l.map(v => [v, sens ? 'd' : 'g']), sens ? A.d + dx : A.g - dx);
+              if (e) { E.push(e); faites.add(A); }
+            }
+          }
+          return E;
+        };
+        // l'arbre depuis un départ : Prim, les raccrochements de chaque VM (ou épine) mis à jour avec les seuls tronçons nouveaux
+        const construire = (rac, noeuds, simple, dent) => {
+          const segs = [];
+          const ajouter = (pts, att0) => { for (let i = 0; i + 1 < pts.length; i++) segs.push(Object.assign(seg(pts[i], pts[i + 1]), { att: i >= att0 })); };
+          ajouter(rac, 0);
+          let total = geom(rac) + (simple ? 0 : ext(rac));
+          let obst = noeuds.filter(n => n.E).flatMap(n => n.propres);
+          // le raccord d'une épine pèse le nombre de VM qu'elle porte : celle de 13 VM va au plus court vers l'hyperviseur, une VM
+          // isolée fait le détour (sinon une épine pouvait pendre au bout d'une boucle tirée pour deux VM posées à l'écart)
+          const relierN = (v, depuis) => { const c = relier(v, segs, depuis, simple, obst); if (c && v.E) c.k *= 1 + v.E.dents.length / 4; return c; };
+          const best = new Map(noeuds.map(v => [v, relierN(v, 0)]));
+          const restent = new Set(noeuds), branches = [];
+          for (let garde = 0; restent.size && garde < noeuds.length * (noeuds.length + 2) + 10; garde++) {
+            let v0 = null; for (const v of restent) { const m = best.get(v); if (m && (!v0 || m.k < best.get(v0).k)) v0 = v; }
+            if (!v0) break;
+            const m = best.get(v0);
+            // tracé contre un arbre plus petit : s'il croise ou longe désormais une branche posée depuis, il est recherché
+            if (m.n < segs.length && propre(m.pts, segs) > propre(m.pts, segs.slice(0, m.n))) { best.set(v0, relierN(v0, 0)); continue; }
+            restent.delete(v0); total += m.k;
+            const n0 = segs.length;
+            if (v0.E) {   // une épine : son raccord, puis elle-même (où d'autres peuvent se raccrocher) et ses dents
+              branches.push({ v: v0, pts: m.pts, P: m.P });
+              ajouter(m.pts, 0); for (const s of v0.propres) segs.push(Object.assign({}, s));
+              obst = obst.filter(s => !v0.propres.includes(s));
+            } else {
+              const pts = dent ? decouper(m.pts) : m.pts;
+              branches.push({ v: v0, pts, P: m.P });
+              ajouter(pts, 1);   // sa dent est à elle seule
+            }
+            for (const v of restent) { const c = relierN(v, n0); const b = best.get(v); if (c && (!b || c.k < b.k)) best.set(v, c); }
+          }
+          return { total, branches, segs, rac };
+        };
+        for (const { H, vmsP } of arbresVm) {
+          const rh = rects.get(H.ip);
+          const vms = vmsP.map(m => { const r = rects.get(m.ip), z = (M.virtuels || []).find(y => y.a === H.ip && y.b === m.ip); return { m, r, s: cotes(r), vv: z ? vis(z.vlans || []) : [] }; });
+          const rs = [rh, ...vms.map(v => v.r)], zg = Math.min(...rs.map(r => r.g)) - 240, zd = Math.max(...rs.map(r => r.d)) + 240, zh = Math.min(...rs.map(r => r.h)) - 240, zb = Math.max(...rs.map(r => r.b)) + 240;
+          proches = obstacles.filter(r => r.d > zg && r.g < zd && r.b > zh && r.h < zb);
+          const simple = !!racine._rapide || performance.now() - t1 > 1500;
+          // en simple, un seul départ : le côté tourné vers le gros des VM
+          let racs = cotes(rh);
+          if (simple) {
+            const dx = vms.reduce((s, v) => s + (v.r.g + v.r.d) / 2, 0) / vms.length - (rh.g + rh.d) / 2, dy = vms.reduce((s, v) => s + (v.r.h + v.r.b) / 2, 0) / vms.length - (rh.h + rh.b) / 2;
+            racs = [Math.abs(dy) >= Math.abs(dx) * 0.6 ? (dy >= 0 ? racs[0] : racs[1]) : (dx < 0 ? racs[2] : racs[3])];
+          }
+          // les colonnes et leurs épines ; les VM qui n'en font pas partie se raccrochent seules
+          const E = colonnesVm(vms, rh), dansEpine = new Set(E.flatMap(e => e.dents.map(d => d.v)));
+          // une épine sous (ou sur) la carte de l'hyperviseur : un départ dans son axe, elle y monte (descend) tout droit
+          const dansAxe = [];
+          for (const e of E) if (e.x >= rh.g + 4 && e.x <= rh.d - 4) {
+            if (e.y1 > rh.b + 20) dansAxe.push([[e.x, ar(rh.b)], [e.x, ar(rh.b) + 14]]);
+            if (e.y2 < rh.h - 20) dansAxe.push([[e.x, ar(rh.h)], [e.x, ar(rh.h) - 14]]);
+          }
+          racs = simple && dansAxe.length ? [dansAxe[0]] : racs.concat(dansAxe);
+          const noeuds = [...vms.filter(v => !dansEpine.has(v)), ...E.map(e => ({
+            E: e,
+            s: [[[e.x, e.y1], [e.x, e.y1 - 14]], [[e.x, e.y2], [e.x, e.y2 + 14]], [[e.x, e.y1], [e.x - 14, e.y1]], [[e.x, e.y1], [e.x + 14, e.y1]], [[e.x, e.y2], [e.x - 14, e.y2]], [[e.x, e.y2], [e.x + 14, e.y2]]],
+            propres: [Object.assign(seg([e.x, e.y1], [e.x, e.y2]), { att: true }), ...e.dents.map(d => Object.assign(seg(d.pts[0], d.pts[1]), { att: false }))],
+          }))];
+          let A = null;
+          // deux façons pour les VM seules, le moins cher l'emporte : la dent ENTIÈRE à sa VM, ou COURTE (36 px, le reste devient
+          // du tronc où d'autres se raccrochent)
+          for (const rac of racs) for (const dent of (simple ? [false] : [false, true])) {
+            const t = construire(rac, noeuds, simple, dent);
+            if (t.branches.length === noeuds.length && (!A || t.total < A.total)) A = t;
+          }
+          if (!A) continue;
+          const lignes = [[A.rac, ['var(--bx-vm)']]];   // [points, couleurs]
+          const couleursDe = (v) => v.vv.length ? v.vv.map(coul) : ['var(--bx-vm)'];
+          const jonctions = [];
+          for (const b of A.branches) {
+            const p = b.pts; jonctions.push(b.P);
+            if (b.v.E) {
+              const e = b.v.E;
+              lignes.push([p.slice().reverse(), ['var(--bx-vm)']], [[[e.x, e.y1], [e.x, e.y2]], ['var(--bx-vm)']]);
+              for (const d of e.dents) { lignes.push([d.pts, couleursDe(d.v)]); jonctions.push(d.pts[1]); racine._traces.push({ i: 'vm', a: H.ip, b: d.v.m.ip, route: [d.pts[1], d.pts[0]] }); }
+              continue;
+            }
+            lignes.push([[p[0], p[1]], couleursDe(b.v)]);
+            if (p.length > 2) lignes.push([p.slice(1), ['var(--bx-vm)']]);
+            racine._traces.push({ i: 'vm', a: H.ip, b: b.v.m.ip, route: net(p).reverse() });
+          }
+          const trait = (d, stroke, w, dash, decal) => {
+            const q = document.createElementNS(SVG, 'path'); q.setAttribute('d', d); q.setAttribute('fill', 'none'); q.setAttribute('stroke', stroke); q.setAttribute('stroke-width', w);
+            q.setAttribute('stroke-linecap', 'round'); q.setAttribute('stroke-linejoin', 'round'); if (dash) q.setAttribute('stroke-dasharray', dash); if (decal) q.setAttribute('stroke-dashoffset', decal);
+            q.setAttribute('class', 'bx-lien-vm'); svg.append(q);
+          };
+          for (const [pts] of lignes) trait(chemin(pts), 'var(--fond-doux)', 6, '');
+          for (const [pts, cols] of lignes) { const per = 7 * cols.length; cols.forEach((col, k) => trait(chemin(pts), col, 3.4, '0.1 ' + (per - 0.1), k ? String(-k * 7) : '')); }
+          // un point à chaque embranchement (trois tronçons ou plus s'y rejoignent)
+          const degre = (P) => { let n = 0; for (const s of A.segs) { const u = s.h ? P[0] : P[1], c = s.h ? P[1] : P[0]; if (c !== s.c || u < s.a || u > s.b) continue; n += (u === s.a || u === s.b) ? 1 : 2; } return n; };
+          const vus = new Set();
+          for (const P of jonctions) {
+            const k = P.join(','); if (vus.has(k)) continue; vus.add(k);
+            if (degre(P) < 3) continue;
+            const c = document.createElementNS(SVG, 'circle'); c.setAttribute('cx', P[0]); c.setAttribute('cy', P[1]); c.setAttribute('r', 3.8);
+            c.setAttribute('fill', 'var(--bx-vm)'); c.setAttribute('stroke', 'var(--fond-doux)'); c.setAttribute('stroke-width', 1.5); c.setAttribute('class', 'bx-lien-vm'); svg.append(c);
+          }
+          // les arbres suivants l'évitent comme un câble
+          for (const s of A.segs) poses.push(s.h ? [s.a, s.c, s.b, s.c, 3.4, 'vm:' + H.ip] : [s.c, s.a, s.c, s.b, 3.4, 'vm:' + H.ip]);
+        }
+      };
+      // (ADRIA, modification locale, « voir apparaître les câbles où il y a plusieurs cartes réseau ou branchements […] en
+      // transparent et sans tout casser le plan existant ») un AGRÉGAT (LAG) ou un FAISCEAU se trace en un câble, depuis une seule
+      // prise : ses AUTRES prises ont désormais chacune leur câble — fin, en transparence, sous les câbles du plan, qui ne bougent
+      // pas (tracés après eux, ils les évitent). Un LAG entre deux switchs : les prises de plus appariées dans l'ordre (la 2e de
+      // chaque côté ensemble). Le survol de la pastille du câble les fait ressortir avec lui.
+      const tracerFantomes = () => {
+        // (ADRIA, 09/12, « quand je mets le filtre câbles en plus, ça me fait n'importe quoi ») cachés, ils ne se tracent qu'au
+        // clic sur la puce : la page a pu défiler depuis le dessin. La place du plan à l'écran se relit donc ICI, sans quoi chaque
+        // prise se mesurait décalée du défilement (450 px de défilement à 30 % : 1 500 px plus haut, des câbles vers le haut du plan)
+        o = plan.getBoundingClientRect();
+        const groupeF = document.createElementNS(SVG, 'g'); groupeF.setAttribute('class', 'bx-fantomes');
+        svg.insertBefore(groupeF, svg.firstChild);
+        t0 = performance.now() - 1300; essais = 0;   // 1,2 s pour eux, au plus ; au-delà, des tracés simples
+        epCourant = 2.5; idxCourant = -1; mulLonge = 1000;
+        const prisesDe = (n, ixs) => ixs.map(ix => n.ports.find(p => +p.index === +ix)).filter(Boolean);
+        lc.forEach((c, i) => {
+          if (c.virtuel || !R.has(i)) return;
+          const NA = M.parIp.get(c.a), NB = M.parIp.get(c.b); if (!NA || !NB) return;
+          const deplus = (n, ip, p) => {
+            if (!p || !Array.isArray(n.ports)) return [];
+            let ixs = [];
+            if (p.agregat && Array.isArray(p.agregat.ports) && p.agregat.ports.length > 1) ixs = p.agregat.ports.map(Number);
+            else if (c.texteGroupe && c.groupeIp === ip && Array.isArray(c.groupe)) ixs = c.groupe.map(Number);   // un faisceau (pas des bornes)
+            return prisesDe(n, ixs.filter(ix => ix !== +p.index));
+          };
+          const xa = deplus(NA, c.a, c.pa), xb = deplus(NB, c.b, c.pb);
+          if (!xa.length && !xb.length) return;
+          const r = R.get(i), ep = Math.max(2, Math.min(3, r.ep * 0.5));
+          for (let j = 0; j < Math.max(xa.length, xb.length); j++) {
+            const pa = xa[j] || null, pb = xb[j] || null;
+            // un bout sans prise de plus : la carte d'un équipement ; une façade sans prise appariée, rien (pas deux câbles dans un port)
+            if ((!pa && NA.facade) || (!pb && NB.facade)) continue;
+            if ((pa && !portsEl.has(c.a + '|' + pa.index)) || (pb && !portsEl.has(c.b + '|' + pb.index))) continue;
+            // une prise de la rangée qui tourne le dos à l'autre bout : comme dans la baie, le câble passe DEVANT le switch, dans
+            // l'axe de sa prise (sans quoi il coupait la façade n'importe où, faute de pouvoir contourner une pile de 3 600 px)
+            const versLAutre = (S, ip, autre) => {
+              if (!S.port || S.s.length !== 1) return S;
+              const r = rects.get(ip), o = rects.get(autre); if (!r || !o) return S;
+              const versLeHaut = S.s[0][1] < S.c[1];
+              if (versLeHaut && o.h > r.b) return Object.assign({}, S, { s: [[S.c[0], r.b + 14]] });
+              if (!versLeHaut && o.b < r.h) return Object.assign({}, S, { s: [[S.c[0], r.h - 14]] });
+              return S;
+            };
+            const A = versLAutre(sorties(c.a, pa), c.a, c.b), B = versLAutre(sorties(c.b, pb), c.b, c.a);
+            const best = chercher(A, B); if (!best) continue;
+            const route = [ancre(A, best[0]), ...best, ancre(B, best[best.length - 1])].filter((p, k, l) => !k || p[0] !== l[k - 1][0] || p[1] !== l[k - 1][1]);
+            for (let k = 0; k + 1 < route.length; k++) poses.push([route[k][0], route[k][1], route[k + 1][0], route[k + 1][1], ep, 'f' + i + '.' + j, true]);
+            const g = document.createElementNS(SVG, 'g'); g.setAttribute('class', 'bx-cable bx-fantome'); g.setAttribute('data-i', String(i)); g.setAttribute('opacity', '0.45');
+            const d = chemin(route);
+            for (const [stroke, w] of [['var(--fond-doux)', ep + 3], [r.col || 'var(--texte-faible)', ep]]) {
+              const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', stroke); p.setAttribute('stroke-width', w);
+              p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round'); g.append(p);
+            }
+            const t = document.createElementNS(SVG, 'title'); t.textContent = 'Liaison ' + (i + 1) + ' : une autre prise du même ' + (c.agregat || (pa && pa.agregat) || (pb && pb.agregat) ? 'agrégat' : 'faisceau') + ' (' + [pa && nomDe(NA.m) + ' ' + court(pa.nom), pb && nomDe(NB.m) + ' ' + court(pb.nom)].filter(Boolean).join(' ↔ ') + ')'; g.append(t);
+            groupeF.append(g);
+            racine._traces.push({ i: 'f' + (i + 1), a: c.a, b: c.b, route });
+          }
+        });
+      };
       ecarter();
+      tracerArbresVm();
       aPoser.forEach((i) => { const c = lc[i]; const { route, A, B, ve, trunk, ep } = R.get(i);   // (lot 229) puis on dessine
         racine._traces.push({ i: c.virtuel ? 'vm' : c.boucle ? 'boucle' : i + 1, a: c.a, b: c.b, route, lien: c.boucle ? c : null });
         const d = chemin(route);
@@ -2182,6 +2936,20 @@
         // (lot 227, « faire comprendre que le VLAN de déploiement est aussi sur le serveur FOG ») ses points prennent les couleurs
         // des VLAN de la VM — celui de la prise de son serveur, et ceux de ses autres cartes (SRV-FOG : VLAN 1 et VLAN 4) —, et une
         // petite pastille « VM » en montre les carrés
+        // (ADRIA) un lien Wi-Fi borne → client : des tirets, sans numéro, et une pastille « Wi-Fi » — ce n'est pas un câble
+        if (c.virtuel && c.wifi) {
+          for (const [stroke, w, dash] of [['var(--fond-doux)', 6, ''], ['var(--bx-vm)', 3, '5 8']]) {
+            const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', stroke); p.setAttribute('stroke-width', w);
+            p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round'); if (dash) p.setAttribute('stroke-dasharray', dash);
+            p.setAttribute('class', 'bx-lien-vm bx-lien-wifi'); svg.append(p);
+          }
+          const cl = M.parIp.get(c.b), bo = M.parIp.get(c.a), br = cl && cl.m.branchement, sw = br && M.parIp.get(br.switchIp);
+          const e = el('div', 'bx-pastille-c bx-pastille-vm bx-pastille-wifi'); e.append(el('span', 'bx-trunk', 'Wi-Fi'));
+          e.title = nomDe(cl.m) + ' : client Wi-Fi de ' + nomDe(bo.m) + ' (pas un câble)\nLe switch voit son adresse sur la prise de la borne'
+            + (sw && br.port ? ' (' + nomDe(sw.m) + ' port ' + court(br.port) + ')' : '') + ' : la borne fait passer le trafic de ses clients Wi-Fi par son câble.';
+          poserPastille(e, route, A, B);
+          return;
+        }
         if (c.virtuel) {
           const vv = vis(c.vlans || []), per = 7 * Math.max(1, vv.length);
           const pts = vv.length ? vv.map((v, k) => [coul(v), String(-k * 7)]) : [['var(--bx-vm)', '']];
@@ -2216,6 +2984,7 @@
         const vlanDeRole = !trunk && c.natif != null && !st.masques.has(c.natif) && (VLAN_ROLES.some(([re]) => re.test(nomNatif)) || !parDefaut);
         const role = vlanDeRole ? '' : roleCable(c);
         const col = role === 'rocade' ? 'var(--bx-rocade)' : role === 'poe' ? 'var(--bx-poe)' : (c.natif != null && !st.masques.has(c.natif) ? coul(c.natif) : 'var(--texte-faible)');
+        R.get(i).col = col;   // (ADRIA) pour ses câbles de plus (tracerFantomes)
         // (lot 226) un câble du routeur de secours : tout le câble (liseré, couleur, tirets) en transparence, d'un bloc
         // (lot 228) chaque câble dans son groupe : le survol de sa pastille le fait ressortir
         const dans = document.createElementNS(SVG, 'g'); dans.setAttribute('class', 'bx-cable' + (c.secours ? ' bx-secours' : '')); dans.setAttribute('data-i', String(i));
@@ -2241,7 +3010,7 @@
         const e = el('div', 'bx-pastille-c'); const rond = el('span', 'bx-rond', String(i + 1));
         e.style.setProperty('--rc', col); if (role === 'poe') rond.classList.add('bx-rond-clair');
         e.append(rond); e.dataset.i = String(i);
-        e.addEventListener('mouseenter', () => { const g = svg.querySelector('g.bx-cable[data-i="' + i + '"]'); racine.classList.add('bx-survol-cable'); if (g) g.classList.add('bx-actif'); e.classList.add('bx-actif'); });
+        e.addEventListener('mouseenter', () => { racine.classList.add('bx-survol-cable'); svg.querySelectorAll('g.bx-cable[data-i="' + i + '"]').forEach(g => g.classList.add('bx-actif')); e.classList.add('bx-actif'); });   // (ADRIA) le câble et ses câbles de plus
         e.addEventListener('mouseleave', () => { racine.classList.remove('bx-survol-cable'); svg.querySelectorAll('g.bx-actif').forEach(x => x.classList.remove('bx-actif')); e.classList.remove('bx-actif'); });
         if (c.vitesse) e.append(el('b', c.vitesse < 1000 ? 'bx-lent' : '', vitesse(c.vitesse)));
         // (lot 229, « pour les liens de secours, enlève toute la partie trunk, couleurs des VLAN, secours : juste le numéro et la
@@ -2251,13 +3020,16 @@
           const pv = el('span', 'bx-pv'); for (const v of ve) { const i = el('i'); i.style.background = coul(v); i.title = 'VLAN ' + v; pv.append(i); } e.append(pv);
         }
         if (c.agregat && !c.secours) e.append(el('span', 'bx-trunk', 'agrégat'));
-        if (c.nGroupe) e.append(el('span', 'bx-trunk', c.nGroupe + ' bornes'));
+        if (c.nGroupe) e.append(el('span', 'bx-trunk', c.texteGroupe || (c.nGroupe + ' bornes')));   // (ADRIA) ou « N câbles »
         if (c.secours) e.classList.add('bx-pastille-secours');
         e.title = 'Liaison ' + (i + 1) + ' : ' + libelleCable(c) + (trunk ? '\nTrunk : natif ' + c.natif + ', étiquetés ' + ve.join(' ') : '')
           + (c.agregat ? '\nAgrégat de ' + c.agregat.length + ' prises (' + c.agregat.join('+') + ') : un seul lien logique' : '')
           + (!c.pa && !c.pb ? '\nPointillés : la prise n’est pas connue (' + (c.sources || []).join(', ') + ')' : '');
         poserPastille(e, route, A, B);
       });
+      // (ADRIA) cachés par la puce « Câbles en plus » : tracés seulement quand on les demande
+      if (racine.classList.contains('bx-sans-fantomes')) racine._fantomesAFaire = tracerFantomes;
+      else { racine._fantomesAFaire = null; tracerFantomes(); }
     };
     // la pastille : sur un segment du tracé, au milieu du plus long d'abord, là où elle ne recouvre ni une autre pastille ni un
     // équipement. (lot 227, « 8 et 9 se marchent dessus à la DG ») elle est MESURÉE avant d'être posée : la place libre se juge
@@ -2286,11 +3058,17 @@
     };
     let pastillesPosees = [], obstaclesPastilles = [];
     const roleCable = (c) => enReseau(M.parIp.get(c.a)) && enReseau(M.parIp.get(c.b)) ? 'rocade' : (poeDe(c.pa) || poeDe(c.pb) ? 'poe' : '');
-    const prise = (p) => !p ? '' :(p.agregat && Array.isArray(p.agregat.ports) && p.agregat.ports.length > 1 ? ' ports ' + p.agregat.ports.join('+') : ' port ' + court(p.nom));
+    // (ADRIA, modification locale) un agrégat se dit par son numéro et les NOMS de ses prises (« LAG 8 : 1/0/27 + 2/0/27 »), plus
+    // par les index SNMP de ses ports (« ports 27+90 », illisible dans une pile)
+    const prisesLag = (p, n) => p.agregat.ports.map(ix => { const q = n && Array.isArray(n.ports) ? n.ports.find(x => +x.index === +ix) : null; return q ? court(q.nom) : String(ix); });
+    const nomLag = (p) => { const m = String(p.nomAgregat || '').match(/(\d+)\s*$/); return m ? 'LAG ' + m[1] : 'LAG'; };
+    const prise = (p, n) => !p ? '' :(p.agregat && Array.isArray(p.agregat.ports) && p.agregat.ports.length > 1 ? ' ' + nomLag(p) + ' (' + prisesLag(p, n).join(' + ') + ')' : ' port ' + court(p.nom));
     const libelleCable = (c) => {
-      const G = c.groupe ? (M.parIp.get(c.a).groupe ? M.parIp.get(c.a) : M.parIp.get(c.b)) : null;
+      // (ADRIA) un faisceau (« N câbles ») n'est pas un groupe de bornes : pas de carte « groupe » à ses bouts
+      const G = c.groupe ? ([M.parIp.get(c.a), M.parIp.get(c.b)].find(n => n && n.groupe) || null) : null;
+      const prisesF = (n) => c.groupe.map(ix => { const q = n.ports.find(x => +x.index === +ix); return q ? court(q.nom) : String(ix); }).join(', ');
       // (lot 226) la carte du routeur sous son nom (« Rtr Nominal ») ; un câble du secours sous le nom du secours
-      const bout = (ip, p) => { const n = M.parIp.get(ip); return (n.groupe ? n.groupe.length + ' bornes Wi-Fi' : n.titre ? (c.secours && n.secours ? n.secours : n.titre) : n.hors ? n.m.nom : nomDe(n.m)) + (G && p ? ' ports ' + G.plages : prise(p)); };
+      const bout = (ip, p) => { const n = M.parIp.get(ip); return (n.groupe ? n.groupe.length + ' bornes Wi-Fi' : n.titre ? (c.secours && n.secours ? n.secours : n.titre) : n.hors ? n.m.nom : nomDe(n.m)) + (G && p ? ' ports ' + G.plages : (c.texteGroupe && p ? ' ports ' + prisesF(n) : prise(p, n))); };
       return bout(c.a, c.pa) + ' ↔ ' + bout(c.b, c.pb) + (c.secours ? ' (routeur de secours)' : '');
     };
     let attente = 0;
@@ -2340,7 +3118,8 @@
       for (const p of pastilles) { const px = parseFloat(p.style.left) - MARGE, py = parseFloat(p.style.top) - MARGE; x0 = Math.min(x0, px - 40); x1 = Math.max(x1, px + 40); y0 = Math.min(y0, py - 12); y1 = Math.max(y1, py + 12); }
       // (lot 216, « j'ai les coins en haut à gauche qui sont coupés à l'impression ») les CÂBLES aussi : un câble qui contourne
       // les équipements passe jusqu'à une centaine de points au-dessus ou à gauche du premier — il sortait du cadre de la feuille
-      for (const t of (racine._traces || [])) for (const [px, py] of t.route) { x0 = Math.min(x0, px - MARGE - 8); x1 = Math.max(x1, px - MARGE + 8); y0 = Math.min(y0, py - MARGE - 8); y1 = Math.max(y1, py - MARGE + 8); }
+      const sansFantomes = racine.classList.contains('bx-sans-fantomes');   // (ADRIA) des câbles en plus cachés : hors du cadre
+      for (const t of (racine._traces || [])) if (!(sansFantomes && String(t.i)[0] === 'f')) for (const [px, py] of t.route) { x0 = Math.min(x0, px - MARGE - 8); x1 = Math.max(x1, px - MARGE + 8); y0 = Math.min(y0, py - MARGE - 8); y1 = Math.max(y1, py - MARGE + 8); }
       return isFinite(x0) ? { x0, y0, x1, y1 } : null;
     };
     const imprimer = (format, planSeul) => {
@@ -2397,6 +3176,7 @@
     const direEtat = (t, erreur, detail) => { etatSauve.textContent = t; etatSauve.classList.toggle('bx-non', !!erreur); etatSauve.title = detail || t; };
     const majBarreEdition = () => {
       gEd.textContent = '';
+      if (!st.edition && gEd._versions) { gEd._versions.remove(); gEd._versions = null; }   // (ADRIA) le panneau « Versions… » se ferme avec la modification
       if (!st.edition) {
         const b = bouton('Modifier la disposition', dispo.modifiable ? 'Déplacer les équipements à la souris, ajouter des baies' : 'Connectez-vous pour modifier la disposition (commune à tous)', () => entrer());
         b.disabled = !dispo.modifiable || dispo.etat !== 'pret'; gEd.append(b, msg);
@@ -2405,8 +3185,20 @@
       }
       bAnnuler = bouton('↶', 'Annuler la dernière modification (Ctrl+Z)', () => annulerModif());
       bRefaire = bouton('↷', 'Rétablir la modification annulée (Ctrl+Y)', () => refaireModif());
+      // (ADRIA, « mes VM ont l'air d'avoir été décalées toutes seules ») la disposition automatique remplace TOUTES les places, pour
+      // tout le monde : un 2e clic la confirme (4 s pour le faire) ; la disposition d'avant reste dans « Versions… »
+      const bAuto = bouton('Disposition automatique', 'Le routeur au-dessus du cœur, les switchs en rangée, les équipements de chaque switch au-dessus ou au-dessous de leur port (les baies restent). Remplace TOUTES les places ; celle d’avant reste dans « Versions… »', () => {
+        if (!bAuto.classList.contains('bx-confirmer')) {
+          bAuto.classList.add('bx-confirmer'); bAuto.textContent = 'Tout replacer ? Cliquer pour confirmer';
+          clearTimeout(bAuto._t); bAuto._t = setTimeout(() => { bAuto.classList.remove('bx-confirmer'); bAuto.textContent = 'Disposition automatique'; }, 4000);
+          return;
+        }
+        clearTimeout(bAuto._t); bAuto.classList.remove('bx-confirmer'); bAuto.textContent = 'Disposition automatique';
+        memoriser(); st.brouillon.equipements = {}; appliquerPositions(st.brouillon); redessiner();
+      });
+      const bVersions = bouton('Versions…', 'Les dispositions précédentes, mises de côté par Phare : revenir à l’une d’elles', () => basculerVersions(bVersions));
       gEd.append(bouton('+ Baie', 'Ajouter un encart de baie au milieu de la vue', () => { memoriser(); ajouterBaie(); }),
-        bouton('Disposition automatique', 'Le routeur au-dessus du cœur, les switchs en rangée, les équipements de chaque switch au-dessus ou au-dessous de leur port (les baies restent)', () => { memoriser(); st.brouillon.equipements = {}; appliquerPositions(st.brouillon); redessiner(); }),
+        bAuto, bVersions,
         bAnnuler, bRefaire,
         bouton('Terminer', 'Quitter la modification (chaque déplacement est déjà enregistré, pour tout le monde)', () => terminer(), 'bx-btn-fort'), etatSauve, msg);
       direEtat('');
@@ -2506,6 +3298,50 @@
       return sauveEnCours;
     };
     const sauverBientot = () => { if (!st.edition) return; clearTimeout(attenteSauve); attenteSauve = setTimeout(sauver, 700); direEtat('Modifié…'); };
+    /* (ADRIA, 09/12/2026) LES VERSIONS d'une disposition : Phare met de côté l'ancienne avant de l'écraser (une fois par quart
+       d'heure de modification, et toujours avant un grand changement — disposition automatique, retour à une version ; les 40
+       dernières, Disposition.ps1). « Versions… » les liste ; « Revenir à celle-ci » (2e clic pour confirmer) la rend à tous, la
+       disposition en cours étant elle-même mise de côté : on peut revenir sur ce retour. */
+    const quandVersion = (v) => { const d = v.le ? new Date(v.le) : null; return d && !isNaN(d) ? d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : v.id; };
+    const revenirVersion = async (v, r) => {
+      if (!r.classList.contains('bx-confirmer')) {
+        r.classList.add('bx-confirmer'); r.textContent = 'Confirmer ?';
+        setTimeout(() => { if (r.isConnected && !r.disabled) { r.classList.remove('bx-confirmer'); r.textContent = 'Revenir à celle-ci'; } }, 4000);
+        return;
+      }
+      r.disabled = true;
+      if (attenteSauve) await sauver();   // les derniers déplacements d'abord : ils seront dans la version mise de côté
+      let rep = null, j = null;
+      try { rep = await fetch('/api/disposition/restaurer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cle, id: v.id }) }); j = await rep.json(); } catch (e) { j = null; }
+      if (!rep || !rep.ok || !j || !j.ok) { direEtat('Non rétablie', true, 'Non rétablie : ' + ((j && j.erreur) || 'Phare injoignable')); r.disabled = false; return; }
+      dispo.d = j.disposition; dispo.d.equipements = dispo.d.equipements || {}; dispo.d.baies = dispo.d.baies || [];
+      st.brouillon = copie(dispo.d); hist.avant = []; hist.apres = [];
+      appliquerPositions(st.brouillon); redessiner(); majHist();
+      direEtat('Disposition du ' + quandVersion(v) + ' rétablie', false, 'Rétablie pour tout le monde ; celle d’avant est dans « Versions… »');
+      if (gEd._versions) { gEd._versions.remove(); gEd._versions = null; }
+    };
+    const basculerVersions = async (b) => {
+      if (gEd._versions) { gEd._versions.remove(); gEd._versions = null; return; }
+      const p = el('div', 'bx-versions'); gEd._versions = p;
+      p.append(el('b', '', 'Dispositions précédentes'), el('span', 'bx-muet', ' — lecture…'));
+      gEd.after(p);
+      let j = null;
+      try { j = await (await fetch('/api/disposition/versions?cle=' + encodeURIComponent(cle), { cache: 'no-store' })).json(); } catch (e) { j = null; }
+      if (gEd._versions !== p) return;
+      p.textContent = '';
+      p.append(el('b', '', 'Dispositions précédentes'), el('span', 'bx-muet', ' · revenir à l’une d’elles la rend à tout le monde ; celle d’aujourd’hui est mise de côté elle aussi'));
+      const l = el('ul');
+      const vs = (j && j.ok && j.versions) || [];
+      if (!j || !j.ok) l.append(el('li', 'bx-non', 'Versions illisibles : ' + ((j && j.erreur) || 'Phare injoignable')));
+      else if (!vs.length) l.append(el('li', 'bx-muet', 'Aucune pour l’instant : Phare les garde au fil des modifications (une par quart d’heure, et avant chaque disposition automatique).'));
+      for (const v of vs) {
+        const li = el('li');
+        li.append(el('span', '', quandVersion(v) + (v.par ? ' · ' + v.par : '') + ' · ' + v.equipements + ' équipements' + (v.baies ? ', ' + v.baies + ' baie(s)' : '')));
+        const r = bouton('Revenir à celle-ci', 'Remplacer la disposition actuelle par celle-ci, pour tout le monde (2e clic pour confirmer)', () => revenirVersion(v, r));
+        li.append(r); l.append(li);
+      }
+      p.append(l);
+    };
     const terminer = () => {
       if (geste && geste.type === 'pose') { const g0 = geste; geste = null; g0.fin(); sauverBientot(); }
       Promise.resolve(attenteSauve ? sauver() : (sauveEnCours || true)).then(ok => {
@@ -2577,10 +3413,14 @@
         const ddx = b.x - geste.x0, ddy = b.y - geste.y0;
         for (const d of geste.dedans) { d.x.x = d.x0 + ddx; d.x.y = d.y0 + ddy; poser(d.x); }
       } else if (geste.type === 'taille') { const b = geste.v.b; b.l = Math.max(160, aimant(geste.l0 + dx)); b.h = Math.max(100, aimant(geste.h0 + dy)); placerBaie(geste.v.e, b); }
-      redessiner();
+      redessinerVite();
     });
+    // (ADRIA, modification locale) pendant un déplacement : des tracés simples (racine._rapide), au plus un dessin toutes les 90 ms
+    let viteMinuterie = 0;
+    const redessinerVite = () => { racine._rapide = true; if (viteMinuterie) return; viteMinuterie = setTimeout(() => { viteMinuterie = 0; redessiner(); }, 90); };
     const lacher = () => {
       if (!geste) return;
+      clearTimeout(viteMinuterie); viteMinuterie = 0; racine._rapide = false;   // (ADRIA) le tracé soigné revient
       const g = geste; geste = null; toile.classList.remove('bx-glisse');
       plan.querySelectorAll('.bx-prise').forEach(x => x.classList.remove('bx-prise'));
       if (g.type !== 'toile') {
@@ -2603,7 +3443,16 @@
       }
     };
     toile.addEventListener('pointerup', lacher); toile.addEventListener('pointercancel', lacher);
-    toile.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.altKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); zoomer(st.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX, e.clientY); }, { passive: false });
+    // (ADRIA, modification locale) une souris à défilement fluide envoie UN cran en une rafale d'événements : le zoom suit la
+    // QUANTITÉ de défilement (un cran de 100 px ≈ ×1,12, quel que soit le nombre d'événements) et s'applique une fois par image
+    let zoomFacteur = 1, zoomPt = null, zoomMinuterie = 0;
+    toile.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.altKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      const d = Math.max(-300, Math.min(300, e.deltaY * (e.deltaMode === 1 ? 40 : (e.deltaMode === 2 ? 800 : 1))));
+      zoomFacteur *= Math.exp(-d * 0.00113); zoomPt = [e.clientX, e.clientY];
+      if (!zoomMinuterie) zoomMinuterie = setTimeout(() => { zoomMinuterie = 0; const f = zoomFacteur; zoomFacteur = 1; zoomer(st.zoom * f, zoomPt[0], zoomPt[1]); }, 16);
+    }, { passive: false });
     // (lot 208) la position retenue en coordonnées DU PLAN (le coin haut-gauche de la fenêtre), pas en pixels de défilement : une
     // toile retirée de la page revient à 0 et la vue se rouvrait dans la marge vide, le bâtiment en bas à droite
     const retenir = () => { if (!racine.isConnected || enImpression) return; st.vx = (toile.scrollLeft - marge.x) / st.zoom; st.vy = (toile.scrollTop - marge.y) / st.zoom; };
@@ -2661,10 +3510,11 @@
         tr.append(el('td', '', p.profil ? 'Profil « ' + p.profil + ' »' : (p.alias || '—')));
         const nv = natifDe(p); const tn = el('td'); if (nv != null) tn.append(chip(nv)); else tn.append(el('span', 'bx-muet', '—')); tr.append(tn);
         const te = el('td'); const ev = el('div', 'bx-vlans-l'); const ve = vis(etiqDe(p)); if (ve.length) ve.forEach(v => ev.append(chip(v))); else ev.append(el('span', 'bx-muet', etiqDe(p).length ? 'masqués' : 'aucun')); te.append(ev); tr.append(te);
-        const tbr = el('td'); const o = occ(n, p);
+        const tbr = el('td'); const o0 = occ(n, p), enWifi = (m) => !!(M.wifi && M.wifi.has(m.ip));
+        const o = o0.filter(m => !enWifi(m)).concat(o0.filter(enWifi));   // (ADRIA) les clients Wi-Fi de la borne après elle
         // (lot 224) l'hyperviseur d'abord, ses machines virtuelles en retrait dessous
         const lignes = rangerOccupants(o).flatMap(x => [{ m: x.m }].concat(x.vms.map(m => ({ m, vm: true }))));
-        for (const { m, vm } of lignes.slice(0, 8)) { const d = el('div', 'bx-br' + (vm ? ' bx-br-vm' : '')); if (vm) d.append('↳ '); d.append(el('b', '', nomDe(m))); if (m.ip) d.append(' ', el('span', 'bx-mono', m.ip)); if (m.type) d.append(el('span', 'bx-muet', ' · ' + m.type + (vm || estVm(m) ? ' (machine virtuelle)' : ''))); tbr.append(d); }
+        for (const { m, vm } of lignes.slice(0, 8)) { const d = el('div', 'bx-br' + (vm || enWifi(m) ? ' bx-br-vm' : '')); if (vm || enWifi(m)) d.append('↳ '); d.append(el('b', '', nomDe(m))); if (m.ip) d.append(' ', el('span', 'bx-mono', m.ip)); if (m.type) d.append(el('span', 'bx-muet', ' · ' + m.type + (vm || estVm(m) ? ' (machine virtuelle)' : enWifi(m) ? ' (en Wi-Fi, par la borne)' : ''))); tbr.append(d); }
         if (o.length > 8) tbr.append(el('div', 'bx-muet', 'et ' + (o.length - 8) + ' autre(s)'));
         if (!o.length && p.voisin) tbr.append(el('div', '', 'voisin LLDP : ' + p.voisin));
         if (!o.length && !p.voisin && p.up) tbr.append(el('span', 'bx-muet', p.macs ? p.macs + ' adresse(s) vue(s), non identifiée(s)' : 'aucun appareil identifié'));

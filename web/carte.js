@@ -98,10 +98,14 @@ function brancherZoomCarte() {
   if (!svg || svg.dataset.zoomBranche) return;
   svg.dataset.zoomBranche = '1';
 
+  // (ADRIA, modification locale) le zoom suit la quantité de défilement (un cran de 100 px ≈ ×1,18), une fois par image :
+  // une souris à défilement fluide envoie un cran en une rafale d'événements, qui zoomaient chacun de 18 %
+  let zoomFacteur = 1, zoomC = null, zoomMinuterie = 0;
   svg.addEventListener('wheel', (ev) => {
     ev.preventDefault();
-    const c = pointSvg(svg, ev.clientX, ev.clientY);
-    zoomer(ev.deltaY < 0 ? 1.18 : 1 / 1.18, c);
+    const d = Math.max(-300, Math.min(300, ev.deltaY * (ev.deltaMode === 1 ? 40 : (ev.deltaMode === 2 ? 800 : 1))));
+    zoomFacteur *= Math.exp(-d * 0.001655); zoomC = pointSvg(svg, ev.clientX, ev.clientY);
+    if (!zoomMinuterie) zoomMinuterie = setTimeout(() => { zoomMinuterie = 0; const f = zoomFacteur; zoomFacteur = 1; zoomer(f, zoomC); }, 16);
   }, { passive: false });
 
   // Déplacement à la souris. Un seuil distingue le glissement du clic : sans

@@ -463,8 +463,10 @@
 /* les boutons (thème, son, quitter) restent à portée de souris, par-dessus */
 .tele[data-visage="calme"][data-scene="ensemble"]:not([data-perdu]) .tl-boutons { visibility: visible; z-index: 11; }
 
-/* le bandeau du littoral, bord à bord ; le texte posé sur le ciel, à gauche */
-.tl-c-bande { position: relative; isolation: isolate; overflow: hidden; margin: 0 -1.4vw; color: var(--bj-encre);
+/* le bandeau du littoral, bord à bord ; le texte posé sur le ciel, à gauche
+   (ADRIA, 23/12, « une petite barre blanche en haut et à gauche ») il déborde de 4 px sur les côtés et de 3 px en haut : l'écran
+   calme glisse chaque minute de 3 px de côté et de 2 px en hauteur au plus (tele.js, deriverCalme), et le fond se voyait au bord */
+.tl-c-bande { position: relative; isolation: isolate; overflow: hidden; margin: -3px calc(-1.4vw - 4px) 0; color: var(--bj-encre);
   background: linear-gradient(90deg, var(--bj-tamis) 0%, var(--bj-tamis-mi) 34%, transparent 58%), var(--bj-gris, linear-gradient(transparent, transparent)), var(--bj-ciel); }
 /* (immobile au mur : la télé n'a pas de carte graphique, chaque mouvement redessinerait tout le paysage ; il suit l'heure et le temps) */
 .tl-c-bande *, .tl-c-bande *::before, .tl-c-bande *::after { animation: none !important; transition: none !important; }
@@ -531,6 +533,16 @@
 .tl-t .tl-t-rond[data-chiffres="4"] .ba-bon, .tl-t .tl-t-rond[data-chiffres="5"] .ba-bon { font-size: calc(var(--rond) * .19); }
 .tl-t .tl-t-rond .ba-sur { display: block; margin-top: calc(var(--rond) * .03); font-size: calc(var(--rond) * .16); font-weight: 700; color: var(--texte); font-variant-numeric: tabular-nums; }
 .tl-t .tl-t-rond[data-chiffres="4"] .ba-sur, .tl-t .tl-t-rond[data-chiffres="5"] .ba-sur { font-size: calc(var(--rond) * .13); }
+/* (ADRIA, 23/12) six, sept ou huit ronds (Réglages › Télé) : côte à côte, il ne restait plus de place pour les noms ; l'anneau passe
+   au-dessus, un peu plus petit, et la rangée garde presque sa hauteur */
+.tl-c-serre { gap: 1vh; }
+.tl-c-serre .tl-t { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; align-content: center; justify-items: center; row-gap: .25vh; padding: .9vh .8vh .8vh; text-align: center; }
+.tl-c-serre .tl-t::before { display: none; }
+.tl-c-serre .tl-t .tl-t-n { grid-row: 1; height: 8.2vh; margin-bottom: .3vh; font-size: 4vh; line-height: 8.2vh; }
+.tl-c-serre .tl-t .tl-t-rond { --rond: 8.2vh; grid-row: 1; margin-bottom: .3vh; }
+.tl-c-serre .tl-t .tl-t-lib { grid-column: 1; grid-row: 2; max-width: 100%; font-size: 2.1vh; letter-spacing: 0; text-transform: none; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-c-serre .tl-t .tl-t-sous { grid-column: 1; grid-row: 3; max-width: 100%; font-size: 1.9vh; line-height: 1.2; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-c-serre .tl-t:not(:has(.tl-t-rond)) .tl-t-sous { white-space: normal; text-wrap: balance; }
 
 /* trois cartes : à traiter, rétabli depuis 24 h, liaisons sur 30 jours */
 .tl-c-bas { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 1.4vw; min-height: 0; }
@@ -633,5 +645,20 @@
 /* (lot 286) un nuage blanc passait derrière « soleil 9 h 04 → 17 h 26 », écrit en clair (22/12, thème sombre) : un halo de la
    couleur du ciel autour des textes du bandeau. Le bandeau est figé : l'ombre n'est dessinée qu'une fois (et à la minute, l'heure). */
 .tl-c-bande .tl-c-txt { text-shadow: 0 0 .5vh rgb(255 255 255 / .6), 0 0 1.4vh rgb(255 255 255 / .4); }
-.tl-c-bande[data-sombre] .tl-c-txt { text-shadow: 0 .1vh .35vh rgb(8 20 45 / .6), 0 0 1.4vh rgb(8 20 45 / .45); }
+/* (ADRIA, 23/12, « le texte est très brillant ») l'encre est blanche à l'aube, le soir et la nuit en thème CLAIR aussi
+   (bonjour.css) : le halo blanc y faisait baver des lettres blanches. Il suit l'encre, pas le thème. */
+.tl-c-bande:is([data-sombre], [data-phase="aube"], [data-phase="soir"], [data-phase="nuit"]) .tl-c-txt { text-shadow: 0 .1vh .35vh rgb(8 20 45 / .6), 0 0 1.4vh rgb(8 20 45 / .45); }
 .tl-c-bande .tl-me-txt span { color: var(--bj-encre-douce); }
+
+/* (ADRIA, 23/12, « sur la télé je veux aussi le style panorama ») l'image du moment (bonjour.css, bj-s14), un peu plus large que l'écran, son
+   bas sous le bord : le phare entier dans le ciel, l'horizon aux deux tiers. Le voile reste derrière le texte, et le bas se fond dans l'écran. */
+.tl-c-bande.bj-s14 { background: var(--bj-attente); }
+.tl-c-bande.bj-s14 .bj-scene { height: max(34cqw, 100cqh + 4cqw); bottom: -4cqw; }
+.tl-c-bande.bj-s14 > .bj-decor::after {
+  background: linear-gradient(90deg, var(--bj-tamis) 0, var(--bj-tamis-mi) 42%, transparent 70%);
+  -webkit-mask-image: linear-gradient(180deg, #000 66%, transparent 98%); mask-image: linear-gradient(180deg, #000 66%, transparent 98%);
+}
+.tl-c-bande.bj-s14::after { content: ''; position: absolute; inset: auto 0 0; height: 6vh; pointer-events: none; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--fond) 55%, transparent) 60%, var(--fond)); }
+.tl-c-bande.bj-s14 > .tl-c-txt { z-index: 1; }
+.tl-c-bande.bj-s14[data-encre="claire"] .tl-c-txt { text-shadow: 0 .1vh .35vh rgb(8 20 45 / .6), 0 0 1.4vh rgb(8 20 45 / .45); }
+.tl-c-bande.bj-s14[data-encre="sombre"] .tl-c-txt { text-shadow: 0 0 .5vh rgb(255 255 255 / .6), 0 0 1.4vh rgb(255 255 255 / .4); }

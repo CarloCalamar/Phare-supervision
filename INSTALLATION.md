@@ -220,6 +220,10 @@ qui tournent, alertes en grand, fenêtre « hors service » ; la nuit, l'écran 
   **Réglages › Télé** (pris en compte tout de suite, sans redémarrer). Une télé en mode télé qui tombe sur l'écran de
   connexion y est proposée : « Autoriser » d'un clic — c'est le cas quand elle change d'adresse. `auth.lectureLibre`
   dans `config.json` reste lu aussi. Une réservation DHCP évite qu'elle change d'adresse.
+- Les **ronds** de l'écran « Tout fonctionne » se choisissent au même endroit (**Ronds affichés**) : les ajouter, les
+  retirer, changer leur ordre, 8 au plus. Sans choix, la télé montre les sites, les serveurs, le Wi-Fi et les switchs
+  UniFi, et les conteneurs.
+- Le **paysage** de ce même écran aussi : « Littoral » (dessiné) ou « Panorama » (une image par moment).
 - `noms.lieuTele` du profil réseau (« la DG », « l'accueil »…) : si Phare ne répond plus à la télé, elle affiche
   « <lieu> est peut-être coupé du réseau » et ce qu'il faut vérifier ; `noms.serveurPhare` et
   `noms.outilConteneurs` y sont cités aussi.

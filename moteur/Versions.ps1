@@ -255,7 +255,9 @@ function Read-VersionsConteneurs {
             }
             $id = [string]$c.id
             $os = ([string]$c.os).ToLowerInvariant()
-            $r.parNom[$nom] = [ordered]@{ id = $(if ($id -match '^[0-9a-f]{6,64}$') { $id } else { '' }); os = $(if ($os -match '^[a-z0-9-]{1,30}$') { $os } else { '' }); osv = $(if ([string]$c.osv -match '^[0-9][0-9A-Za-z.]{0,19}$') { [string]$c.osv } else { '' }); logiciels = $logs; distro = $dist }
+            $r.parNom[$nom] = [ordered]@{ id = $(if ($id -match '^[0-9a-f]{6,64}$') { $id } else { '' }); os = $(if ($os -match '^[a-z0-9-]{1,30}$') { $os } else { '' }); osv = $(if ([string]$c.osv -match '^[0-9][0-9A-Za-z.]{0,19}$') { [string]$c.osv } else { '' }); logiciels = $logs; distro = $dist
+                # (ADRIA, 16/12) image construite sur le serveur (sans empreinte de registre) : $true, $false, ou $null si on ne sait pas
+                construite = $(if ($c.PSObject.Properties['construite'] -and $c.construite -is [bool]) { [bool]$c.construite } else { $null }) }
         }
     }
     catch { $r.erreur = 'versions illisibles : ' + $_.Exception.Message }
@@ -364,8 +366,32 @@ function Get-ComposantsConteneur {
 # tu peux dire si on peut les mettre à jour par là ». Elle ne sait que TIRER une image plus récente de la même étiquette :
 # « interface » dans le conseil vaut son nom quand c'est le remède (tirer, ou le système d'une image à étiquette mobile),
 # '' sinon (image construite sur le serveur, étiquette qui fige une version).
+# (ADRIA, 16/12, « ce message est faux sur l'interface web ? ») le dossier de Phare SUR L'HÔTE, pour les commandes que Phare
+# fait lancer : la variable PHARE_DOSSIER_HOTE du conteneur (docker-compose.adria.yml : /home/docker/phare), à défaut le
+# dossier de l'installation d'origine. Un chemin absolu simple seulement : il est recopié dans une commande sudo.
+function Get-DossierPhareHote {
+    $d = [string]$env:PHARE_DOSSIER_HOTE
+    if ($d -match '^/[A-Za-z0-9._/-]+$') { return $d.TrimEnd('/') }
+    return '/mnt/docker-data/docker-shared/phare'
+}
+# (ADRIA, 23/12, « dire comment faire dans l'interface web comme pour mettre à jour le conteneur Phare ») LES SCRIPTS DU SERVEUR :
+# config.json, section « scriptsConteneurs » : { "glpi|php": "/home/docker/maj-php-glpi.sh" } — « conteneur|logiciel », les clés
+# des avis. Un chemin absolu simple seulement : il est recopié dans une commande sudo.
+function Read-ScriptsConteneurs {
+    param($Section)
+    Set-StrictMode -Off
+    $r = @{}
+    if (-not $Section) { return $r }
+    foreach ($p in @($Section.PSObject.Properties)) {
+        if ([string]$p.Name -match '^[A-Za-z0-9][A-Za-z0-9_.-]*\|[a-z0-9.-]+$' -and [string]$p.Value -match '^(/[A-Za-z0-9._-]+)+$' -and [string]$p.Value -notmatch '/\.\.(/|$)') { $r[[string]$p.Name] = [string]$p.Value }
+    }
+    return $r
+}
 function Get-ConseilCorrection {
-    param([string]$Image, $C, [string]$Interface = '')
+    # (ADRIA, 16/12) -Construite : l'image n'a pas d'empreinte de registre (script du serveur) — faite ici, même sous un nom
+    # « adria/portail » qui ressemble à celui d'une image publiée
+    # (ADRIA, 23/12) -Script : le script du serveur qui fait la mise à jour de ce logiciel (Read-ScriptsConteneurs)
+    param([string]$Image, $C, [string]$Interface = '', [bool]$Construite = $false, [string]$Script = '')
     Set-StrictMode -Off
     if (-not $C -or -not ($C.statut -eq 'fin' -or @($C.avis).Count)) { return $null }
     $vers = ''
@@ -374,9 +400,10 @@ function Get-ConseilCorrection {
     $img = ([string]$Image).Trim(); $img = ($img -split '@')[0]
     $ib = $img.LastIndexOf('/'); $fin = $img.Substring($ib + 1)
     $nomI = ($fin -split ':')[0].ToLowerInvariant(); $tag = if ($fin.Contains(':')) { ($fin -split ':', 2)[1] } else { '' }
-    $locale = ($ib -lt 0 -and -not $script:IMAGES_CONTENEUR.ContainsKey($nomI)) -or $nomI -like '*-local'
+    $locale = $Construite -or ($ib -lt 0 -and -not $script:IMAGES_CONTENEUR.ContainsKey($nomI)) -or $nomI -like '*-local'
     $quoi = 'tirer'
     if ($nomI -eq 'phare' -and [string]$C.k -eq 'powershell') { $quoi = 'phare' }
+    elseif ($Script) { $quoi = 'script' }
     elseif ($locale) { $quoi = 'construire' }
     # le système d'une image tirée (l'Ubuntu 20.04 de mariadb:10.7) : c'est l'image qui l'apporte, pas une étiquette « 26.04 »
     elseif ($C.systeme) { $quoi = 'base' }
@@ -394,7 +421,8 @@ function Get-ConseilCorrection {
     $tagOk = if ($tag -match '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { $tag } else { '' }
     # par l'interface : tirer ; le système d'une image tirée, si son étiquette ne fige pas de version (« latest », pas de nombre)
     $parInterface = ($quoi -eq 'tirer') -or ($quoi -eq 'base' -and $tagOk -notmatch '\d')
-    return [ordered]@{ quoi = $quoi; vers = $vers; gamme = $gamme; tag = $tagOk; interface = $(if ($Interface -and $parInterface) { $Interface } else { '' }); interfaceVue = $Interface }
+    return [ordered]@{ quoi = $quoi; vers = $vers; gamme = $gamme; tag = $tagOk; interface = $(if ($Interface -and $parInterface) { $Interface } else { '' }); interfaceVue = $Interface
+        script = $(if ($quoi -eq 'phare') { "$(Get-DossierPhareHote)/outils/mettre-a-jour-phare.sh" } elseif ($quoi -eq 'script') { $Script } else { '' }) }   # (ADRIA) le vrai chemin, pour la page
 }
 
 # La même chose en quelques mots, pour l'alerte (et donc le courriel) : « → corriger : … ». (lot 149) Et si Castor — l'interface
@@ -406,11 +434,14 @@ function Get-PhraseCorrection {
     $cible = if ($Conseil.vers) { "$Lib $($Conseil.vers) ou plus" } elseif ($Conseil.gamme) { "la gamme $($Conseil.gamme)" } else { 'une version suivie' }
     $ui = [string]$Conseil.interface; $vue = [string]$Conseil.interfaceVue
     $pasUi = if ($vue -and -not $ui) {
-        if ([string]$Conseil.quoi -in @('phare', 'construire')) { " — pas par $vue : l'image est construite sur le serveur" } else { " — pas par $vue seul : l'étiquette « $($Conseil.tag) » fige la version" }
+        if ([string]$Conseil.quoi -in @('phare', 'construire', 'script')) { " — pas par $vue : l'image est construite sur le serveur" } else { " — pas par $vue seul : l'étiquette « $($Conseil.tag) » fige la version" }
     } else { '' }
     switch ([string]$Conseil.quoi) {
-        'phare' { return "→ corriger : sur SRV-Docker, lancer sudo bash /mnt/docker-data/docker-shared/phare/outils/mettre-a-jour-phare.sh$(if (-not $Conseil.vers -and $Conseil.gamme) { " $($Conseil.gamme)" })$pasUi" }
-        'construire' { return "→ corriger : passer à $cible dans le Dockerfile de l'image, puis la reconstruire (sudo docker compose up -d --build)$pasUi" }
+        'phare' { return "→ corriger : sur SRV-Docker, lancer sudo bash $(if ($Conseil.script) { [string]$Conseil.script } else { "$(Get-DossierPhareHote)/outils/mettre-a-jour-phare.sh" })$(if (-not $Conseil.vers -and $Conseil.gamme) { " $($Conseil.gamme)" })$pasUi" }
+        'script' { return "→ corriger : sur SRV-Docker, lancer sudo bash $([string]$Conseil.script)$pasUi" }
+        # (ADRIA, 16/12) une base « node:22-alpine » suit déjà les correctifs : reconstruire sur une base à jour suffit ; le Dockerfile
+        # ne change que s'il fige une version touchée
+        'construire' { return "→ corriger : image construite sur le serveur — la reconstruire sur une base à jour (build --pull) pour avoir $cible, puis recréer le conteneur ; si son Dockerfile fige une version touchée, l'y changer d'abord$pasUi" }
         'etiquette' { return "→ corriger : l'étiquette « $($Conseil.tag) » fige une version touchée ; passer à $cible dans docker-compose.yml, puis sudo docker compose up -d$pasUi" }
         'base' {
             if ($ui) { return "→ corriger : le système vient de l'image ; depuis $ui, « mise à jour » de ce conteneur (ou sudo docker compose pull, puis up -d)" }
@@ -449,7 +480,7 @@ function Get-PhraseRisque {
 # reçoit ses composants et son niveau (critique, alerte, info, ok, inconnu). Conteneurs arrêtés : leurs versions sont
 # montrées, sans risque (rien ne tourne).
 function Get-BilanVersionsConteneurs {
-    param($Etat, $Lus, $Fins, $AvisParCle = @{}, [datetime]$Maintenant = (Get-Date), $VersionsConnues = @{})
+    param($Etat, $Lus, $Fins, $AvisParCle = @{}, [datetime]$Maintenant = (Get-Date), $VersionsConnues = @{}, [hashtable]$Scripts = @{})
     Set-StrictMode -Off
     $vide = [ordered]@{ lu = ''; exactes = $false; perime = $false; finsLu = [string]$(if ($Fins) { $Fins.lu } else { '' }); docker = $null; conteneurs = @() ; nRisque = 0; nRetard = 0; nInconnu = 0 }
     if ($null -eq $Etat -or $Etat.erreur) { return $vide }
@@ -484,7 +515,8 @@ function Get-BilanVersionsConteneurs {
             # tout de suite — la veille, relancée aussitôt (Phare.ps1), le remet si la nouvelle version est encore touchée
             $av = @($av | Where-Object { -not [string]$_.v -or -not [string]$cp.v -or [string]$_.v -eq [string]$cp.v })
             $cp.avis = @($av | Select-Object -First 6)
-            $cp.corriger = Get-ConseilCorrection -Image ([string]$c.image) -C $cp -Interface $interfaceMaj   # (lot 148, 149)
+            $construiteC = [bool]($fich -and $fich.Contains('construite') -and $fich.construite -eq $true)   # (ADRIA) faite ici
+            $cp.corriger = Get-ConseilCorrection -Image ([string]$c.image) -C $cp -Interface $interfaceMaj -Construite $construiteC -Script ([string]$Scripts[$cle])   # (lot 148, 149)
             if ($cp.statut -in @('fin')) { $niveau = 'alerte' }
             elseif (@($cp.avis).Count -and $niveau -ne 'alerte') { $niveau = 'alerte' }
         }
@@ -541,7 +573,9 @@ function Get-LogicielsConteneursVeille {
             $def = $script:LOGICIELS_CONTENEUR[[string]$cp.k]
             # (un paquet Debian ou Ubuntu : le correctif est rétroporté sans changer le numéro, comparer aux avis tromperait)
             if (-not $def -or -not $def.ed -or -not $cp.v -or $cp.approche -or $cp.distro -in @('debian', 'ubuntu')) { continue }
-            $l.Add([ordered]@{ cle = [string]$c.nom + '|' + [string]$cp.k; ed = [string]$def.ed; pr = [string]$def.pr; lib = [string]$def.lib; v = [string]$cp.v; conteneur = [string]$c.nom })
+            $l.Add([ordered]@{ cle = [string]$c.nom + '|' + [string]$cp.k; ed = [string]$def.ed; pr = [string]$def.pr; lib = [string]$def.lib; v = [string]$cp.v; conteneur = [string]$c.nom
+                    # (ADRIA, 23/12) sa gamme est-elle encore suivie ? Un avis qui ne la cite pas ne la touche que si elle ne l'est plus
+                    suivi = $(if ([string]$cp.statut -eq 'fin') { 'fin' } elseif ([string]$cp.statut -in @('ok', 'retard', 'bientot')) { 'suivi' } else { '' }) })
         }
     }
     return @($l.ToArray())
@@ -561,7 +595,7 @@ function Get-AvisParConteneur {
                 $cle = $id.Substring(1)
                 if (-not $r.ContainsKey($cle)) { $r[$cle] = [System.Collections.Generic.List[object]]::new() }
                 if (@($r[$cle] | Where-Object { $_.ref -eq [string]$av.ref }).Count) { continue }
-                $r[$cle].Add([ordered]@{ ref = [string]$av.ref; titre = [string]$av.titre; lien = [string]$av.lien; date = [string]$av.date; x = [bool]@($av.exploitees).Count; v = [string]$c.v; corr = [string]$c.corr })
+                $r[$cle].Add([ordered]@{ ref = [string]$av.ref; titre = [string]$av.titre; lien = [string]$av.lien; date = [string]$av.date; x = [bool]@($pr.exploitees).Count; v = [string]$c.v; corr = [string]$c.corr })
             }
         }
     }

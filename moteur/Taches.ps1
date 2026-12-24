@@ -111,7 +111,9 @@ function ConvertTo-DateTache {
 # (lecteur plus ancien), les tâches connues d'après les fichiers qu'elles écrivent. Rend @{ hote; lu; inventaire (bool);
 # taches = @(lignes) }.
 function Read-TachesHote {
-    param([Parameter(Mandatory)][string]$Dossier, [datetime]$Maintenant = (Get-Date))
+    # (ADRIA, 09/12) $Cadences : @{ id = secondes } demandées dans la page (Cadences.ps1) — le script les applique à son
+    # prochain passage et dit dans son compte rendu ce qu'il applique (cadence, base) ; on attend le plus long des deux
+    param([Parameter(Mandatory)][string]$Dossier, [datetime]$Maintenant = (Get-Date), [hashtable]$Cadences = @{})
     Set-StrictMode -Off
     $inv = Read-JsonTache (Join-Path $Dossier 'taches-hote.json')
     $hbListe = Read-JsonTache (Join-Path $Dossier 'tache-phare-conteneurs.json')
@@ -145,20 +147,28 @@ function Read-TachesHote {
             groupe = 'hote'; nom = $(if ($c) { $c.nom } else { (($cmd -split '\s+')[0] -split '/')[-1] }); quoi = $(if ($c) { $c.quoi } else { '' })
             quand = (ConvertTo-PlanifTexte -Planif $pl -Commande $cmd); planif = $pl; commande = $cmd; source = (& $propre $l.source 120); utilisateur = (& $propre $l.utilisateur 40)
             debut = ''; derniere = ''; dureeMs = $null; resultat = 'inconnu'; message = ''; prochaine = ''; details = [System.Collections.Generic.List[string]]::new() }
-        $der = $null; $code = $null; $msg = ''
+        $der = $null; $code = $null; $msg = ''; $hbC = $null
         if ($c -and $c.cle -eq 'phare-conteneurs') {
-            if ($hbListe) { $der = ConvertTo-DateTache $hbListe.fin; $t.debut = [string]$hbListe.debut; $code = [int]$hbListe.code; $msg = & $propre $hbListe.message 200; if ($hbListe.dureeMs -ne $null) { $t.dureeMs = [int]$hbListe.dureeMs } }
+            if ($hbListe) { $hbC = $hbListe; $der = ConvertTo-DateTache $hbListe.fin; $t.debut = [string]$hbListe.debut; $code = [int]$hbListe.code; $msg = & $propre $hbListe.message 200; if ($hbListe.dureeMs -ne $null) { $t.dureeMs = [int]$hbListe.dureeMs } }
             elseif ($liste) { $der = ConvertTo-DateTache $liste.lu; $code = 0; $msg = "$(@($liste.conteneurs).Count) conteneurs (d'après le fichier écrit)" }
         }
         elseif ($c -and $c.cle -in @('versions', 'versions-si')) {
             $hb = if ($hbVers) { if ($c.cle -eq 'versions') { $hbVers.complet } else { $hbVers.siChange } } else { $null }
-            if ($hb) { $der = ConvertTo-DateTache $hb.fin; $t.debut = [string]$hb.debut; $code = [int]$hb.code; $msg = & $propre $hb.message 200; if ($hb.dureeMs -ne $null) { $t.dureeMs = [int]$hb.dureeMs } }
+            if ($hb) { $hbC = $hb; $der = ConvertTo-DateTache $hb.fin; $t.debut = [string]$hb.debut; $code = [int]$hb.code; $msg = & $propre $hb.message 200; if ($hb.dureeMs -ne $null) { $t.dureeMs = [int]$hb.dureeMs } }
             elseif ($c.cle -eq 'versions' -and $vers) { $der = ConvertTo-DateTache $vers.lu; $code = 0; $msg = "$(@($vers.conteneurs).Count) conteneurs (d'après le fichier écrit)" }
             if ($c.cle -eq 'versions' -and $bib) { $t.details.Add("bibliothèques lues le $((ConvertTo-DateTache $bib.lu).ToString('dd/MM à HH:mm')) dans $(@($bib.conteneurs).Count) conteneurs") }
         }
         if ($der) { $t.derniere = $der.ToString('o') }
         $iv = Get-IntervalleCron -Planif $pl -Commande $cmd
         $pro = Get-ProchaineCron -Planif $pl -Commande $cmd -Depuis $Maintenant -Derniere $(if ($der) { $der } else { [datetime]::MinValue })
+        # (ADRIA, 09/12) un script qui suit la fréquence réglée dans Phare le dit dans son compte rendu (cadence, base) : la
+        # crontab ne donne plus que son rythme de base ; on attend la plus longue de la fréquence appliquée et de la demandée
+        if ($hbC -and $null -ne $hbC.cadence -and [int]$hbC.cadence -gt 0) {
+            $t.cadenceAppliquee = [int]$hbC.cadence; $t.cadenceBase = [int]$hbC.base
+            $cv = [int]$hbC.cadence; $dem = $Cadences[[string]$t.id]; if ($dem -and [int]$dem -gt $cv) { $cv = [int]$dem }
+            $iv = [TimeSpan]::FromSeconds($cv)
+            if ($der) { $p2 = $der.AddSeconds($cv); if (-not $pro -or $p2 -gt $pro) { $pro = $p2 } }
+        }
         if ($pro) { $t.prochaine = $pro.ToString('o') }
         if ($null -ne $code -and $code -ne 0) { $t.resultat = 'erreur'; $t.message = $(if ($msg) { $msg } else { "code $code" }) }
         elseif ($der -and $iv -and ($Maintenant - $der).TotalSeconds -gt ($iv.TotalSeconds * 2.5 + 90)) { $t.resultat = 'retard'; $t.message = "pas d'exécution vue depuis le $($der.ToString('dd/MM à HH:mm'))" + $(if ($msg) { " — dernière : $msg" } else { '' }) }

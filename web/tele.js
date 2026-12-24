@@ -1583,6 +1583,9 @@
   const GENRES_PANNE = new Set(['serveur', 'routeur', 'pare-feu', 'switch', 'equipement', 'service', 'conteneur', 'web', 'boucle']);
   const noeud = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const selon = (k, s, p) => (k > 1 ? p : s);
+  // (ADRIA, 23/12, « à l'ADRIA je n'ai qu'un seul site ») des réseaux qui s'appellent tous « VLAN … » sont ceux d'un même bâtiment :
+  // on dit VLAN, pas sites
+  const tousVlan = (l) => l.length > 0 && l.every(x => /^vlan\b/i.test(String((x && (x.nom || x.site)) || '')));
   const majuscule = (s) => { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); };
   // (des espaces insécables : « 16 h 24 » ne se coupe pas en fin de ligne)
   const hFr = (t) => { const d = new Date(t); return d.getHours() + '\u00a0h\u00a0' + deux(d.getMinutes()); };
@@ -1788,9 +1791,25 @@
   function poser(cle, box, donnees, faire) { const s = JSON.stringify(donnees); if (sigs[cle] === s || !box) return; sigs[cle] = s; faire(box); }
   let bandeCle = '', bandeNum = 0;
   const CIEL_BANDE = 140;   // (en unités du paysage, large de 1300 : le bandeau de 38 vh sur 16/9 en demande 128)
+  /* (ADRIA, 23/12, « sur la télé je veux aussi le style panorama ») le paysage choisi dans Réglages › Télé : le littoral, dessiné, ou le
+     panorama, l'image du moment (bonjour.js, photoDe). Elle est chargée et décodée avant de remplacer l'autre : rien ne clignote. */
+  const panoramaTele = () => { const e = visageEtat || etatCourant(); return !!e && e.telePaysage === 'panorama'; };
+  let photoTele = '';
+  function poserPanorama(dec, m) {
+    let sc = dec.querySelector(':scope > .bj-scene');
+    if (!sc) { sc = noeud('div', 'bj-scene'); photoTele = ''; }
+    dec.innerHTML = m.chute(); dec.prepend(sc);
+    if (m.photo === photoTele) return;
+    const nom = photoTele = m.photo, img = document.createElement('img'); img.className = 'bj-photo bj-la'; img.alt = '';
+    const la = () => { if (photoTele === nom) sc.replaceChildren(img); };
+    img.onload = () => { if (img.decode) img.decode().then(la, la); else la(); };
+    img.onerror = () => { if (photoTele === nom) photoTele = ''; };   // (l'ancienne reste ; redemandée au prochain quart d'heure)
+    img.src = 'panorama/' + nom + '.webp';
+  }
   function majBande(force) {
     const b = cadre && cadre.querySelector('.tl-c-bande'); if (!b) return;
-    const m = window.PhareBonjour && window.PhareBonjour.decor ? window.PhareBonjour.decor(visageEtat, 'tlbj' + (bandeNum + 1), { ciel: CIEL_BANDE }) : null;
+    const pano = panoramaTele();
+    const m = window.PhareBonjour && window.PhareBonjour.decor ? window.PhareBonjour.decor(visageEtat, 'tlbj' + (bandeNum + 1), { ciel: CIEL_BANDE, panorama: pano }) : null;
     if (!m) { if (bandeCle !== 'aucun') { bandeCle = 'aucun'; b.querySelector('.tl-c-decor').replaceChildren(); b.dataset.phase = 'jour'; } return; }
     if (!force && m.cle === bandeCle) return;
     bandeCle = m.cle; bandeNum++;
@@ -1798,10 +1817,24 @@
     if (m.K) b.dataset.ciel = m.K.type; else delete b.dataset.ciel;
     // le paysage entier, posé au bas du bandeau ; (lot 286) son ciel monte jusqu'en haut (CIEL_BANDE), le soleil avec : il plafonnait
     // à mi-hauteur, sous un ciel vide. La vitre et ses gouttes partout
-    b.querySelector('.tl-c-decor').innerHTML = m.couches().map(([cls, c]) => cls === '#html' ? c
+    b.classList.toggle('bj-s14', pano); b.classList.toggle('bj-s6', !pano);
+    if (pano) { b.dataset.encre = m.encre; poserPanorama(b.querySelector('.tl-c-decor'), m); } else { delete b.dataset.encre; photoTele = ''; }
+    if (!pano) b.querySelector('.tl-c-decor').innerHTML = m.couches().map(([cls, c]) => cls === '#html' ? c
       : cls === 'bj-vitre' ? `<svg class="bj-vitre" viewBox="0 0 1600 150" preserveAspectRatio="xMidYMid slice" focusable="false">${c}</svg>`
         : `<svg${cls ? ` class="${cls}"` : ''} viewBox="300 ${-CIEL_BANDE} 1300 ${150 + CIEL_BANDE}" preserveAspectRatio="xMidYMax slice" focusable="false">${c}</svg>`).join('') + '<div class="bj-grain"></div>';
     b.querySelector('.tl-c-meteo').replaceChildren(...blocMeteo(m, 'tl-me').childNodes);
+  }
+  /* (ADRIA, 23/12, « choisir les petits ronds qu'on souhaite voir apparaître, si je veux rajouter ou enlever les switchs ») les ronds
+     réglés dans Réglages › Télé (etat.teleRonds), dans leur ordre ; sans choix, ceux que la télé montrait déjà. Les cinq d'origine
+     gardent leurs mots ; les autres, et les bornes ou switchs qui ne sont pas UniFi, prennent ceux de leur carte de l'accueil. */
+  const CARTES_RONDS = { sites: '#bilanSites', serveurs: '#bilanServeurs', bornes: '#bilanBornes', switchs: '#bilanSwitchs', docker: '#bilanConteneurs' };
+  const rondsAccueil = () => (window.PhareAccueil && window.PhareAccueil.rondsTele) || null;
+  const carteRond = (cle, etat) => { const R = rondsAccueil(); return CARTES_RONDS[cle] ? $t(CARTES_RONDS[cle]) : (R ? R.carte(cle, etat) : null); };
+  function tuileDeCarte(cle, etat) {
+    const c = carteRond(cle, etat), R = rondsAccueil(); if (!c) return null;
+    const fait = !!c.querySelector('.bi-anneau svg'), q = fait ? (c.querySelector('.be-court') || c.querySelector('.bi-etat')) : c.querySelector('.bi-resume');
+    const mots = String((q && q.textContent) || '').trim().replace(/[.…]+$/, '').replace('au-dessus de ', '≥ ');
+    return [R ? R.nom(cle) : cle, '—', mots.charAt(0).toLowerCase() + mots.slice(1), fait ? (c.dataset.etat || 'ok') : 'inconnu'];
   }
   function tuilesTele(etat, v) {
     const u = etat.unifi || {}, m = etat.machines || {}, sites = ((etat.inventaire && etat.inventaire.sites) || []).filter(s => s && !s.nonPhysique);   // (lot 289) les sites physiques seuls, comme l'anneau de l'accueil
@@ -1811,29 +1844,32 @@
     const disques = v.aTraiter.filter(a => /^disque-/.test(String(a.type || '')) && TYPES_SERVEUR_TELE.has(a.cibleType)).length;
     // (lot 284, « des petits ronds verts pour les chiffres, comme sur la vue d'ensemble ») l'anneau de la tuile de l'accueil, recopié :
     // le même calcul, donc toujours le même chiffre (sa clé entre dans la signature : il se recopie quand il change)
-    const rond = (sel) => { const b = document.querySelector(sel + ' .bi-anneau'); return b && b.querySelector('svg') ? String(b._cle || b.innerHTML.length) : ''; };
-    const T = [];
-    T.push(['Sites', String(sites.length), coupes ? coupes + ' ' + selon(coupes, 'coupé', 'coupés') : 'tous reliés', coupes ? 'critique' : 'ok', '#bilanSites']);
+    const rond = (cle) => { const c = carteRond(cle), b = c && c.querySelector('.bi-anneau'); return b && b.querySelector('svg') ? String(b._cle || b.innerHTML.length) : ''; };
+    const T = {};   // par clé de rond
+    T.sites = [tousVlan(sites) ? 'VLAN' : 'Sites', String(sites.length), coupes ? coupes + ' ' + selon(coupes, 'coupé', 'coupés') : 'tous reliés', coupes ? 'critique' : 'ok'];
     const hs = de('serveur').length;
-    T.push(['Serveurs', String(m.serveursSurveilles || 0), hs ? hs + ' HS' : (disques ? disques + ' ' + selon(disques, 'disque presque plein', 'disques presque pleins') : 'en ordre'), hs ? 'critique' : (disques ? 'alerte' : 'ok'), '#bilanServeurs']);
+    T.serveurs = ['Serveurs', String(m.serveursSurveilles || 0), hs ? hs + ' HS' : (disques ? disques + ' ' + selon(disques, 'disque presque plein', 'disques presque pleins') : 'en ordre'), hs ? 'critique' : (disques ? 'alerte' : 'ok')];
     if (u.actif && u.ok && u.bornesTotal) {
       const hl = Math.max(0, u.bornesTotal - (u.bornesEnLigne || 0));
-      T.push(['Bornes Wi-Fi', (u.bornesEnLigne || 0) + '/' + u.bornesTotal, hl ? hl + ' hors ligne' : 'toutes en ligne', hl ? 'alerte' : 'ok', '#bilanBornes']);
+      T.bornes = ['Bornes Wi-Fi', (u.bornesEnLigne || 0) + '/' + u.bornesTotal, hl ? hl + ' hors ligne' : 'toutes en ligne', hl ? 'alerte' : 'ok'];
     }
     if (u.actif && u.ok && u.switchsTotal) {
       const sw = de('switch'), hl = Math.max(0, u.switchsTotal - (u.switchsEnLigne || 0));
-      T.push(['Switchs', (u.switchsEnLigne || 0) + '/' + u.switchsTotal, sw.length ? sw.length + ' ' + selon(sw.length, 'coupé', 'coupés') + (sw[0].site ? ' · ' + sw[0].site : '') : (hl ? hl + ' hors ligne' : 'tous en ligne'), sw.length ? 'critique' : (hl ? 'alerte' : 'ok'), '#bilanSwitchs']);
+      T.switchs = ['Switchs', (u.switchsEnLigne || 0) + '/' + u.switchsTotal, sw.length ? sw.length + ' ' + selon(sw.length, 'coupé', 'coupés') + (sw[0].site ? ' · ' + sw[0].site : '') : (hl ? hl + ' hors ligne' : 'tous en ligne'), sw.length ? 'critique' : (hl ? 'alerte' : 'ok')];
     }
     if (conts.length) {
       const dk = de('conteneur').length;
-      T.push(['Conteneurs', String(conts.filter(c => c.etat === 'running').length), dk ? dk + ' ' + selon(dk, 'arrêté', 'arrêtés') : 'en marche', dk ? 'critique' : 'ok', '#bilanConteneurs']);
+      T.docker = ['Conteneurs', String(conts.filter(c => c.etat === 'running').length), dk ? dk + ' ' + selon(dk, 'arrêté', 'arrêtés') : 'en marche', dk ? 'critique' : 'ok'];
     }
-    return T.map(x => x.concat([rond(x[4])]));
+    const R = rondsAccueil(), choix = R ? [...new Set([].concat(etat.teleRonds || []))].filter(R.valide).slice(0, R.max) : [];
+    // (une tuile : son nom, son chiffre, ses mots, son état, puis la clé de son rond et celle de son anneau)
+    return (choix.length ? choix : Object.keys(T)).map(cle => { const x = T[cle] || tuileDeCarte(cle, etat); return x && x.concat([cle, rond(cle)]); }).filter(Boolean);
   }
   function rendreTuiles(box, T) {
-    box.replaceChildren(...T.map(([lib, n, sous, e, sel, cle]) => {
+    box.classList.toggle('tl-c-serre', T.length > 5);   // (ADRIA, 23/12) au-delà de cinq, l'anneau passe au-dessus de son nom
+    box.replaceChildren(...T.map(([lib, n, sous, e, cleR, cle]) => {
       const t = noeud('div', 'tl-t'); t.dataset.etat = e;
-      const b = cle && document.querySelector(sel + ' .bi-anneau');
+      const cR = cle && carteRond(cleR), b = cR && cR.querySelector('.bi-anneau');
       if (b) {
         const k = b.cloneNode(true); k.removeAttribute('id'); k.classList.add('tl-t-rond'); k.setAttribute('aria-hidden', 'true');
         // (lot 285) le chiffre se règle sur son nombre de chiffres : « 334 » touchait l'anneau
@@ -1898,7 +1934,9 @@
     poser('liaisons', c.querySelector('.tl-c-liaisons'), [ls.length, inv.size, moy, coup, pire && [pire.nom, pire.disponibilite, pire.coupures], dd && dd.jours], (box) => {
       // (lot 285) « 44 sites » à côté du rond « 52 » intriguait : seuls les sites où un routeur est repéré ont une liaison
       // mesurée (VPN, téléphonie, stockage, liens Asten… n'en ont pas) — on dit « sur 52 »
-      box.replaceChildren(noeud('h3', null, !ls.length ? 'Liaisons des sites' : (inv.size > ls.length ? 'Liaisons de ' + ls.length + ' sites sur ' + inv.size : 'Liaisons des ' + ls.length + ' sites')));
+      // (ADRIA, 23/12, « Liaisons de 1 sites sur 8 ») un seul site mesuré : au singulier ; « VLAN » quand ce sont des VLAN
+      const vl = tousVlan(ls), un = vl ? 'VLAN' : 'site', des = vl ? 'VLAN' : 'sites';
+      box.replaceChildren(noeud('h3', null, !ls.length ? 'Liaisons des sites' : (inv.size > ls.length ? selon(ls.length, 'Liaison de ', 'Liaisons de ') + ls.length + ' ' + selon(ls.length, un, des) + ' sur ' + inv.size : selon(ls.length, 'Liaison du ' + un, 'Liaisons des ' + ls.length + ' ' + des))));
       if (moy == null) { box.append(noeud('p', 'tl-c-doux', dd ? 'Pas encore assez d’historique.' : 'Calcul en cours…')); return; }
       const g = noeud('strong', 'tl-c-grand', pctFr(moy)); g.dataset.etat = niv; box.append(g);
       box.append(noeud('p', 'tl-c-doux', 'disponibles sur ' + (dd.jours || 30) + ' jours · ' + coup + ' ' + selon(coup, 'coupure', 'coupures')));
@@ -2060,6 +2098,8 @@
     // la fenêtre « serveur HS », pour les bancs d'essai : oublier ou poser la mémoire, et la recalculer ; ou la jouer sur un état donné
     hs: (oublier, poser, etat) => { if (oublier || poser) { hsVus = poser || {}; garderHs(); } majHs(etat || pourLeMur(etatCourant())); return hsVus; },
     popupListe,   // (lot 267) ce que la fiche propose de cocher
+    // (ADRIA, 23/12) les ronds que la télé montre sans choix (Réglages › Télé part de ceux-là)
+    rondsAuto: (etat) => { const e = etat || pourLeMur(etatCourant()); return e ? tuilesTele(Object.assign({}, e, { teleRonds: [] }), lireVisage(e)).map(x => x[4]) : []; },
     // (lot 284, bancs d'essai) le visage d'un état : pannes, muets, à traiter, et ce que l'en-tête en dit
     visage: (etat) => { const v = lireVisage(etat || pourLeMur(etatCourant()) || {}); return { visage: v.pannes.length ? 'panne' : 'calme', pannes: v.pannes.map(x => x.cle), muets: v.muets.length, aTraiter: v.aTraiter.length, mondiales: v.mondiales, rendu: cadre ? cadre.dataset.visage || '' : '' }; },
     mini: (etat, oublier) => { if (oublier) { mini.t = 0; mini.connus.clear(); mini.ferme = false; } if (etat) majMini(etat); return petites(etat || etatCourant() || {}).map(x => nomMachine(x.a) + ' ' + x.cle); },   // (bancs d'essai)

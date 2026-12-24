@@ -58,6 +58,9 @@
      l'inventaire, sans les réseaux qui n'en sont pas (routeurs 4G de secours, VPN mobile, stockage, téléphonie… :
      nonPhysique, posé par le serveur) — ils restent surveillés, mais hors de l'anneau, de la carte et des liaisons */
   const sitesPhysiques = (etat) => ((etat && etat.inventaire && etat.inventaire.sites) || []).filter(s => s && !s.nonPhysique);
+  // (ADRIA, 23/12, « renomme aussi la tuile de l'accueil en VLAN ») des réseaux qui s'appellent tous « VLAN … » sont ceux d'un même
+  // bâtiment : on dit VLAN, pas sites (la même règle que la télé, tele.js)
+  const tousVlan = (l) => l.length > 0 && l.every(x => /^vlan\b/i.test(String((x && (x.nom || x.site)) || '')));
   /* (lot 290) le nom de site sous lequel compter une alerte : celui du site physique dont le réseau fait partie
      (partieDe : la téléphonie de la DG compte sur la DG), sinon le sien ; '' pour un réseau à part, hors des sites */
   const versSitePhysique = (etat) => {
@@ -119,8 +122,8 @@
      « 5 serveurs à surveiller » y tenait sur deux lignes et « 1 en erreur d'adoption » s'y coupait en « 1 en » /
      « erreur d'adoption ». Le titre long reste pour la télé (mêmes cartes, déplacées) et la phrase du haut. */
   const COURT_TUILE = [
-    [/^Tous les sites sont reliés$/, () => 'Tous reliés'],
-    [/^(\d+) sites coupés$/, (m) => m[1] + ' coupés'], [/^Site coupé$/, () => '1 coupé'],
+    [/^Tous les (?:sites|VLAN) sont reliés$/, () => 'Tous reliés'],
+    [/^(\d+) (?:sites|VLAN) coupés$/, (m) => m[1] + ' coupés'], [/^(?:Site|VLAN) coupé$/, () => '1 coupé'],
     [/^(\d+) switchs importants injoignables$/, (m) => m[1] + ' switchs injoignables'], [/^Switch important injoignable$/, () => '1 switch injoignable'],
     [/^(\d+) serveurs (à surveiller|en difficulté)$/, (m) => m[1] + ' ' + m[2]], [/^Serveur (à surveiller|en difficulté)$/, (m) => '1 ' + m[1]],
     [/^(Serveurs|Conteneurs) en ordre$/, () => 'En ordre'],
@@ -178,6 +181,8 @@
   function rendreBilanSites(etat) {
     const carte = $a('#bilanSites'); if (!carte) return;
     const sites = sitesPhysiques(etat), vers = versSitePhysique(etat);
+    const vl = tousVlan(sites), nomT = vl ? 'VLAN' : 'Sites et liaisons', lib = carte.querySelector('.bi-lib');
+    if (lib && lib.lastChild && lib.lastChild.nodeType === 3 && lib.lastChild.textContent !== nomT) { lib.lastChild.textContent = nomT; RONDS_ORIGINE[0][2] = nomT; }
     const parSite = new Map();
     for (const a of (etat.alertes || [])) {
       if (a.silence) continue;
@@ -202,17 +207,17 @@
     const nonPris = coupes.filter(([, e]) => !e.prise), muetsNonPris = muets.filter(([, e]) => !e.prise);
     const nSw = (l) => l.reduce((t, [, e]) => t + e.muets, 0);
     const total = Math.max(sites.length, parSite.size);
-    anneau($a('#biAnneauSites'), { ok: Math.max(0, total - coupes.length - muets.length - degrades.length), alerte: degrades.length, critique: coupes.length + muets.length }, 'site', 'sites');
+    anneau($a('#biAnneauSites'), { ok: Math.max(0, total - coupes.length - muets.length - degrades.length), alerte: degrades.length, critique: coupes.length + muets.length }, vl ? 'VLAN' : 'site', vl ? 'VLAN' : 'sites');
 
-    let etatB = 'ok', titre = 'Tous les sites sont reliés';
-    if (nonPris.length) { etatB = 'critique'; titre = nonPris.length > 1 ? nonPris.length + ' sites coupés' : 'Site coupé'; }
+    let etatB = 'ok', titre = vl ? 'Tous les VLAN sont reliés' : 'Tous les sites sont reliés';
+    if (nonPris.length) { etatB = 'critique'; titre = nonPris.length > 1 ? nonPris.length + (vl ? ' VLAN coupés' : ' sites coupés') : (vl ? 'VLAN coupé' : 'Site coupé'); }
     else if (muetsNonPris.length) { etatB = 'critique'; titre = nSw(muetsNonPris) > 1 ? nSw(muetsNonPris) + ' switchs importants injoignables' : 'Switch important injoignable'; }
     else if (coupes.length) { etatB = 'alerte'; titre = coupes.length > 1 ? coupes.length + ' coupures prises en charge' : 'Coupure prise en charge'; }
     else if (muets.length) { etatB = 'alerte'; titre = nSw(muets) > 1 ? nSw(muets) + ' pannes de switch prises en charge' : 'Panne de switch prise en charge'; }
     else if (degrades.length) { etatB = 'alerte'; titre = degrades.length > 1 ? degrades.length + ' liaisons dégradées' : 'Liaison dégradée'; }
     titreBilan(carte, etatB, titre);
 
-    const bouts = [plur(total - coupes.length - muets.length - degrades.length, 'site relié', 'sites reliés')];
+    const bouts = [plur(total - coupes.length - muets.length - degrades.length, vl ? 'VLAN relié' : 'site relié', vl ? 'VLAN reliés' : 'sites reliés')];
     const noms = (l) => l.map(([n]) => n).slice(0, 3).join(', ') + (l.length > 3 ? '…' : '');
     if (coupes.length) bouts.push(plur(coupes.length, 'coupé') + ' : ' + noms(coupes));
     if (muets.length) bouts.push(plur(nSw(muets), 'switch important injoignable', 'switchs importants injoignables') + ' : ' + noms(muets));
@@ -254,7 +259,8 @@
      système hors support, et les contrôles d'infrastructure (DNS, annuaire,
      hyperviseurs, sauvegarde) : tout ce qui touche un serveur, sauf les
      liaisons des sites, qui ont leur bilan. */
-  const TYPES_SERVEUR = new Set(['Serveur Windows', 'Serveur Linux', 'Controleur de domaine', 'Base de donnees', 'Hyperviseur', 'NAS / stockage', 'Serveur web', 'Hote Linux / SSH']);
+  // (ADRIA, 09/12) sans « NAS / stockage » : un NAS n'est pas un serveur, il a son rond (famille NAS)
+  const TYPES_SERVEUR = new Set(['Serveur Windows', 'Serveur Linux', 'Controleur de domaine', 'Base de donnees', 'Hyperviseur', 'Serveur web', 'Hote Linux / SSH']);
   const FAMILLES_SERVEUR = [
     [/^injoignable$|^instable$/, 'injoignable', 'injoignables'],
     [/^disque/, 'disque presque plein', 'disques presque pleins'],
@@ -284,13 +290,16 @@
     // d'infrastructure (DNS, annuaire, hyperviseurs, sauvegarde), sauf les liaisons
     // (les datacenters et les autocoms ont leur tuile et leur ligne à eux, 12/11)
     // (16/11) les conteneurs Docker ont leur tuile : un conteneur tombé n'est pas « un serveur en difficulté »
-    const al = (etat.alertes || []).filter(a => !a.silence && !/^infra-DOCKER/.test(String(a.type || '')) && ((TYPES_SERVEUR.has(a.cibleType) && enZone(a.cible)) || (/^infra-/.test(String(a.type || '')) && !/^infra-(LIAISONS-SITES$|DC-|TEL-|SVC-)/.test(String(a.type)))));
+    const al = (etat.alertes || []).filter(a => !a.silence && !/^infra-(DOCKER|VERSION)/.test(String(a.type || ''))   /* (ADRIA) les versions des conteneurs ont aussi leur place dans le rond Docker */ && ((TYPES_SERVEUR.has(a.cibleType) && enZone(a.cible)) || (/^infra-/.test(String(a.type || '')) && !/^infra-(LIAISONS-SITES$|DC-|TEL-|SVC-)/.test(String(a.type)))));
     const vivesS = al.filter(a => !a.acquitte);
     // l'état de chaque serveur : sa pire alerte en attente
+    // (ADRIA, 09/12) une alerte d'une autre adresse du même serveur compte pour lui (etat.serveursAlias : adresse -> principale)
+    const aliasS = etat.serveursAlias || {};
     const parCible = new Map();
     for (const a of vivesS) {
       const g = a.gravite === 'critique' ? 'critique' : 'alerte';
-      if (!parCible.has(a.cible) || g === 'critique') parCible.set(a.cible, g);
+      const cle = aliasS[a.cible] || a.cible;
+      if (!parCible.has(cle) || g === 'critique') parCible.set(cle, g);
     }
     const nCrit = [...parCible.values()].filter(g => g === 'critique').length, nAl = parCible.size - nCrit;
     const total = Math.max((etat.machines && etat.machines.serveursSurveilles) || 0, parCible.size);
@@ -451,7 +460,7 @@
       const nom = String(a.cibleNom || '').replace(/^Conteneur\s+/, '');
       if (!nom || noms.has(nom)) continue;
       const niv = a.gravite === 'critique' ? 'critique' : 'alerte';
-      n[niv]++; problemes.push({ niv, texte: nom + ' a disparu' });
+      n[niv]++; problemes.push({ niv, texte: nom + ' a disparu', disparu: true, nom });
     }
     anneau($a('#biAnneauConteneurs'), n, 'conteneur', 'conteneurs');
     problemes.sort((a, b) => RANG[b.niv] - RANG[a.niv]);
@@ -469,6 +478,26 @@
     // (lot 118) une version plus suivie, ou visée par un avis, dans un conteneur : dite, sans changer l'anneau (c'est l'état)
     if (dk.versions && dk.versions.nRisque) bouts.push(dk.versions.nRisque + (dk.versions.nRisque > 1 ? ' versions à risque' : ' version à risque'));
     ecrire(bouts.join(' · ') + '.');
+    // (ADRIA, modification locale, « où je peux oublier ces conteneurs ? ») un conteneur supprimé exprès : un bouton par
+    // conteneur disparu pour l'oublier — Phare ne le signale plus
+    const disparusN = problemes.filter(p => p.disparu).map(p => p.nom);
+    let zoneO = carte.querySelector('.bi-oublier');
+    if (!disparusN.length) { if (zoneO) zoneO.remove(); return; }
+    // (ADRIA, 16/12, « ça n'a pas l'air de fonctionner ») au-dessus du bouton invisible « Voir les conteneurs », étiré sur toute la
+    // tuile (.bi-bouton, inset: 0) : sans z-index, le clic sur « Oublier » ouvrait la liste des conteneurs
+    if (!zoneO) { zoneO = document.createElement('div'); zoneO.className = 'bi-oublier'; zoneO.style.cssText = 'margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;position:relative;z-index:2'; resume.after(zoneO); }
+    const cleO = disparusN.join('|'); if (zoneO._cle === cleO) return;
+    zoneO._cle = cleO; zoneO.textContent = '';
+    for (const nom of disparusN) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Oublier ' + nom;
+      b.title = 'Ce conteneur a été supprimé exprès : Phare ne le signalera plus';
+      b.style.cssText = 'font:inherit;font-size:12px;padding:2px 8px;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;opacity:.85';
+      b.addEventListener('click', (e) => {
+        e.stopPropagation(); e.preventDefault(); b.disabled = true; b.textContent = 'Oubli de ' + nom + '…';
+        Promise.resolve(appel('envoyerCommande', { type: 'oublier-conteneur', nom })).then((ok) => { if (ok === false) { b.disabled = false; b.textContent = 'Oublier ' + nom; } });
+      });
+      zoneO.append(b);
+    }
   }
 
   /* La situation en une phrase : ce qui ne va pas, le plus grave d'abord ; à
@@ -1615,6 +1644,8 @@
      famille de machines (imprimantes, onduleurs, NAS… : sans alerte / en tout, comme les serveurs). 8 au plus, dans
      l'ordre choisi, retenus pour le compte (app.js, rondsPrefs). Au mur (mode télé), rien ne bouge : la télé emprunte
      trois de ces cartes et les remet à leur place ; l'ordre est réappliqué à l'état suivant. */
+  // (ADRIA, fusion du 16/12) les ronds par défaut d'ADRIA (famille:bornes, famille:reseau) ne servaient qu'à montrer tout le
+  // matériel au lieu du seul UniFi : depuis le lot 266, les ronds d'origine le font — on revient à eux
   const RONDS_ORIGINE = [['sites', '#bilanSites', 'Sites et liaisons'], ['serveurs', '#bilanServeurs', 'Serveurs'], ['bornes', '#bilanBornes', 'Bornes Wi-Fi'], ['switchs', '#bilanSwitchs', 'Switchs'], ['docker', '#bilanConteneurs', 'Docker']];
   const RONDS_DEFAUT = RONDS_ORIGINE.map(r => r[0]);
   const RONDS_MAX = 8;
@@ -1817,14 +1848,26 @@
     boite.dataset.ronds = String(voulues.length);
     return liste;
   }
+  function remplirRond(carte, cle, etat) {
+    try { if (indicateur(cle)) rendreIndicateur(carte, cle, etat); else if (cle.startsWith('sante:')) rendreRondSante(carte, cle.slice(6), etat); else { const f = famDe(cle); if (f) rendreRondFamille(carte, f, etat); } }
+    catch (e) { /* un rond illisible n'empêche pas les autres */ }
+  }
+  /* (ADRIA, 23/12, « choisir les petits ronds qu'on souhaite voir apparaître » sur la télé) la carte d'un rond, pour qui veut son anneau
+     et ses mots : la télé (tele.js) et son réglage (assistant.js). Celles d'origine sont dans la page, à jour même cachées ; les
+     autres sont tenues ici, hors de la page, sans toucher aux ronds de l'accueil. */
+  const cartesTele = new Map();
+  function carteTele(cle, etat) {
+    const o = rondOrigine(cle); if (o) return $a(o[1]);
+    if (!rondValide(cle)) return null;
+    let c = cartesTele.get(cle); if (!c) { c = carteRondNeuve(cle); cartesTele.set(cle, c); }
+    if (etat) remplirRond(c, cle, etat);
+    return c;
+  }
   let signatureRonds = '';
   function rendreRondsPerso(etat, focus) {
     construireRondsUi();
     const liste = appliquerRonds();
-    if (etat) for (const [cle, carte] of cartesRonds) {
-      try { if (indicateur(cle)) rendreIndicateur(carte, cle, etat); else if (cle.startsWith('sante:')) rendreRondSante(carte, cle.slice(6), etat); else { const f = famDe(cle); if (f) rendreRondFamille(carte, f, etat); } }
-      catch (e) { /* un rond illisible n'empêche pas les autres */ }
-    }
+    if (etat) for (const [cle, carte] of cartesRonds) remplirRond(carte, cle, etat);
     // en édition, les commandes ne sont refaites que si la rangée a changé (ou après un geste) : refaites à chaque état
     // (toutes les 5 s), elles feraient perdre le clavier
     const sig = liste.join('|');
@@ -1960,7 +2003,7 @@
   }
   /* glisser un rond par sa poignée (lot 145) : la carte suit la souris, ses voisines S'ÉCARTENT en glissant pour lui
      faire place à mesure qu'elle avance ; lâchée, elle rejoint sa place en glissant, puis la rangée se range sans bouger */
-  function glisserRond(ev, carte, i, liste, cartes) {
+  function glisserRond(ev, carte, i, liste, cartes, fini) {   // (fini : à qui rendre le nouvel ordre ; sans lui, ce sont les ronds de l'accueil)
     if (ev.button !== 0) return;
     ev.preventDefault();
     const poignee = ev.currentTarget, doux = !moinsDAnimations();
@@ -1994,7 +2037,7 @@
       const ranger = () => {
         for (const c of cartes) { c.style.transition = 'none'; c.style.transform = ''; }
         carte.classList.remove('re-glisse');
-        if (cible !== i) { const l = liste.slice(); l.splice(cible, 0, l.splice(i, 1)[0]); appel('rondsPrefs', egalDefaut(l) ? [] : l); rendreRondsPerso(dernier, { cle: liste[i], quoi: 're-poignee' }); }
+        if (cible !== i) { const l = liste.slice(); l.splice(cible, 0, l.splice(i, 1)[0]); if (fini) fini(l, liste[i]); else { appel('rondsPrefs', egalDefaut(l) ? [] : l); rendreRondsPerso(dernier, { cle: liste[i], quoi: 're-poignee' }); } }
         requestAnimationFrame(() => { for (const c of cartes) c.style.transition = ''; });
       };
       if (doux && aBouge) {
@@ -2082,6 +2125,8 @@
   }
 
   window.PhareAccueil = {
+    // (ADRIA, 23/12) les ronds de la télé : ce qui peut en être un, son nom, sa carte, et la même façon de les déplacer
+    rondsTele: { max: RONDS_MAX, catalogue: (etat) => catalogueRonds(etat || dernier || {}), nom: nomRond, valide: rondValide, carte: carteTele, glisser: glisserRond },
     // donner l'adresse d'un site, depuis la liste des sites, son plan ou la carte du réseau
     situer(site, autres) { chargerGeo().then(() => { if (geo) situer(site, autres); }); },
     /* (lot 241, « déplacer les sites à la souris sur la carte pour les mettre vraiment sur le bâtiment, et que tu m'adaptes

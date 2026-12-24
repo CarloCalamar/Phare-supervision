@@ -129,6 +129,14 @@ function Get-ServicesAttendus {
     return @($res | Where-Object { $_ -match '^[A-Za-z0-9_.$ -]{1,80}$' })
 }
 
+# (ADRIA, 23/12) une machine virtuelle se reconnaît à sa carte réseau (Hyper-V, VMware, KVM, Xen)
+function Test-ServeurPhysique {
+    param($Enreg)
+    Set-StrictMode -Off
+    if (([string]$Enreg.mac -replace '[^0-9A-Fa-f]', '') -match '^(00155D|005056|000C29|000569|001C14|525400|00163E)') { return $false }
+    return ([string]$Enreg.fabricant -notmatch '(?i)microsoft|vmware|qemu|xensource')
+}
+
 function Get-CompteursAttendus {
     param([Parameter(Mandatory)]$Enreg, $Config)
     Set-StrictMode -Off
@@ -136,6 +144,10 @@ function Get-CompteursAttendus {
     $ag = if ($Config -and ($Config.PSObject.Properties.Name -contains 'agent')) { $Config.agent } else { $null }
     $liste = if ($ag -and $ag.PSObject.Properties.Name -contains 'compteurs') { @($ag.compteurs) } else { $script:COMPTEURS_DEFAUT }
     if (-not $estServeur) { return @() }
+    # (ADRIA, 23/12, « et pour la consommation des PC et serveurs ? un graphique pour chacun ») la puissance du SERVEUR ENTIER, que
+    # sa carte de gestion (iLO, iDRAC) donne à Windows : compteur « Power Meter », en milliwatts. Vérifié sur SRV-SAUVEGARDE : 262 W,
+    # comme son iLO. Une machine virtuelle n'a pas d'alimentation à elle : on ne le lui demande pas.
+    if (Test-ServeurPhysique $Enreg) { $liste = @($liste) + @([ordered]@{ nom = 'Consommation'; chemin = '\Power Meter(_Total)\Power'; unite = 'W'; facteur = 0.001 }) }
     return @($liste | Where-Object { $_ -and $_.chemin -and ([string]$_.chemin) -notmatch '[&\r\n]' })
 }
 

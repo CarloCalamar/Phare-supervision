@@ -9,6 +9,12 @@
        ruisselle sur la vitre, averses, orage, neige ;
      10 « Épuré, ondes tissées » : la carte épurée, l'icône du moment (ou du temps qu'il fait), des ondes tissées de fils
        fins aux couleurs de l'heure.
+   (ADRIA, 23/12, « le style avec le soleil fait un peu simplet, on dirait un dessin », puis une image : « encore mieux, celle-ci »)
+   et un troisième :
+     14 « Panorama » : le paysage de son image (les collines, le moulin, le village, le phare), en une image par moment de la
+       journée (le soleil avance, le phare s'allume, la lune a sa vraie phase) et par sorte de ciel. Elles sont faites d'avance
+       (outils/panorama) et rangées dans web/panorama : rien à calculer ici, le navigateur n'en charge qu'une à la fois ; la pluie,
+       la neige, la brume et le faisceau du phare passent par-dessus.
    Chacun choisit le sien et son prénom dans « Personnaliser l'accueil » (au nom de son compte, comme les ronds) ; le prénom
    vient d'office de l'annuaire (givenName, lu à la connexion).
 
@@ -161,9 +167,10 @@
     if (essai && essai.prenom !== undefined) return String(essai.prenom || '');
     return String(appel('prenomPrefs') || '').trim() || prenomAnnuaire();
   }
+  const DECORS = { littoral: 6, epure: 10, panorama: 14 };
   const styleChoisi = () => {
-    if (essai && essai.style) return Number(essai.style) === 10 ? 10 : 6;
-    return appel('vuePrefs', 'accueil') === 'epure' ? 10 : 6;
+    const s = essai && essai.style ? Number(essai.style) : DECORS[appel('vuePrefs', 'accueil')];
+    return s === 10 || s === 14 ? s : 6;
   };
 
   /* ---------------------------------------------------------------- pièces du décor (repère 1600 × 150) -- */
@@ -387,18 +394,42 @@
     }
     return s;
   }
+  // la météo qui tombe : des rideaux de pluie (loin, fins et lents ; près, longs et vifs) ou de neige, la brume, l'éclair
+  function meteoQuiTombe(K, id) {
+    const typ = K ? K.type : 'clair', force = K ? K.force : 0;
+    const penche = K ? n2(borne(-Math.sin(K.dir * Math.PI / 180) * K.vent / 45, -1, 1) * 9) : 0;   // vent d'ouest : la pluie part vers la gauche
+    let html = '';
+    if (typ === 'bruine') html += rideau(`${id}-pb`, 'bj-pluie-fine', 180, 120, traits(Math.round(46 + 30 * force), 180, 120, 3, 5.5, .7, .2, .42, 11), 1.15, penche);
+    if (typ === 'pluie' || typ === 'averse' || typ === 'orage') {
+      const k = typ === 'orage' ? 1.25 : 1;
+      html += rideau(`${id}-pl`, 'bj-pluie-loin', 200, 120, traits(Math.round((18 + 22 * force) * k), 200, 120, 6, 10, .8, .18, .38, 21), typ === 'orage' ? .62 : .78, penche)
+        + rideau(`${id}-pp`, 'bj-pluie-pres', 260, 120, traits(Math.round((6 + 10 * force) * k), 260, 120, 13, 22, 1.25, .26, .5, 41), typ === 'orage' ? .38 : .48, penche);
+    }
+    if (typ === 'neige') html += rideau(`${id}-nl`, 'bj-neige-loin', 200, 160, flocons(Math.round(22 + 18 * force), 200, 160, .7, 1.5, .45, .8, 61), 14, penche, 6)
+      + rideau(`${id}-np`, 'bj-neige-pres', 260, 160, flocons(Math.round(8 + 8 * force), 260, 160, 1.6, 2.8, .7, .95, 81), 8.5, penche, 4.4);
+    if (typ === 'brouillard') html += [[46, 24, 70], [62, 20, 88], [77, 22, 60]]
+      .map(([haut, epais, duree], i) => `<div class="bj-brume6" style="top:${haut}%;height:${epais}%;animation-duration:${duree}s;animation-delay:${-i * 19}s"></div>`).join('');
+    if (typ === 'orage') html += '<div class="bj-eclair6"></div>';
+    return html;
+  }
   // (lot 286) « haut » : la hauteur de ciel ajoutée au-dessus du paysage (la télé, dont le bandeau est haut : sans elle, le soleil
   // plafonnait à mi-hauteur, « pas très haut dans le ciel ») ; l'arc du soleil et de la lune y monte d'autant
-  function sceneLittoral(p, h, id, K, haut = 0) {
+  // (ADRIA, 23/12, « adapter la hauteur du soleil, on dirait qu'on est le matin ») « accueil » : l'encart étendu jusqu'en haut de la
+  // page. Le soleil prend tout le ciel ajouté, reste haut presque toute la journée et ne descend qu'à l'approche du coucher ; sa
+  // lueur dorée pâlit quand il est haut ; il ne passe pas sous le texte (accueil.gauche : la première abscisse libre)
+  function sceneLittoral(p, h, id, K, haut = 0, accueil = null) {
     const S = SOLEIL, nuit = p === 'nuit', allume = lampe(h, S), u = (nm) => `url(#${id}-${nm})`;
     const typ = K ? K.type : 'clair', gris = !!(K && K.couvert), force = K ? K.force : 0;
     const tt = (h - S.lever) / (S.coucher - S.lever), leve = tt >= 0 && tt <= 1;
     const r = p === 'jour' ? 17 : 22;
     // le soleil sur son arc (il se lève derrière les collines, se couche dans la mer) ; couché, sa lueur reste sur l'horizon
-    const sx = Math.round(820 + borne(tt, 0, 1) * 395), sy = leve ? Math.round(116 - Math.pow(Math.sin(Math.PI * tt), .7) * (88 + haut * .7)) : 118;
+    const x0 = accueil ? borne(accueil.gauche, 820, 1190) : 820, sinus = leve ? Math.sin(Math.PI * tt) : 0;
+    const montee = accueil ? 1 - Math.pow(1 - sinus, 2.2) : Math.pow(sinus, .7);   // de 0 (à l'horizon) à 1 (au plus haut)
+    const sx = Math.round(x0 + borne(tt, 0, 1) * (1215 - x0)), sy = leve ? Math.round(116 - montee * (88 + haut * (accueil ? .9 : .7))) : 118;
     // soleil couché, la lune à sa vraie place (l'est à gauche, le sud au milieu, l'ouest à droite), avec sa vraie phase
     const L = leve ? null : luneEn(instant(h), LAT, LON), lv = !!L && L.alt > -.5, mr = 13;
-    const mx = lv ? Math.round(borne(1017 + L.az * 3, 560, 1600)) : 0;
+    const l0 = accueil ? borne(accueil.gauche, 560, 1190) : 560;   // (ADRIA, 23/12) la lune non plus ne passe pas sous le texte
+    const mx = lv ? Math.round(l0 + (borne(1017 + L.az * 3, 560, 1600) - 560) / 1040 * (1600 - l0)) : 0;
     const my = lv ? Math.round(112 - (92 + haut * .7) * Math.pow(Math.max(0, Math.sin(L.alt * Math.PI / 180)), .8)) : 0;
     const horizon = (x) => Math.min(110, RA.haut(x), RB.haut(x), RC.haut(x));
     // le chemin de lumière sur l'eau : sous le soleil levé, ou sous la lune (selon sa phase) ; rien sous un ciel couvert
@@ -418,7 +449,7 @@
     // le lointain : la lueur et l'astre, les trois collines en bocage (lot 284 : des parcelles au loin sur A, sous le moulin ; la
     // haie, les arbres et le village de B ; les champs, le pré, la ferme et les arbres de C), un modelé léger, un voile si le temps est gris
     let loin = '';
-    if (!nuit) loin += `<ellipse cx="${sx}" cy="${sy}" rx="460" ry="175" fill="${u('lumiere')}"${gris ? ' opacity=".3"' : ''}/>`;
+    if (!nuit) loin += `<ellipse cx="${sx}" cy="${sy}" rx="460" ry="175" fill="${u('lumiere')}"${gris ? ' opacity=".3"' : accueil ? ` opacity="${n2(1 - .55 * montee)}"` : ''}/>`;
     if (leve && !gris) loin += `<circle cx="${sx}" cy="${sy}" r="${n2(r * 3.6)}" fill="${u('astre')}"/><circle cx="${sx}" cy="${sy}" r="${r}" style="fill:var(--bj-astre)"/>`;
     if (lv) loin += `<ellipse cx="${mx}" cy="${my}" rx="300" ry="120" fill="${u('lumiere')}" opacity="${n2((.3 + .7 * L.frac) * (gris ? .3 : 1))}"/>`
       + (gris ? '' : `<circle cx="${mx}" cy="${my}" r="${n2(mr * 3.4)}" fill="${u('astre')}" opacity="${n2(.35 + .65 * L.frac)}"/>` + disqueLune(mx, my, mr, L, id));
@@ -454,7 +485,7 @@
     let ciel = nuit && !gris ? etoiles(typ === 'clair' ? 1 : .5) + (typ === 'clair' ? `<g class="bj-filante"><path d="M0 0L-64 -17" stroke="${u('filante')}" stroke-width="1.6" stroke-linecap="round"/></g>` : '') : '';
     // (lot 286) à la télé, les nuages du beau temps quittent la gauche, où s'écrivent l'état, l'heure et la météo : deux d'entre
     // eux passaient derrière « soleil 9 h 04 → 17 h 26 », écrit en blanc ; ils montent dans le ciel ajouté, à droite
-    const BEAU = haut ? [[1150, -46, 150], [1300, 16, 88], [1500, -78, 84]] : [[760, 30, 150], [1300, 16, 88], [606, 54, 84]];
+    const BEAU = accueil ? [[1255, -8, 150], [1500, 6, 88], [1010, 34, 84]] : haut ? [[1150, -46, 150], [1300, 16, 88], [1500, -78, 84]] : [[760, 30, 150], [1300, 16, 88], [606, 54, 84]];
     const nuages = (liste, k0 = 0) => liste.map(([x, y, w], i) => strate(x, y, w, i + k0)).join('');
     // un ciel couvert : de longues nappes plates en deux tons (un plafond, plutôt que des nuages posés), immobiles
     const nappes = (liste) => liste.map(([x, y, w, hh, k]) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${n2(hh / 2)}"/>`
@@ -500,20 +531,7 @@
       + (allume ? `<g class="bj-rai" style="transform-origin:1458px 36px"><path d="M1458 36L690 -34L690 46Z" fill="${u('rai-doux')}"/><path d="M1458 36L760 6L760 40Z" fill="${u('rai-coeur')}"/></g>`
         + `<circle class="bj-lueur" cx="1458" cy="36.3" r="40" fill="${u('lueur')}"/>` : '');
     const vie = dVie + `<g class="bj-px" data-k=".25">${ciel}</g><g class="bj-px" data-k=".55">${mer}</g><g class="bj-px" data-k="1">${pied}</g>`;
-    // la météo qui tombe : des rideaux de pluie (loin, fins et lents ; près, longs et vifs) ou de neige, la brume, l'éclair
-    const penche = K ? n2(borne(-Math.sin(K.dir * Math.PI / 180) * K.vent / 45, -1, 1) * 9) : 0;   // vent d'ouest : la pluie part vers la gauche
-    let html = '';
-    if (typ === 'bruine') html += rideau(`${id}-pb`, 'bj-pluie-fine', 180, 120, traits(Math.round(46 + 30 * force), 180, 120, 3, 5.5, .7, .2, .42, 11), 1.15, penche);
-    if (typ === 'pluie' || typ === 'averse' || typ === 'orage') {
-      const k = typ === 'orage' ? 1.25 : 1;
-      html += rideau(`${id}-pl`, 'bj-pluie-loin', 200, 120, traits(Math.round((18 + 22 * force) * k), 200, 120, 6, 10, .8, .18, .38, 21), typ === 'orage' ? .62 : .78, penche)
-        + rideau(`${id}-pp`, 'bj-pluie-pres', 260, 120, traits(Math.round((6 + 10 * force) * k), 260, 120, 13, 22, 1.25, .26, .5, 41), typ === 'orage' ? .38 : .48, penche);
-    }
-    if (typ === 'neige') html += rideau(`${id}-nl`, 'bj-neige-loin', 200, 160, flocons(Math.round(22 + 18 * force), 200, 160, .7, 1.5, .45, .8, 61), 14, penche, 6)
-      + rideau(`${id}-np`, 'bj-neige-pres', 260, 160, flocons(Math.round(8 + 8 * force), 260, 160, 1.6, 2.8, .7, .95, 81), 8.5, penche, 4.4);
-    if (typ === 'brouillard') html += [[46, 24, 70], [62, 20, 88], [77, 22, 60]]
-      .map(([haut, epais, duree], i) => `<div class="bj-brume6" style="top:${haut}%;height:${epais}%;animation-duration:${duree}s;animation-delay:${-i * 19}s"></div>`).join('');
-    if (typ === 'orage') html += '<div class="bj-eclair6"></div>';
+    const html = meteoQuiTombe(K, id);
     const couches = [['bj-fond', fond], ['bj-vie', vie]];
     if (html) couches.push(['#html', html]);
     const v = K ? vitre(K, id) : '';
@@ -570,14 +588,60 @@
     return ouvre + `<circle ${plein} cx="12" cy="12" r="4.6"/><g class="bj-b-rayons"><path d="${r}"/></g></svg>`;
   }
 
+  /* ---------------------------------------------------------------- 14 · le panorama -- */
+  // l'image du moment (web/panorama/<nom>.webp) : la sorte de ciel, puis l'instant — sous un ciel gris : le jour, la pénombre, la nuit ;
+  // sinon l'aube (a), neuf places du soleil du lever au coucher (j0 à j8), le crépuscule (c), et la nuit : sans lune (n0) ou avec elle, dans
+  // sa vraie phase (n1 à n5), si elle est levée
+  function photoDe(h, K) {
+    const S = SOLEIL, t = K ? K.type : 'clair', nuit = h < S.lever - .8 || h >= S.coucher + .8;
+    const gris = { couvert: 'couvert', neige: 'couvert', bruine: 'pluie', pluie: 'pluie', orage: 'pluie', brouillard: 'brouillard' }[t];
+    if (gris) return gris + (nuit ? '-nuit' : h < S.lever + .2 || h > S.coucher - .2 ? '-penombre' : '-jour');
+    const ciel = t === 'clair' ? 'clair' : 'eclaircies';
+    if (nuit) {
+      const L = luneEn(instant(h), LAT, LON), f = L.frac;
+      if (L.alt < 3 || f < .05) return ciel + '-n0';
+      return ciel + (f > .75 ? '-n3' : L.phase < .5 ? (f < .33 ? '-n1' : '-n2') : (f < .33 ? '-n5' : '-n4'));
+    }
+    if (h < S.lever - .05) return ciel + '-a';
+    if (h > S.coucher + .12) return ciel + '-c';
+    const tt = borne((h - S.lever) / (S.coucher - S.lever), 0, 1);
+    return ciel + '-j' + [.055, .14, .26, .42, .58, .73, .88, .955, 2].findIndex((x) => tt < x);
+  }
+  // l'image reste la même d'un rendu à l'autre (rien à relire) ; une nouvelle se charge d'abord, puis apparaît en fondu sur l'ancienne.
+  // Introuvable, l'ancienne reste, ou les couleurs de l'heure (bonjour.css)
+  let photo = null;
+  function poserPhoto(scene, nom) {
+    const avant = photo;
+    if (avant) scene.prepend(avant.img);
+    if (avant && avant.nom === nom) return;
+    const img = d.createElement('img'); img.className = 'bj-photo'; img.alt = ''; img.decoding = 'async';
+    photo = { nom, img };
+    const la = () => { requestAnimationFrame(() => img.classList.add('bj-la')); if (avant) setTimeout(() => { if (photo && photo.img !== avant.img) avant.img.remove(); }, 1800); };
+    img.onload = () => { if (img.decode) img.decode().then(la, la); else la(); };   // (décodée d'abord : le fondu part de l'image entière)
+    img.onerror = () => { img.remove(); if (photo && photo.img === img) photo = avant; };
+    img.src = 'panorama/' + nom + '.webp';
+    if (avant) avant.img.after(img); else scene.prepend(img);
+  }
+  // le phare est allumé, et le texte passe en clair, sur les images de l'aube, du couchant, de la nuit et de la pénombre
+  const PHARE_ALLUME = /-(a|c|j8|n\d|nuit|penombre)$/;
+  const encreDe = (nom, K) => (PHARE_ALLUME.test(nom) || sombre() || (K && K.type === 'orage') ? 'claire' : 'sombre');
+
   /* ---------------------------------------------------------------- le rendu -- */
   let dernier = null, cleRendu = '', num = 0;
   function defaire() {
     const g = tete.querySelector(':scope > .bj-gauche'); if (g) g.replaceWith(...g.childNodes);
     tete.querySelectorAll(':scope > .bj-badge, :scope > .bj-decor').forEach((x) => x.remove());
-    tete.classList.remove('bj', 'bj-s6', 'bj-s10');
-    for (const k of ['phase', 'sombre', 'ciel']) delete tete.dataset[k];
+    tete.classList.remove('bj', 'bj-s6', 'bj-s10', 'bj-s14');
+    for (const k of ['phase', 'sombre', 'ciel', 'encre']) delete tete.dataset[k];
     h1.textContent = TITRE;
+  }
+  // (ADRIA, 23/12) le ciel au-dessus du paysage, en unités du dessin, et la première abscisse à droite du texte : d'après la taille de
+  // l'encart et celle du paysage (bonjour.css). Encart étroit (téléphone, tablette) ou pas encore affiché : le dessin d'origine, l'astre sous le texte.
+  function cielAccueil() {
+    const L = tete.clientWidth, H = Math.max(tete.clientHeight, 312);
+    if (L < 900) return null;
+    const hp = Math.min(H - 62, Math.max(154, (L - 500) * .2)), e = Math.max(L / 1600, hp / 150);
+    return { haut: borne(Math.round((H / e - 150) / 5) * 5, 0, 160), gauche: Math.round((1600 - (L - 520) / e) / 10) * 10 };
   }
   function construire(style, p, h, K, nom, id) {
     tete.classList.add('bj', 'bj-s' + style);
@@ -591,7 +655,16 @@
     const lec = d.createElement('span'); lec.className = 'bj-pour-lecteur'; lec.textContent = ' — vue d’ensemble'; h1.append(lec);
     // le décor : des calques SVG (et, au littoral, la pluie, la neige, la brume en calques HTML), puis un grain fixe
     const decor = d.createElement('div'); decor.className = 'bj-decor'; decor.setAttribute('aria-hidden', 'true');
-    const couches = style === 10 ? sceneOndesTissees(p, id) : sceneLittoral(p, h, id, K);
+    if (style === 14) {   // l'image, le phare s'il est allumé (son faisceau, son éclat), puis ce qui tombe du ciel
+      const nomP = photoDe(h, K), allume = PHARE_ALLUME.test(nomP), scene = d.createElement('div'); scene.className = 'bj-scene';
+      if (allume) scene.innerHTML = '<i class="bj-faisceau"></i><i class="bj-feu"></i>';
+      tete.dataset.encre = encreDe(nomP, K);
+      decor.innerHTML = meteoQuiTombe(K, id); decor.prepend(scene); poserPhoto(scene, nomP);
+      tete.prepend(decor);
+      return;
+    }
+    const ac = style === 10 ? null : cielAccueil();
+    const couches = style === 10 ? sceneOndesTissees(p, id) : sceneLittoral(p, h, id, K, ac ? ac.haut : 0, ac);
     const cadre = style === 10 ? 'xMaxYMid slice' : 'xMaxYMax slice';
     decor.innerHTML = couches.map(([cls, c]) => cls === '#html' ? c
       : `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 1600 150" preserveAspectRatio="${cadre}" focusable="false">${c}</svg>`).join('')
@@ -609,7 +682,9 @@
     if (m && isFinite(+m.lat) && isFinite(+m.lon) && m.lat !== null && m.lon !== null) { LAT = +m.lat; LON = +m.lon; }
     SOLEIL = soleilJour(jourDe(), LAT, LON);
     const h = heure(), p = phaseDe(h), style = styleChoisi(), nom = prenom(), sb = sombre();
-    const cle = [style, p, Math.round(h * 4), lampe(h) ? 'phare' : '', sb ? 'sombre' : '', nom, jourDe().toDateString(), LAT, LON,
+    // (panorama : l'image du moment suffit, avec « Bonjour » ou « Bonsoir » ; rien à refaire tous les quarts d'heure)
+    const cle = style === 14 ? [style, p, photoDe(h, K), h >= 18 || h < 5, sb ? 'sombre' : '', nom, K ? [K.type, K.force, Math.round(K.vent / 5), Math.round(K.dir / 30)].join(',') : ''].join('|')
+      : [style, p, Math.round(h * 4), lampe(h) ? 'phare' : '', sb ? 'sombre' : '', nom, jourDe().toDateString(), LAT, LON, JSON.stringify(style === 6 ? cielAccueil() : 0),
       K ? [K.code, Math.round(K.vent / 5), Math.round(K.dir / 30), K.temp === null ? '' : Math.round(K.temp)].join(',') : ''].join('|');
     if (!force && cle === cleRendu) return;
     cleRendu = cle;
@@ -620,7 +695,7 @@
 
   /* ---------------------------------------------------------------- « Personnaliser l'accueil » : le décor, le prénom -- */
   // (accueil.js, basculerEdition) en édition, une petite barre juste SOUS l'encart (dedans, elle l'agrandissait : le décor se
-  // recadrait et des nuages passaient sous le texte) : le décor (Littoral / Épuré) et le prénom ; chaque choix s'applique et
+  // recadrait et des nuages passaient sous le texte) : le décor (Littoral / Panorama / Épuré) et le prénom ; chaque choix s'applique et
   // s'enregistre aussitôt, au nom du compte (vuePrefs, prenomPrefs d'app.js), sinon dans ce navigateur
   let reglages = null;
   function construireReglages() {
@@ -629,6 +704,7 @@
     reglages.setAttribute('role', 'group'); reglages.setAttribute('aria-label', 'L’encart de l’accueil');
     reglages.innerHTML = '<span class="bj-r-groupe"><span class="bj-r-lib" id="bjRegDecor">Encart</span>'
       + '<span class="bj-r-choix" role="group" aria-labelledby="bjRegDecor"><button type="button" data-bj-decor="littoral">Littoral</button>'
+      + '<button type="button" data-bj-decor="panorama">Panorama</button>'
       + '<button type="button" data-bj-decor="epure">Épuré</button></span></span>'
       + '<span class="bj-r-groupe"><label class="bj-r-lib" for="bjRegPrenom">Prénom</label>'
       + '<input class="bj-r-prenom" id="bjRegPrenom" type="text" maxlength="30" autocomplete="off" spellcheck="false"></span>'
@@ -650,7 +726,7 @@
   }
   function majReglages() {
     if (!reglages) return;
-    const choisi = styleChoisi() === 10 ? 'epure' : 'littoral';
+    const s = styleChoisi(), choisi = Object.keys(DECORS).find((k) => DECORS[k] === s);
     for (const b of reglages.querySelectorAll('[data-bj-decor]')) b.setAttribute('aria-pressed', String(b.dataset.bjDecor === choisi));
     const champ = reglages.querySelector('.bj-r-prenom'), ad = prenomAnnuaire();
     if (d.activeElement !== champ) champ.value = String(appel('prenomPrefs') || '');
@@ -700,9 +776,11 @@
         if (m && isFinite(+m.lat) && isFinite(+m.lon) && m.lat !== null && m.lon !== null) { LAT = +m.lat; LON = +m.lon; }
         SOLEIL = soleilJour(jourDe(), LAT, LON);
         const h = heure(), p = phaseDe(h), sb = sombre();
-        const cle = [p, Math.round(h * 4), lampe(h) ? 'phare' : '', sb ? 'sombre' : '', jourDe().toDateString(), LAT, LON,
+        const photo = opts && opts.panorama ? photoDe(h, K) : '';   // (ADRIA, 23/12) la télé en panorama : l'image du moment, l'encre, ce qui tombe du ciel
+        const cle = [photo, p, Math.round(h * 4), lampe(h) ? 'phare' : '', sb ? 'sombre' : '', jourDe().toDateString(), LAT, LON,
           K ? [K.code, Math.round(K.vent / 5), Math.round(K.dir / 30), K.temp === null ? '' : Math.round(K.temp)].join(',') : ''].join('|');
         return { cle, p, h, K, sombre: sb, lieu: String((m && m.lieu) || 'Quimper'), soleil: { lever: SOLEIL.lever, coucher: SOLEIL.coucher },
+          photo, encre: photo ? encreDe(photo, K) : '', chute: () => meteoQuiTombe(K, id || 'tlbj'),
           icone: badge(p, K), couches: () => sceneLittoral(p, h, id || 'tlbj', K, (opts && +opts.ciel) || 0) };
       } catch (e) { return null; }
     },

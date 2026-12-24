@@ -28,6 +28,7 @@
   "auth": { "actif": false, "groupe": "", "lectureProtegee": false, "dureeHeures": 10, "lectureLibre": [] },
   "teams": { "actif": false, "webhook": "", "regroupementMinutes": 2 },
   "glpi": { "actif": false, "url": "", "appToken": "", "userToken": "", "entite": 0, "categorie": 0, "verifierCertificat": true },
+  "scriptsConteneurs": {},
   "traps": { "actif": true, "port": 162, "communaute": "" },
   "meteo": { "actif": true, "lieu": "Quimper", "latitude": 47.996, "longitude": -4.102 },
   "certificats": { "cibles": [], "joursAlerte": 30, "joursCritique": 7 },

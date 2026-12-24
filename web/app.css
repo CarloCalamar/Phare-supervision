@@ -76,6 +76,8 @@
   --cat-3: #009E73; --cat-4: #D55E00; --cat-5: #CC79A7; --cat-6: #8a94a6;
   /* (lot 120) les courbes de la fiche : bleu, orange, vert — distinctes deux à deux, daltonisme compris */
   --courbe-1: #0072B2; --courbe-2: #d98e04; --courbe-3: #009E73;
+  /* (ADRIA, 16/12) les impressions par personne d'une imprimante : cinq personnes et « les autres » (Okabe-Ito, validé daltonisme) */
+  --impr-1: #0072B2; --impr-2: #d98e04; --impr-3: #009E73; --impr-4: #D55E00; --impr-5: #A86BBF; --impr-autres: #8a94a6;
   /* (lot 142) les courbes des consommables d'une imprimante, chacune à la couleur de son encre (le nom et la valeur
      sont écrits à côté : la couleur ne fait que le redire) ; assombries en clair pour tenir 3:1 sur le fond du graphe */
   --encre-noir: #2b3442; --encre-cyan: #0279b8; --encre-magenta: #c0168a; --encre-jaune: #a87b00;
@@ -100,6 +102,7 @@
     --etat-ok: #2f9e68; --etat-alerte: #d97706; --etat-critique: #e5484d; --etat-inconnu: #8395ab;
     --trait-ok: #3dd68c; --trait-alerte: #f5b83d; --trait-critique: #ff6b63;
     --courbe-1: #56B4E9; --courbe-2: #f5b83d; --courbe-3: #3dd68c;
+    --impr-1: #4A9FD8; --impr-2: #C98A1C; --impr-3: #26AE73; --impr-4: #E2652B; --impr-5: #B880C8; --impr-autres: #6b7a8f;
     --encre-noir: #d3dae3; --encre-cyan: #38bdf8; --encre-magenta: #f472b6; --encre-jaune: #facc15;
     --puce-ok-fond: #123126; --puce-ok-encre: #a8ebc8;
     --puce-alerte-fond: #3a2a0b; --puce-alerte-encre: #ffd58a;
@@ -125,6 +128,7 @@
   --etat-ok: #2f9e68; --etat-alerte: #d97706; --etat-critique: #e5484d; --etat-inconnu: #8395ab;
   --trait-ok: #3dd68c; --trait-alerte: #f5b83d; --trait-critique: #ff6b63;
   --courbe-1: #56B4E9; --courbe-2: #f5b83d; --courbe-3: #3dd68c;
+  --impr-1: #4A9FD8; --impr-2: #C98A1C; --impr-3: #26AE73; --impr-4: #E2652B; --impr-5: #B880C8; --impr-autres: #6b7a8f;
   --encre-noir: #d3dae3; --encre-cyan: #38bdf8; --encre-magenta: #f472b6; --encre-jaune: #facc15;
   --puce-ok-fond: #123126; --puce-ok-encre: #a8ebc8;
   --puce-alerte-fond: #3a2a0b; --puce-alerte-encre: #ffd58a;
@@ -2524,3 +2528,63 @@ button.cat-tete:hover { background: var(--fond-doux); border-color: var(--bord);
 .aide-p[data-etat="eteint"] { color: var(--etat-inconnu); }
 .aide kbd { font: 600 12px ui-monospace, Consolas, monospace; padding: 1px 5px; border: 1px solid var(--bord-fort); border-radius: 5px; background: var(--fond-doux); }
 @media (max-width: 600px) { .aide { padding: 14px; } .aide-grille { grid-template-columns: 1fr; } .aide-etapes > li { padding-left: 32px; } }
+
+/* (ADRIA, 16/12, « des graphs d'impression par personne qui imprime » ; retravaillée : « plus sympa visuellement ») la carte
+   « Impressions par personne » d'une imprimante : les chiffres de la période, une barre par jour (par mois sur un an) empilée
+   par personne, puis le classement (les dix premiers, le reste dépliable) */
+.sd-impr .impr-source { margin: 0 0 12px; font-size: 12.5px; color: var(--texte-faible); }
+.sd-impr .impr-source.impr-vieux { color: var(--etiq-alerte); }
+.impr-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin: 0 0 18px; }
+.impr-chiffre { display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border-radius: 12px; background: var(--fond-doux); border: 1px solid var(--bord); min-width: 0; }
+.impr-chiffre span { font-size: 12px; color: var(--texte-faible); }
+.impr-chiffre strong { font-size: 21px; line-height: 1.15; font-weight: 700; color: var(--texte); font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; }
+.impr-chiffre small { font-size: 11.5px; color: var(--texte-doux); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.impr-tete-graphe { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin: 0 0 10px; }
+.impr-tete-graphe > b { font-size: 13.5px; color: var(--texte); }
+.impr-tete-classement { margin-top: 22px; }
+.impr-tete-note { font-size: 12px; color: var(--texte-faible); }
+.impr-legende { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-left: auto; font-size: 12.5px; color: var(--texte-doux); }
+.impr-leg { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 7px; border-radius: 999px; border: 1px solid var(--bord); cursor: default; }
+.impr-leg:hover { border-color: var(--bord-fort); color: var(--texte); }
+.impr-leg i, .impr-l1 i, .impr-bulle i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.impr-graphe { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 170px auto; column-gap: 10px; }
+.impr-axe { display: flex; flex-direction: column; justify-content: space-between; margin: -7px 0; font-size: 11px; line-height: 14px; color: var(--texte-faible); text-align: right; font-variant-numeric: tabular-nums; }
+.impr-zone { position: relative; display: flex; align-items: flex-end; gap: 3px; border-bottom: 1px solid var(--bord-fort);
+  background-image: linear-gradient(to bottom, var(--bord) 1px, transparent 1px); background-size: 100% 50%; }
+.impr-col { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; border-radius: 6px 6px 0 0; }
+.impr-col.impr-we { background: color-mix(in srgb, var(--texte) 3%, transparent); }
+.impr-col:hover { background: color-mix(in srgb, var(--texte) 9%, transparent); }
+.impr-pile { width: 66%; min-width: 4px; max-width: 42px; display: flex; flex-direction: column-reverse; gap: 1px; border-radius: 5px 5px 0 0; overflow: hidden; }
+.impr-seg { flex-basis: 0; transition: opacity .15s; }
+.impr-seg.impr-terne { opacity: .18; }
+.impr-moy { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px dashed color-mix(in srgb, var(--texte-doux) 75%, transparent); pointer-events: none; z-index: 1; }
+.impr-moy span { position: absolute; right: 0; bottom: 3px; padding: 0 5px; border-radius: 5px; background: var(--fond-carte); font-size: 11px; color: var(--texte-doux); font-variant-numeric: tabular-nums; }
+.impr-x { grid-column: 2; display: flex; gap: 3px; margin-top: 5px; font-size: 11px; color: var(--texte-faible); }
+.impr-x span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; }
+.impr-x .impr-x-auj { color: var(--texte); font-weight: 600; }
+.impr-bulle { text-align: left; line-height: 1.45; z-index: 3; }
+.impr-bulle b { display: block; margin-bottom: 2px; color: var(--texte); }
+.impr-bulle span { display: flex; align-items: center; gap: 6px; color: var(--texte-doux); }
+.impr-classement { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 2px 28px; }
+.impr-ligne { display: grid; grid-template-columns: 22px 1fr; align-items: start; gap: 8px; padding: 7px 8px; border-radius: 10px; }
+.impr-ligne:hover { background: var(--fond-doux); }
+.impr-rang { padding-top: 1px; font-size: 12px; color: var(--texte-faible); text-align: right; font-variant-numeric: tabular-nums; }
+.impr-top .impr-rang { color: var(--texte-doux); font-weight: 600; }
+.impr-corps { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.impr-l1 { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.impr-l1 .impr-nom { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texte); }
+.impr-top .impr-nom { font-weight: 600; }
+.impr-l1 .impr-val { flex: none; color: var(--texte-doux); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.impr-l1 .impr-val b { color: var(--texte); }
+.impr-l2 { display: flex; align-items: center; gap: 10px; }
+.impr-piste { flex: 1 1 auto; height: 6px; border-radius: 4px; background: var(--fond-doux); overflow: hidden; }
+.impr-ligne:hover .impr-piste { background: var(--bord); }
+.impr-barre { display: block; height: 100%; border-radius: 4px; }
+.impr-detail { flex: none; min-width: 9.5em; text-align: right; font-size: 11.5px; color: var(--texte-faible); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.impr-plus { margin-top: 6px; }
+.impr-plus > summary { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; color: var(--texte-doux); cursor: pointer; list-style: none; }
+.impr-plus > summary::-webkit-details-marker { display: none; }
+.impr-plus > summary::before { content: '▸'; font-size: 11px; transition: transform .15s; }
+.impr-plus[open] > summary::before { transform: rotate(90deg); }
+.impr-plus > summary:hover { background: var(--fond-doux); color: var(--texte); }
+.impr-plus > .impr-classement { margin-top: 4px; }

@@ -222,8 +222,37 @@ function Read-AdressesTele {
 function Save-AdressesTele {
     param([string]$Chemin, [string[]]$Adresses, [string]$Par)
     $l = @(@($Adresses) | ForEach-Object { ([string]$_).Trim() } | Where-Object { Test-AdresseTele $_ } | Select-Object -Unique)
-    Write-JsonInstallation $Chemin ([ordered]@{ adresses = @($l); modifie = [ordered]@{ par = $Par; le = (Get-Date).ToString('o') } })
+    Write-JsonInstallation $Chemin ([ordered]@{ adresses = @($l); ronds = @(Read-RondsTele $Chemin); paysage = (Read-PaysageTele $Chemin); modifie = [ordered]@{ par = $Par; le = (Get-Date).ToString('o') } })
     return @($l)
+}
+# (ADRIA, 23/12, « dans les réglages de la télé, faudrait qu'on puisse choisir les petits ronds qu'on souhaite voir apparaître ») les
+# ronds de l'écran « Tout fonctionne », dans l'ordre : les mêmes clés que ceux de l'accueil (Get-RondsPropres, Auth.ps1), 8 au plus.
+# Aucun : la télé choisit seule, comme avant. Ils vivent dans le même fichier que les adresses : régler l'un garde l'autre.
+function Read-RondsTele {
+    param([string]$Chemin)
+    $j = Read-JsonInstallation $Chemin
+    if (-not $j -or -not ($j.PSObject.Properties.Name -contains 'ronds')) { return @() }
+    $l = Get-RondsPropres @($j.ronds)
+    return @($l)
+}
+function Save-RondsTele {
+    param([string]$Chemin, $Ronds, [string]$Par)
+    $l = Get-RondsPropres @($Ronds)
+    Write-JsonInstallation $Chemin ([ordered]@{ adresses = @(Read-AdressesTele $Chemin); ronds = @($l); paysage = (Read-PaysageTele $Chemin); modifie = [ordered]@{ par = $Par; le = (Get-Date).ToString('o') } })
+    return @($l)
+}
+# (ADRIA, 23/12, « sur la télé je veux aussi le style panorama ») le paysage de ce même écran : littoral (le dessin) ou panorama (les images)
+function Read-PaysageTele {
+    param([string]$Chemin)
+    $j = Read-JsonInstallation $Chemin
+    if ($j -and ($j.PSObject.Properties.Name -contains 'paysage') -and [string]$j.paysage -ceq 'panorama') { return 'panorama' }
+    return 'littoral'
+}
+function Save-PaysageTele {
+    param([string]$Chemin, [string]$Paysage, [string]$Par)
+    $p = if ($Paysage -ceq 'panorama') { 'panorama' } else { 'littoral' }
+    Write-JsonInstallation $Chemin ([ordered]@{ adresses = @(Read-AdressesTele $Chemin); ronds = @(Read-RondsTele $Chemin); paysage = $p; modifie = [ordered]@{ par = $Par; le = (Get-Date).ToString('o') } })
+    return $p
 }
 
 # au démarrage : ce que l'assistant a réglé passe PAR-DESSUS config.json (organisation, sites, relevé, annuaire, connexion, DNS)

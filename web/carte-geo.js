@@ -273,7 +273,17 @@
       const n = gr.membres.length, premier = gr.membres[0].e;
       const t = el('button', 'cg-nom'); t.type = 'button'; t.tabIndex = -1; t.dataset.etat = gr.etat;
       let large;
-      if (gr.peine) {
+      // (ADRIA, modification locale) les réseaux d'un même bâtiment déclaré ne font qu'UNE ligne : le nom du bâtiment et ses alertes
+      const batG = (() => { const bs = new Set(gr.membres.concat(gr.voisins || []).map(p => String(((p.e || p).site && (p.e || p).site.batiment) || '').trim())); return bs.size === 1 ? [...bs][0] : ''; })();
+      if (gr.peine && batG) {
+        t.classList.add('cg-nom-panne');
+        const tot = gr.membres.reduce((s, p) => s + ((p.e.alertes || []).length), 0);
+        const avec = gr.membres.filter(p => (p.e.alertes || []).length).sort((a, b) => RANG[b.e.etat] - RANG[a.e.etat]);
+        const quoi = tot > 1 ? tot + ' alertes' : (avec.length ? raisonCourte(avec[0].e.alertes) : '');
+        const l = el('span', 'cg-nl'); l.append(el('strong', null, batG)); if (quoi) l.append(' · ' + quoi);
+        l._site = (avec[0] || gr.membres[0]).e;
+        t.append(l); large = mesurer(batG, '700') + (quoi ? mesurer(' · ' + quoi, '500') : 0);
+      } else if (gr.peine) {
         // « Nom · ce qui ne va pas », une ligne par site (trois au plus, puis le compte)
         t.classList.add('cg-nom-panne');
         const ms = gr.membres.slice().sort((a, b) => RANG[b.e.etat] - RANG[a.e.etat]);
@@ -297,7 +307,7 @@
       } else {
         // un groupe : l'adresse si tous sont à la même porte, sinon la commune
         const adr = n > 1 ? memeAdresse(gr.membres) : '';
-        const txt = n > 1 ? (adr ? n + ' sites · ' + adr : (premier.lieu.commune || 'Ici') + ' · ' + n + ' sites') : premier.site.nom;
+        const txt = batG ? batG : (n > 1 ? (adr ? n + ' sites · ' + adr : (premier.lieu.commune || 'Ici') + ' · ' + n + ' sites') : premier.site.nom);   // (ADRIA) le bâtiment
         t.textContent = txt;
         large = mesurer(txt, '600');
       }
@@ -521,14 +531,21 @@
   carte.addEventListener('pointerup', finGlisse);
   carte.addEventListener('pointercancel', finGlisse);
   // molette : un cran = un niveau, autour du pointeur
-  let derniereMolette = 0;
+  // (ADRIA, modification locale) une souris à défilement fluide ou un pavé tactile envoie UN cran en une rafale
+  // de petits événements étalée sur près d'une seconde : un cran zoomait de 5 ou 6 niveaux. On cumule le
+  // déplacement, on zoome d'un niveau au seuil d'un cran, puis on laisse passer la fin de la rafale.
+  let derniereMolette = 0, cumulMolette = 0;
   carte.addEventListener('wheel', (e) => {
     e.preventDefault();
     const t = performance.now();
-    if (t - derniereMolette < 180) return;
+    if (t - derniereMolette < 350) { cumulMolette = 0; return; }   // fin de la rafale du cran précédent
+    cumulMolette += e.deltaY * (e.deltaMode === 1 ? 40 : (e.deltaMode === 2 ? 800 : 1));
+    if (Math.abs(cumulMolette) < 50) return;
     derniereMolette = t;
+    const sens = cumulMolette < 0 ? 1 : -1;
+    cumulMolette = 0;
     const r = carte.getBoundingClientRect();
-    zoomer(e.deltaY < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top);
+    zoomer(sens, e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
   carte.addEventListener('dblclick', (e) => {
     if (e.target.closest('.cg-outils, .cg-balise, .cg-nom, .cg-bulle')) return;
