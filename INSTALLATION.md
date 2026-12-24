@@ -223,7 +223,7 @@ qui tournent, alertes en grand, fenêtre « hors service » ; la nuit, l'écran 
 - Les **ronds** de l'écran « Tout fonctionne » se choisissent au même endroit (**Ronds affichés**) : les ajouter, les
   retirer, changer leur ordre, 8 au plus. Sans choix, la télé montre les sites, les serveurs, le Wi-Fi et les switchs
   UniFi, et les conteneurs.
-- Le **paysage** de ce même écran aussi : « Littoral » (dessiné) ou « Panorama » (une image par moment).
+- Le **paysage** de ce même écran est le Panorama (une image par moment de la journée et par temps).
 - `noms.lieuTele` du profil réseau (« la DG », « l'accueil »…) : si Phare ne répond plus à la télé, elle affiche
   « <lieu> est peut-être coupé du réseau » et ce qu'il faut vérifier ; `noms.serveurPhare` et
   `noms.outilConteneurs` y sont cités aussi.

@@ -68,15 +68,14 @@ dans l'ordre du menu.
 ### Vue d'ensemble (1) — le premier coup d'œil
 
 - **L'encart « Bonjour »**, tout en haut : le salut et votre prénom, la date, le temps qu'il fait à Quimper et la
-  phrase qui résume la situation. Trois décors au choix : **Littoral** (la côte, le phare, le soleil et la lune à leur
-  vraie place, la pluie, la brume, l'orage ou la neige quand il en fait ; le paysage va jusqu'aux bords de la page),
-  **Épuré** (une carte sobre aux couleurs de l'heure) ou **Panorama** (une image par moment de la journée et par
-  temps, où bougent les ailes du moulin au vent réel, les mouettes, les voiliers qui traversent la baie, l'eau qui
-  ondule, les éclats du soleil ou de la lune sur la mer, les étoiles et, par nuit claire, une étoile filante ; le soir
-  et la nuit, les fenêtres allumées vacillent et le phare se reflète dans l'eau à chaque éclat ; à la télé, les ailes
-  seules, par crans). Le prénom vient de l'annuaire ; à défaut, ou pour en changer, tapez-le dans « Personnaliser
-  l'accueil ». La météo est lue par le serveur tous les quarts d'heure (Open-Meteo) ; sans elle, l'encart reste au
-  beau temps.
+  phrase qui résume la situation. Deux décors : **Panorama**, celui d'office (une image par moment de la journée et par
+  temps, bord à bord, avec la pluie, la brume, l'orage ou la neige quand il en fait ; y bougent les ailes du moulin au
+  vent réel, les mouettes, les voiliers qui traversent la baie, l'eau qui ondule, les éclats du soleil ou de la lune
+  sur la mer, les étoiles et, par nuit claire, une étoile filante ; le soir et la nuit, les fenêtres allumées
+  vacillent et le phare se reflète dans l'eau à chaque éclat ; à la télé, les ailes seules, par crans), ou **Épuré**
+  (une carte sobre aux couleurs de l'heure). Le prénom vient de l'annuaire ; à défaut, ou pour en changer, tapez-le
+  dans « Personnaliser l'accueil ». La météo est lue par le serveur tous les quarts d'heure (Open-Meteo) ; sans elle,
+  l'encart reste au beau temps.
 - **Les ronds**, en haut : pour chaque famille, le nombre de machines « en ordre / total ». Le bouton
   « Personnaliser l'accueil » permet d'en ajouter, d'en retirer ou de les déplacer, jusqu'à 8, et de choisir le décor
   de l'encart et le prénom. Ces choix sont gardés par compte.
@@ -311,7 +310,7 @@ Réservés aux comptes connectés. Ils s'appliquent tout de suite, sans redémar
 | **Fenêtres de maintenance** | Silences récurrents : des jours, une plage horaire, des cibles (sous-réseau, adresse, `site:Nom`, ou `*` pour tout). Pendant la fenêtre, les alertes restent visibles mais ne déclenchent ni courriel, ni Teams, ni ticket. |
 | **Accès aux équipements** | Communautés SNMP et mots de passe des agents NSClient++. Plusieurs valeurs possibles : Phare essaie chacune. Un œil les montre, et chaque consultation est journalisée. |
 | **Conservation des données** | Combien de temps Phare garde son journal et ses courbes ; la place qu'il occupe sur son disque. |
-| **Télé** | Adresses des télés, qui voient Phare sans se connecter, en lecture seule. Si une télé change d'adresse, on autorise la nouvelle ici. Une télé tombée sur l'écran de connexion y est proposée : bouton « Autoriser ». On y choisit aussi les ronds de l'écran « Tout fonctionne » (8 au plus, dans l'ordre voulu) et son paysage, Littoral ou Panorama ; la télé suit en quelques secondes. |
+| **Télé** | Adresses des télés, qui voient Phare sans se connecter, en lecture seule. Si une télé change d'adresse, on autorise la nouvelle ici. Une télé tombée sur l'écran de connexion y est proposée : bouton « Autoriser ». On y choisit aussi les ronds de l'écran « Tout fonctionne » (8 au plus, dans l'ordre voulu) ; la télé suit en quelques secondes. |
 | **GLPI** | Adresse de l'API et jetons. Phare y lit les postes et peut ouvrir un ticket pour chaque alerte. Bouton d'essai de connexion. |
 | **Tâches planifiées** | Tout ce qui tourne pour Phare : la crontab et les services du serveur Docker, l'envoi des baux DHCP, les travaux de Phare (relevé, surveillance, GLPI, CERT-FR…). Pour chacun : quand il passe, la dernière fois, sa durée, son résultat, la prochaine ; la fréquence des travaux de Phare se règle ici. Deux présentations, « Par machine » ou « Tableau », gardées pour votre compte. L'entrée du menu dit d'un coup d'œil s'il y a une tâche en erreur ou en retard. Les tâches planifiées des serveurs Windows y paraissent aussi, avec une alerte si l'une échoue ou prend du retard, une fois le script `outils/taches-serveurs` installé sur le serveur. |
 

@@ -15,6 +15,8 @@
        journée (le soleil avance, le phare s'allume, la lune a sa vraie phase) et par sorte de ciel. Elles sont faites d'avance
        (outils/panorama) et rangées dans web/panorama : rien à calculer ici, le navigateur n'en charge qu'une à la fois ; la pluie,
        la neige, la brume et le faisceau du phare passent par-dessus.
+   (24/12, « enlever le littoral du site, et mettre le panorama par défaut pour tout le monde ») le 6 est retiré, ici, à la télé et
+   dans les réglages : le Panorama est le décor d'office, l'Épuré reste au choix ; un « littoral » encore enregistré vaut Panorama.
    Chacun choisit le sien et son prénom dans « Personnaliser l'accueil » (au nom de son compte, comme les ronds) ; le prénom
    vient d'office de l'annuaire (givenName, lu à la connexion).
 
@@ -167,162 +169,17 @@
     if (essai && essai.prenom !== undefined) return String(essai.prenom || '');
     return String(appel('prenomPrefs') || '').trim() || prenomAnnuaire();
   }
-  const DECORS = { littoral: 6, epure: 10, panorama: 14 };
+  const DECORS = { epure: 10, panorama: 14 };
   const styleChoisi = () => {
     const s = essai && essai.style ? Number(essai.style) : DECORS[appel('vuePrefs', 'accueil')];
-    return s === 10 || s === 14 ? s : 6;
+    return s === 10 ? 10 : 14;   // (24/12) sans choix, ou l'ancien « littoral » : le panorama
   };
 
   /* ---------------------------------------------------------------- pièces du décor (repère 1600 × 150) -- */
-  const ETOILES = [[560, 22, 1.2], [612, 66, 1], [668, 36, 1.6], [722, 14, 1], [774, 58, 1.3], [832, 26, 1.8], [884, 74, 1], [938, 40, 1.2],
-    [992, 18, 1.5], [1046, 62, 1], [1102, 32, 1.7], [1158, 82, 1.1], [1212, 20, 1.3], [1264, 52, 1], [1318, 28, 1.9], [1374, 76, 1.2],
-    [1428, 16, 1.4], [1480, 48, 1], [1532, 26, 1.6], [1582, 64, 1.1]];
-  const etoiles = (part = 1) => `<g class="bj-etoiles">${ETOILES.filter((_, i) => i % Math.round(1 / part) === 0)
-    .map(([x, y, r], i) => `<circle cx="${x}" cy="${y}" r="${r}" style="animation-delay:${-((i * 0.73) % 4).toFixed(2)}s"/>`).join('')}</g>`;
-  const oiseaux = (x, y) => `<g class="bj-oiseaux"><g><path d="M${x} ${y} q6 -6 12 0 q6 -6 12 0"/><path d="M${x + 30} ${y - 9} q5 -5 10 0 q5 -5 10 0"/><path d="M${x + 14} ${y - 20} q4 -4 8 0 q4 -4 8 0"/></g></g>`;
   const eclat = (x, y, r) => { const a = n2(r * .28); return `M${x} ${n2(y - r)}L${n2(x + a)} ${n2(y - a)}L${n2(x + r)} ${y}L${n2(x + a)} ${n2(y + a)}L${x} ${n2(y + r)}L${n2(x - a)} ${n2(y + a)}L${n2(x - r)} ${y}L${n2(x - a)} ${n2(y - a)}Z`; };
   const eclats = (liste) => `<g class="bj-scint">${liste.map(([x, y, r], i) => `<path style="animation-delay:${n2(-((i * 1.7) % 5))}s" d="${eclat(x, y, r)}"/>`).join('')}</g>`;
-  const onde = (x0, x1, y, a, L) => { let dp = `M${x0} ${y}`; for (let x = x0; x < x1; x += L) dp += ` q${L / 4} ${-a} ${L / 2} 0 t${L / 2} 0`; return dp; };
-  // des ondes en tirets : la vague reste en place, les tirets filent le long du trait (une période de tirets = --bj-pas)
-  const flots = (lignes, x0, x1, cls = '', attrs = '') => `<g class="bj-flots ${cls}" fill="none" stroke-linecap="round" ${attrs}>` + lignes.map(([y, a, L, da, du, w, o]) =>
-    `<path d="${onde(x0, x1, y, a, L)}" stroke-width="${w}" stroke-dasharray="${da}" style="--bj-pas:${L};animation-duration:${du}s${o ? ';opacity:' + o : ''}"/>`).join('') + '</g>';
-  // un nuage plat (deux bandes arrondies), à la manière des illustrations récentes
-  const strate = (x, y, w, k) => `<g class="bj-strate" style="animation-delay:${-k * 5}s"><rect x="${x}" y="${y}" width="${w}" height="${n2(w * .075)}" rx="${n2(w * .0375)}"/>`
-    + `<rect x="${n2(x + w * .22)}" y="${n2(y - w * .06)}" width="${n2(w * .5)}" height="${n2(w * .085)}" rx="${n2(w * .0425)}"/></g>`;
 
-  /* ---------------------------------------------------------------- 6 · le littoral -- */
-  // un relief en courbes de Bézier : son contour, sa forme pleine, et sa hauteur à une abscisse donnée (par dichotomie)
-  function relief(depart, courbes, yBas = 150) {
-    const segs = []; let p0 = depart, ligne = `M${depart[0]} ${depart[1]}`;
-    for (const [c1, c2, p] of courbes) { segs.push([p0, c1, c2, p]); ligne += `C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${p[0]} ${p[1]}`; p0 = p; }
-    const bez = (a, b, c, e, t) => { const v = 1 - t; return v * v * v * a + 3 * v * v * t * b + 3 * v * t * t * c + t * t * t * e; };
-    const haut = (x) => {
-      for (const [a, b, c, e] of segs) {
-        if (x < a[0] || x > e[0]) continue;
-        let lo = 0, hi = 1;
-        for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (bez(a[0], b[0], c[0], e[0], m) < x) lo = m; else hi = m; }
-        return bez(a[1], b[1], c[1], e[1], (lo + hi) / 2);
-      }
-      return Infinity;
-    };
-    return { ligne, forme: `${ligne}V${yBas}H${depart[0]}Z`, haut };
-  }
-  // les collines du fond, 30 % plus hautes que leur dessin (au-dessus de la ligne d'eau, y = 110)
-  const Y = (y) => 110 - (110 - y) * 1.3;
-  const haute = (depart, courbes, yBas) => relief([depart[0], n2(Y(depart[1]))], courbes.map((s) => s.map(([x, y]) => [x, n2(Y(y))])), yBas);
-  const RA = haute([300, 110], [[[350, 105], [410, 100], [470, 99]], [[530, 98], [560, 94], [610, 91]], [[660, 88], [700, 92], [740, 93]],
-    [[790, 94], [830, 86], [880, 84]], [[930, 82], [970, 88], [1010, 92]], [[1060, 96], [1110, 99], [1160, 103]], [[1200, 106], [1230, 108], [1250, 110]]]);
-  const RB = haute([790, 112], [[[830, 104], [870, 97], [916, 93.5]], [[956, 90.5], [990, 89], [1024, 88.4]], [[1060, 87.8], [1090, 91], [1120, 96]],
-    [[1148, 101], [1170, 106], [1192, 112]]]);
-  const RC = haute([520, 112], [[[540, 106], [566, 98], [598, 92]], [[628, 86], [660, 82], [694, 80]], [[728, 78], [756, 80], [786, 85]],
-    [[814, 90], [838, 98], [858, 105]], [[868, 108], [876, 110], [884, 112]]]);
-  const RF = relief([1258, 139], [[[1285, 128], [1312, 116], [1345, 108]], [[1378, 100], [1410, 96], [1440, 95]], [[1480, 94], [1520, 95], [1556, 100]],
-    [[1580, 104], [1610, 108], [1640, 110]]], 160);                                                                         // la falaise
-  // (lot 284, « un peu de texture sur les collines, avec les champs, le petit village et les arbres » : le bocage de la 3e planche)
-  const RH = haute([500, 100], [[[590, 97], [690, 95], [770, 98]], [[830, 100], [870, 104], [905, 109]]]);                 // le bas des champs de C
-  const RBH = haute([880, 104], [[[930, 99.5], [980, 97.5], [1030, 98]], [[1080, 98.5], [1130, 101.5], [1180, 108]]]);   // la haie de B
-  // des ronds (touffes, fleurs) et des ellipses, en un seul tracé
-  const ronds = (pts, r) => pts.map(([x, y]) => `M${n2(x - r)} ${n2(y)}a${r} ${r} 0 1 0 ${n2(2 * r)} 0a${r} ${r} 0 1 0 ${n2(-2 * r)} 0`).join('');
-  const ellipse = (cx, cy, rx, ry) => `M${n2(cx - rx)} ${n2(cy)}a${n2(rx)} ${n2(ry)} 0 1 0 ${n2(2 * rx)} 0a${n2(rx)} ${n2(ry)} 0 1 0 ${n2(-2 * rx)} 0`;
-  // une haie : des touffes le long d'un trait (droit, ou qui suit une courbe), seulement sous le bord du relief qui la porte
-  function haieDroite(x1, y1, x2, y2, R, pas) {
-    const n = Math.floor(Math.hypot(x2 - x1, y2 - y1) / pas), pts = [];
-    for (let i = 0; i <= n; i++) { const x = x1 + (x2 - x1) * i / n, y = y1 + (y2 - y1) * i / n; if (y > R.haut(x) + 1.5 && y < 111) pts.push([x, y]); }
-    return pts;
-  }
-  function haieCourbe(Cb, R, x0, x1, pas) {
-    const pts = []; for (let x = x0; x <= x1; x += pas) { const y = Cb.haut(x); if (y > R.haut(x) + 1.5 && y < 111) pts.push([x, y]); }
-    return pts;
-  }
-  // des arbres ronds plantés sur un relief : un fût, un houppier
-  const arbres = (R, liste) => liste.map(([x, r]) => { const y = R.haut(x), cy = y - r - 1.6;
-    return `M${n2(x - .6)} ${n2(y + .6)}V${n2(cy)}h1.2V${n2(y + .6)}Z` + ronds([[x, cy]], r); }).join('');
-  // les champs de C : des bandes un peu penchées (vers nous), un pré plus clair en bas, des sillons sur le labour ; sur A, au loin,
-  // quelques parcelles à peine marquées
-  const BANDES = [[520, 613, 585, 520, 2], [613, 674, 652, 585, 1], [674, 734.5, 726, 652, 3], [734.5, 792.5, 807, 726, 2], [792.5, 900, 900, 807, 1]]
-    .map(([a, b, c, e, k]) => `<path d="M${a} 56H${b}L${c} 114H${e}Z" style="fill:var(--bj-champ-${k})"/>`).join('');
-  const SILLONS = [.2, .4, .6, .8].map((f) => `M${n2(674 + 60.5 * f)} 56L${n2(652 + 74 * f)} 114`).join('');
-  const PARCELLES_A = [[352, 430, 418, 336, 1], [470, 548, 540, 458, 3], [628, 700, 708, 632, 1], [940, 1010, 1024, 948, 3], [1060, 1124, 1140, 1072, 1]]
-    .map(([a, b, c, e, k]) => `<path d="M${a} 70H${b}L${c} 112H${e}Z" style="fill:var(--bj-champ-${k})"/>`).join('');
-  const HAIES_C = ronds([...haieDroite(613, 56, 585, 114, RC, 3.4), ...haieDroite(674, 56, 652, 114, RC, 3.4), ...haieDroite(734.5, 56, 726, 114, RC, 3.4),
-    ...haieDroite(792.5, 56, 807, 114, RC, 3.4), ...haieCourbe(RH, RC, 524, 900, 3.4)], 1.8);
-  const HAIES_B = ronds([...haieCourbe(RBH, RB, 884, 1180, 2.8), ...haieDroite(952, 80, 946, 110, RB, 2.8), ...haieDroite(1104, 82, 1110, 110, RB, 2.8)], 1.3);
-  const ARBRES_A = ronds([[402, RA.haut(402) + 2.6], [418, RA.haut(418) + 3], [586, RA.haut(586) + 2.4], [604, RA.haut(604) + 2.8], [1000, RA.haut(1000) + 2.6], [1150, RA.haut(1150) + 2.4]], 1.6);
-  const ARBRES_C = arbres(RC, [[548, 3.8], [574, 4.6], [636, 3.6], [650, 4.4], [764, 3.8], [778, 4.6], [840, 3.4]]);
-  const ARBRES_B = arbres(RB, [[902, 3], [914, 3.6], [948, 3.2], [1072, 3], [1084, 3.6], [1126, 3.2], [1140, 2.8]]);
-  // le village de B (maisons blanches, toits d'ardoise, l'église et son clocher) et la ferme de C ; fenêtres allumées la nuit
-  const fenetres = (d0, allume) => `<path d="${d0}" style="fill:${allume ? '#ffd98a' : 'var(--bj-moulin-toit)'}" opacity="${allume ? 1 : .5}"/>`;
-  // (la lueur du bourg, le soir : un dégradé qui s'efface, pas un ovale aux bords nets)
-  const village = (allume, lueur) => '<g transform="translate(0 -6.5)">' + (allume ? `<ellipse cx="1030" cy="86.5" rx="52" ry="9" fill="${lueur}"/>` : '')
-    + '<path d="M998 87.6h8v3.6h-8ZM1009 86.8h9v4.2h-9ZM1022 84.2h13v5.6h-13ZM1035 77.5h4.6v12.2h-4.6ZM1043 86.4h9v4.2h-9ZM1055 87.4h7.5v3.4h-7.5Z" style="fill:var(--bj-moulin)"/>'
-    + '<path d="M997.2 87.8L999.8 85.4H1004.8L1007 87.8ZM1008.2 87L1011 84.4H1016L1018.8 87ZM1021.4 84.4L1024 81.8H1035V84.4ZM1034.6 77.8L1037.3 66.5L1040 77.8ZM1042.2 86.6L1045 84H1050L1052.8 86.6ZM1054.4 87.6L1056.8 85.4H1060.6L1062.9 87.6Z" style="fill:var(--bj-moulin-toit)"/>'
-    + '<path d="M1037.3 66.6V63.6M1036.3 64.6H1038.3" fill="none" stroke-width=".6" style="stroke:var(--bj-moulin-toit)"/>'
-    + fenetres('M1001 88.6h1.3v1.3h-1.3ZM1012 88h1.3v1.3h-1.3ZM1015 88h1.3v1.3h-1.3ZM1026.6 86h1.2v1.6h-1.2ZM1030 86h1.2v1.6h-1.2ZM1036.7 80.6h1.2v1.8h-1.2ZM1046 87.6h1.3v1.3h-1.3ZM1058 88.4h1.3v1.3h-1.3Z', allume) + '</g>';
-  const ferme = (allume) => '<g transform="translate(0 -7.2)"><path d="M738 86.4h11v5.2h-11ZM751 88h8.4v3.6h-8.4Z" style="fill:var(--bj-moulin)"/>'
-    + '<path d="M737 86.8L740 83.8H747L750 86.8ZM750.2 88.2L752.4 86H757.8L760.2 88.2Z" style="fill:var(--bj-moulin-toit)"/>'
-    + fenetres('M741 88.2h1.4v1.6h-1.4ZM744.6 88.2h1.4v1.6h-1.4Z', allume)
-    + '<path d="M754 91.8C757 99 749 106 755 115" fill="none" stroke-width="1" stroke-linecap="round" style="stroke:var(--bj-chemin)"/>'
-    + `<path d="M732.4 91.6V86h1.2v5.6Z${ronds([[733, 85]], 3.2)}" style="fill:var(--bj-haie)"/></g>`;
-  // le moulin, sur le sommet de A ; ses ailes tournent sur l'autre calque, au rythme du vent
-  const MX = 884, MY = n2(RA.haut(884) + .6), MH = n2(MY - 9.2);
-  const MOULIN = `<path d="M${MX - 2.6} ${MY}L${MX - 1.5} ${n2(MY - 8.8)}H${MX + 1.5}L${MX + 2.6} ${MY}Z" style="fill:var(--bj-moulin)"/>`
-    + `<path d="M${MX - 2.1} ${n2(MY - 8.6)}Q${MX} ${n2(MY - 11.6)} ${MX + 2.1} ${n2(MY - 8.6)}ZM${MX - .6} ${MY}V${n2(MY - 2.2)}H${MX + .6}V${MY}Z" style="fill:var(--bj-moulin-toit)"/>`;
-  // (lot 290) la durée aussi en variable : au mur, où tout est figé, seules les ailes reprennent leur rotation (tele.css)
-  const AILES = (duree) => `<g class="bj-ailes" style="transform-origin:${MX}px ${MH}px${duree ? `;animation-duration:${duree}s;--bj-ailes-duree:${duree}s` : ''}"><g transform="translate(${MX} ${MH})">`
-    + [0, 90, 180, 270].map((a) => `<g transform="rotate(${a})">`
-      + '<path d="M0 0V-9.4" fill="none" stroke-width=".8" style="stroke:var(--bj-moulin-toit)"/><path d="M.5 -2.6h2.2v-6.6h-2.2Z" style="fill:var(--bj-moulin)"/></g>').join('')
-    + '<circle r="1" style="fill:var(--bj-moulin-toit)"/></g></g>';
-  // sur la falaise : des ajoncs en fleur, deux pins maritimes couchés par le vent d'ouest
-  const AJONCS = (() => {
-    let b = '', fl = '';
-    [1286, 1302, 1330, 1362, 1396, 1418, 1524, 1592].forEach((x, i) => {
-      const y = RF.haut(x) + .6, k = .85 + alea(i + 60) * .35;
-      b += ronds([[x - 3 * k, y - 1.4 * k]], n2(3 * k)) + ronds([[x + .6 * k, y - 2.8 * k]], n2(3.7 * k)) + ronds([[x + 4 * k, y - 1.2 * k]], n2(2.7 * k));
-      fl += ronds([[x - 3.4 * k, y - 3.6 * k], [x - .4 * k, y - 5.6 * k], [x + 2.4 * k, y - 4 * k], [x + 4.6 * k, y - 2.4 * k], [x + 1.4 * k, y - 1.6 * k]], .75);
-    });
-    return `<path d="${b}" style="fill:var(--bj-ajonc)"/><path d="${fl}" style="fill:var(--bj-fleur)"/>`;
-  })();
-  const PINS = (() => {
-    let t = '', c = '';
-    for (const [x, k] of [[1538, 1], [1568, .9]]) {
-      const y = RF.haut(x) + .8;
-      t += `M${x} ${n2(y)}C${n2(x + k)} ${n2(y - 6 * k)} ${n2(x + 4 * k)} ${n2(y - 11 * k)} ${n2(x + 9 * k)} ${n2(y - 15.5 * k)}`
-        + `M${n2(x + 4.4 * k)} ${n2(y - 11 * k)}L${n2(x + 1.2 * k)} ${n2(y - 14.4 * k)}`;
-      c += ellipse(x + 10 * k, y - 16.4 * k, 9 * k, 3.2 * k) + ellipse(x + 14.6 * k, y - 18.8 * k, 6.4 * k, 2.6 * k) + ellipse(x + 2 * k, y - 15.4 * k, 4.4 * k, 2.2 * k);
-    }
-    return `<path d="${t}" fill="none" stroke-width="1.7" stroke-linecap="round" style="stroke:var(--bj-pin)"/><path d="${c}" style="fill:var(--bj-pin)"/>`;
-  })();
-  // le phare (lanterne éteinte de jour : une vitre qui renvoie le ciel) et la maison du gardien
-  const tour6 = (allume) => `<path d="M1448 96L1452.5 44H1463.5L1468 96Z" style="fill:var(--bj-tour)"/>`
-    + `<path d="M1451.46 56H1464.54L1465.14 63H1450.86ZM1449.9 74H1466.1L1466.7 81H1449.3Z" style="fill:var(--bj-bande)"/>`
-    + `<path d="M1458 44H1463.5L1468 96H1458Z" style="fill:var(--bj-tour-ombre)"/>`
-    + `<path d="M1455.6 93.4V89.6a2.4 2.4 0 0 1 4.8 0V93.4ZM1456.8 66.5h2.4v3.4h-2.4Z" style="fill:var(--bj-fer)"/>`
-    + `<rect x="1452.8" y="31.5" width="10.4" height="9.6" style="fill:${allume ? '#ffe7a3' : 'var(--bj-vitre)'}"/>`
-    + (allume ? '' : '<path d="M1454.6 39.6L1457.4 33M1456.6 40.4L1458.4 36.2" fill="none" stroke="#fff" stroke-width=".7" stroke-linecap="round" opacity=".75"/>')
-    + `<g style="fill:var(--bj-fer);stroke:var(--bj-fer)"><path d="M1456.3 31.5V41M1459.7 31.5V41M1450.4 41V37.6H1465.6V41" fill="none" stroke-width=".9"/>`
-    + `<rect x="1449.5" y="41" width="17" height="3.4" rx=".9" stroke="none"/>`
-    + `<path d="M1451.2 31.8Q1451.6 23.4 1458 22.6Q1464.4 23.4 1464.8 31.8Z" stroke="none"/>`
-    + `<path d="M1458 22.6V18.4" fill="none" stroke-width="1.2"/><circle cx="1458" cy="17.4" r="1.15" stroke="none"/></g>`;
-  const maison6 = (allume) => `<rect x="1478" y="84.2" width="30" height="11.8" style="fill:var(--bj-mur)"/>`
-    + `<rect x="1499" y="84.2" width="9" height="11.8" style="fill:var(--bj-tour-ombre)"/>`
-    + `<rect x="1496.6" y="72.6" width="3.6" height="6.4" style="fill:var(--bj-toit)"/>`
-    + `<path d="M1475.4 85.4L1484.6 76.6H1501.4L1510.6 85.4Z" style="fill:var(--bj-toit)"/>`
-    + `<path d="M1482.4 87.8h4.4v4.2h-4.4ZM1490.4 87.8h4.4v4.2h-4.4Z" style="fill:${allume ? '#ffd98a' : 'var(--bj-fenetre)'}"/>`
-    + `<rect x="1500.4" y="88.2" width="4.2" height="7.8" style="fill:var(--bj-toit)"/>`
-    + (allume ? '<circle cx="1488.6" cy="90" r="12" fill="#ffd98a" opacity=".2"/>' : '');
-  // la lune selon sa phase : la part éclairée (un demi-disque et la demi-ellipse du terminateur), tournée vers le vrai sens de
-  // son limbe ; la part sombre reste devinée (lumière cendrée) ; quelques mers, là où elles sont, sur la part éclairée
-  const MERS = ellipse(-3.5, -4.2, 3.6, 2.8) + ellipse(2.4, -3.8, 2.2, 2) + ellipse(3.8, .4, 2.8, 2.2) + ellipse(-6, .8, 2.6, 4)
-    + ellipse(-1.4, 5, 2.6, 1.8) + ellipse(8.2, -1.6, 1.3, 1.5);
-  function disqueLune(x, y, r, L, id) {
-    const k = L.frac, rx = n2(r * Math.abs(1 - 2 * k)), t = L.limbe * Math.PI / 180;
-    const ang = n2(Math.atan2(-Math.cos(t), -Math.sin(t)) * 180 / Math.PI);          // l'est est à gauche : on regarde vers le sud
-    const part = `M0 ${-r}A${r} ${r} 0 0 1 0 ${r}A${rx} ${r} 0 0 ${k > .5 ? 1 : 0} 0 ${-r}Z`;
-    return `<g transform="translate(${x} ${y})"><circle r="${r}" class="bj-lune-cendre"/>`
-      + `<clipPath id="${id}-phase"><path transform="rotate(${ang})" d="${part}"/></clipPath>`
-      + `<path transform="rotate(${ang})" d="${part}" class="bj-lune-claire"/>`
-      + `<path clip-path="url(#${id}-phase)" d="${MERS}" class="bj-lune-mers"/></g>`;
-  }
+  /* ---------------------------------------------------------------- ce qui tombe du ciel (le panorama, la télé) -- */
   // la pluie, la neige : un motif en tuiles, sur un calque HTML qui glisse d'une tuile, sans fin (rien n'est redessiné) ;
   // le rideau est penché par le vent, la neige se balance en plus
   const rideau = (id, cls, l, h, motif, duree, angle, balance = 0) => `<div class="bj-rideau ${cls}" style="transform:rotate(${angle}deg)">`
@@ -350,50 +207,6 @@
     }
     return `<g style="fill:var(--bj-neige)">${s}</g>`;
   }
-  // la vitre : des gouttes posées (moins sous le texte, à gauche), d'autres qui arrivent, d'autres qui ruissellent en laissant
-  // une traînée. Une goutte : un corps clair au bord sombre (elle réfracte), un éclat en haut, un reflet en bas.
-  function vitre(K, id) {
-    const n = { bruine: [90, 6, 10, 4], pluie: [40, 24, 14, 9], averse: [34, 20, 12, 8], orage: [44, 28, 16, 11], neige: [0, 8, 0, 0] }[K.type];
-    if (!n) return '';
-    const f = .55 + .45 * K.force, [petites, grosses, arrivees, coulees] = n.map((v) => Math.round(v * f)), u = (x) => `url(#${id}-${x})`;
-    const place = (i) => {
-      for (let k = 0; k < 9; k++) {
-        const x = 116 + alea(i * 7.1 + k * 31) * 1482, y = 4 + alea(i * 3.3 + k * 17 + 500) * 142;
-        if (x > 760 || alea(i + k * 5 + 900) < .34) return [x, y];
-      }
-      return [900 + alea(i) * 690, 4 + alea(i + 1) * 142];
-    };
-    const goutte = (x, y, r, e = .16) => {
-      const ry = n2(r * (1 + e));
-      let s = `<ellipse cx="${n2(x)}" cy="${n2(y)}" rx="${n2(r)}" ry="${ry}" fill="${u('goutte')}"/>`;
-      if (r >= 1.2) s += `<ellipse class="bj-g-eclat" cx="${n2(x - r * .34)}" cy="${n2(y - ry * .42)}" rx="${n2(r * .3)}" ry="${n2(r * .2)}"/>`;
-      if (r >= 2.2) s += `<path class="bj-g-fond" d="M${n2(x - r * .58)} ${n2(y + ry * .45)}Q${n2(x)} ${n2(y + ry * 1.02)} ${n2(x + r * .58)} ${n2(y + ry * .45)}"/>`;
-      return s;
-    };
-    let s = `<defs><radialGradient id="${id}-goutte" cx=".5" cy=".42" r=".58">`
-      + '<stop offset="0" style="stop-color:var(--bj-g-coeur)"/><stop offset=".6" style="stop-color:var(--bj-g-coeur);stop-opacity:.4"/>'
-      + '<stop offset=".84" style="stop-color:var(--bj-g-bord)"/><stop offset="1" style="stop-color:var(--bj-g-bord);stop-opacity:0"/></radialGradient>'
-      // la traînée : un sillage mouillé, foncé sur les bords et clair au milieu (il se voit sur un ciel clair comme sur la nuit)
-      + `<linearGradient id="${id}-trainee" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--bj-g-bord);stop-opacity:0"/>`
-      + '<stop offset=".22" style="stop-color:var(--bj-g-bord)"/><stop offset=".5" style="stop-color:var(--bj-g-coeur)"/>'
-      + '<stop offset=".78" style="stop-color:var(--bj-g-bord)"/><stop offset="1" style="stop-color:var(--bj-g-bord);stop-opacity:0"/></linearGradient>'
-      // … qui sèche par le haut : un fondu le long de la traînée (il suit son étirement)
-      + `<linearGradient id="${id}-seche" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/></linearGradient>`
-      + `<mask id="${id}-fondu" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="${u('seche')}"/></mask></defs>`;
-    for (let i = 0; i < petites; i++) { const [x, y] = place(i); s += goutte(x, y, .9 + alea(i + 40) * (K.type === 'bruine' ? 1.1 : 1), .1); }
-    for (let i = 0; i < grosses; i++) { const [x, y] = place(i + 200); s += goutte(x, y, 2.4 + alea(i + 240) * 2.6); }
-    for (let i = 0; i < arrivees; i++) {
-      const [x, y] = place(i + 400), du = n2(4 + alea(i + 440) * 5);
-      s += `<g class="bj-arrivee" style="animation-duration:${du}s;animation-delay:${n2(-alea(i + 460) * du)}s">${goutte(x, y, 1.8 + alea(i + 480) * 2.2)}</g>`;
-    }
-    for (let i = 0; i < coulees; i++) {
-      const [x] = place(i + 600), y = n2(6 + alea(i + 640) * 56), r = 3.2 + alea(i + 660) * 1.6, du = n2(7 + alea(i + 680) * 6);
-      const a = `animation-duration:${du}s;animation-delay:${n2(-alea(i + 700) * du)}s`;
-      s += `<rect class="bj-trainee" x="${n2(x - r * .31)}" y="${y}" width="${n2(r * .62)}" height="160" rx="${n2(r * .31)}" fill="${u('trainee')}" mask="${u('fondu')}" style="${a}"/>`
-        + `<g class="bj-coulee" style="${a}">${goutte(x, y, r, .3)}</g>`;
-    }
-    return s;
-  }
   // la météo qui tombe : des rideaux de pluie (loin, fins et lents ; près, longs et vifs) ou de neige, la brume, l'éclair
   function meteoQuiTombe(K, id) {
     const typ = K ? K.type : 'clair', force = K ? K.force : 0;
@@ -412,133 +225,6 @@
     if (typ === 'orage') html += '<div class="bj-eclair6"></div>';
     return html;
   }
-  // (lot 286) « haut » : la hauteur de ciel ajoutée au-dessus du paysage (la télé, dont le bandeau est haut : sans elle, le soleil
-  // plafonnait à mi-hauteur, « pas très haut dans le ciel ») ; l'arc du soleil et de la lune y monte d'autant
-  // (ADRIA, 23/12, « adapter la hauteur du soleil, on dirait qu'on est le matin ») « accueil » : l'encart étendu jusqu'en haut de la
-  // page. Le soleil prend tout le ciel ajouté, reste haut presque toute la journée et ne descend qu'à l'approche du coucher ; sa
-  // lueur dorée pâlit quand il est haut ; il ne passe pas sous le texte (accueil.gauche : la première abscisse libre)
-  function sceneLittoral(p, h, id, K, haut = 0, accueil = null) {
-    const S = SOLEIL, nuit = p === 'nuit', allume = lampe(h, S), u = (nm) => `url(#${id}-${nm})`;
-    const typ = K ? K.type : 'clair', gris = !!(K && K.couvert), force = K ? K.force : 0;
-    const tt = (h - S.lever) / (S.coucher - S.lever), leve = tt >= 0 && tt <= 1;
-    const r = p === 'jour' ? 17 : 22;
-    // le soleil sur son arc (il se lève derrière les collines, se couche dans la mer) ; couché, sa lueur reste sur l'horizon
-    const x0 = accueil ? borne(accueil.gauche, 820, 1190) : 820, sinus = leve ? Math.sin(Math.PI * tt) : 0;
-    const montee = accueil ? 1 - Math.pow(1 - sinus, 2.2) : Math.pow(sinus, .7);   // de 0 (à l'horizon) à 1 (au plus haut)
-    const sx = Math.round(x0 + borne(tt, 0, 1) * (1215 - x0)), sy = leve ? Math.round(116 - montee * (88 + haut * (accueil ? .9 : .7))) : 118;
-    // soleil couché, la lune à sa vraie place (l'est à gauche, le sud au milieu, l'ouest à droite), avec sa vraie phase
-    const L = leve ? null : luneEn(instant(h), LAT, LON), lv = !!L && L.alt > -.5, mr = 13;
-    const l0 = accueil ? borne(accueil.gauche, 560, 1190) : 560;   // (ADRIA, 23/12) la lune non plus ne passe pas sous le texte
-    const mx = lv ? Math.round(l0 + (borne(1017 + L.az * 3, 560, 1600) - 560) / 1040 * (1600 - l0)) : 0;
-    const my = lv ? Math.round(112 - (92 + haut * .7) * Math.pow(Math.max(0, Math.sin(L.alt * Math.PI / 180)), .8)) : 0;
-    const horizon = (x) => Math.min(110, RA.haut(x), RB.haut(x), RC.haut(x));
-    // le chemin de lumière sur l'eau : sous le soleil levé, ou sous la lune (selon sa phase) ; rien sous un ciel couvert
-    const ax = leve ? sx : mx, vis = gris ? 0 : leve ? borne((horizon(sx) - (sy - r)) / (2 * r), 0, 1)
-      : lv ? borne((horizon(mx) - (my - mr)) / (2 * mr), 0, 1) * borne(L.frac * 1.3, .2, 1) : 0;
-    const dFond = '<defs>'
-      + `<radialGradient id="${id}-lumiere"><stop offset="0" style="stop-color:var(--bj-lumiere)"/><stop offset="1" style="stop-color:var(--bj-lumiere);stop-opacity:0"/></radialGradient>`
-      + `<radialGradient id="${id}-astre"><stop offset="0" style="stop-color:var(--bj-astre);stop-opacity:.75"/><stop offset=".32" style="stop-color:var(--bj-astre);stop-opacity:.22"/><stop offset="1" style="stop-color:var(--bj-astre);stop-opacity:0"/></radialGradient>`
-      + `<linearGradient id="${id}-mer" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--bj-mer-h)"/><stop offset="1" style="stop-color:var(--bj-mer-b)"/></linearGradient>`
-      + `<linearGradient id="${id}-falaise" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--bj-falaise-h)"/><stop offset=".7" style="stop-color:var(--bj-falaise-b)"/></linearGradient>`
-      + `<linearGradient id="${id}-modele" x1="0" y1="0" x2="0" y2="1"><stop offset=".2" stop-color="#0b1236" stop-opacity="0"/><stop offset="1" stop-color="#0b1236" stop-opacity=".2"/></linearGradient>`
-      + `<linearGradient id="${id}-gris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--bj-g1)"/><stop offset="1" style="stop-color:var(--bj-g2)"/></linearGradient>`
-      + `<linearGradient id="${id}-voile-d" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--bj-g2);stop-opacity:0"/><stop offset=".32" style="stop-color:var(--bj-g2)"/></linearGradient>`
-      + `<clipPath id="${id}-a"><path d="${RA.forme}"/></clipPath><clipPath id="${id}-b"><path d="${RB.forme}"/></clipPath><clipPath id="${id}-c"><path d="${RC.forme}"/></clipPath>`
-      + `<radialGradient id="${id}-bourg"><stop offset="0" stop-color="#ffd98a" stop-opacity=".24"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient>`
-      + '</defs>';
-    // le lointain : la lueur et l'astre, les trois collines en bocage (lot 284 : des parcelles au loin sur A, sous le moulin ; la
-    // haie, les arbres et le village de B ; les champs, le pré, la ferme et les arbres de C), un modelé léger, un voile si le temps est gris
-    let loin = '';
-    if (!nuit) loin += `<ellipse cx="${sx}" cy="${sy}" rx="460" ry="175" fill="${u('lumiere')}"${gris ? ' opacity=".3"' : accueil ? ` opacity="${n2(1 - .55 * montee)}"` : ''}/>`;
-    if (leve && !gris) loin += `<circle cx="${sx}" cy="${sy}" r="${n2(r * 3.6)}" fill="${u('astre')}"/><circle cx="${sx}" cy="${sy}" r="${r}" style="fill:var(--bj-astre)"/>`;
-    if (lv) loin += `<ellipse cx="${mx}" cy="${my}" rx="300" ry="120" fill="${u('lumiere')}" opacity="${n2((.3 + .7 * L.frac) * (gris ? .3 : 1))}"/>`
-      + (gris ? '' : `<circle cx="${mx}" cy="${my}" r="${n2(mr * 3.4)}" fill="${u('astre')}" opacity="${n2(.35 + .65 * L.frac)}"/>` + disqueLune(mx, my, mr, L, id));
-    loin += `<path d="${RA.forme}" style="fill:var(--bj-colline-a)"/><g clip-path="${u('a')}" opacity=".32">${PARCELLES_A}</g>`
-      + `<path d="${ARBRES_A}" style="fill:var(--bj-haie-loin)" opacity=".45"/><path d="${RA.forme}" fill="${u('modele')}"/>` + MOULIN
-      + `<path d="${RB.forme}" style="fill:var(--bj-colline-b)"/><g clip-path="${u('b')}"><path d="${RBH.forme}" style="fill:var(--bj-champ-1)" opacity=".45"/></g>`
-      + `<path d="${RB.forme}" fill="${u('modele')}"/><path d="${HAIES_B}${ARBRES_B}" style="fill:var(--bj-haie-loin)"/>` + village(allume, u('bourg'))
-      + `<path d="${RC.forme}" style="fill:var(--bj-colline-c)"/><g clip-path="${u('c')}">${BANDES}<path d="${SILLONS}" fill="none" stroke-width=".6" opacity=".3" style="stroke:var(--bj-haie)"/>`
-      + `<path d="${RH.forme}" style="fill:var(--bj-pre)" opacity=".55"/></g><path d="${RC.forme}" fill="${u('modele')}"/>`
-      + `<path d="${HAIES_C}" style="fill:var(--bj-haie)"/>` + ferme(allume) + `<path d="${ARBRES_C}" style="fill:var(--bj-haie)"/>`;
-    const voile = { couvert: .16, brouillard: .58, bruine: .2, pluie: .26, averse: .12, orage: .3, neige: .22 }[typ] || 0;
-    if (voile) loin += `<rect x="0" y="${-haut}" width="1600" height="${111 + haut}" fill="${u('gris')}" opacity="${voile}"/>`;
-    loin += `<rect x="-20" y="110" width="1680" height="50" fill="${u('mer')}"/><path class="bj-horizon6" d="M-20 110.4H1660" fill="none"/>`
-      + '<path d="M560 112.6C640 109 760 107.4 860 108.2C920 108.8 960 110 990 112.6Z" style="fill:var(--bj-sable)"/>'
-      + '<path class="bj-bord-plage" d="M572 112.2C650 110.4 760 109.4 860 110.1C920 110.6 958 111.4 982 112.3" fill="none"/>'
-      + '<path class="bj-coque" d="M1093.5 114.2h8.4l-1.4 1.8h-5.6Z"/><path class="bj-voile" d="M1097.4 113.6V104.8L1102.2 113.6Z"/><path class="bj-voile2" d="M1096.6 113.6V107.4L1093.8 113.6Z"/>'
-      + (voile ? `<rect x="-20" y="110" width="1680" height="40" style="fill:var(--bj-g2)" opacity="${n2(voile * .6)}"/>` : '');
-    const pres = `<path d="M1246 160L${RF.ligne.slice(1)}V160Z" fill="${u('falaise')}"/>`
-      + '<path class="bj-strates" d="M1292 130C1320 125 1350 123 1378 125M1332 141C1372 134 1420 132 1460 134M1404 117C1432 114 1468 113 1498 115M1522 127C1552 125 1582 127 1612 131M1478 146C1510 142 1560 142 1600 146" fill="none"/>'
-      + '<path d="M1446 96.4C1426 99 1406 104 1386 108C1370 111 1356 116 1344 121" fill="none" stroke-width="1.3" stroke-linecap="round" stroke-dasharray="4 2.4" style="stroke:var(--bj-chemin)" opacity=".8"/>'
-      + `<path class="bj-herbe" d="${RF.ligne}" fill="none"/>` + AJONCS + maison6(allume) + tour6(allume) + PINS
-      + (voile > .2 ? `<rect x="1150" y="${-haut}" width="490" height="${160 + haut}" fill="${u('voile-d')}" opacity="${n2((voile - .18) * .5)}"/>` : '');   // la falaise s'efface un peu, sans bord
-    const fond = dFond + `<g class="bj-px" data-k=".25">${loin}</g><g class="bj-px" data-k="1">${pres}</g>`;
-    // ce qui bouge, par-dessus
-    const dVie = '<defs>'
-      + `<linearGradient id="${id}-rai-doux" gradientUnits="userSpaceOnUse" x1="1458" y1="0" x2="690" y2="0"><stop offset="0" stop-color="#fff3c4" stop-opacity=".45"/><stop offset=".5" stop-color="#fff3c4" stop-opacity=".12"/><stop offset="1" stop-color="#fff3c4" stop-opacity="0"/></linearGradient>`
-      + `<linearGradient id="${id}-rai-coeur" gradientUnits="userSpaceOnUse" x1="1458" y1="0" x2="760" y2="0"><stop offset="0" stop-color="#fff8dc" stop-opacity=".75"/><stop offset="1" stop-color="#fff8dc" stop-opacity="0"/></linearGradient>`
-      + `<radialGradient id="${id}-lueur"><stop offset="0" stop-color="#fff4c8" stop-opacity=".95"/><stop offset=".35" stop-color="#ffe7a3" stop-opacity=".36"/><stop offset="1" stop-color="#ffe7a3" stop-opacity="0"/></radialGradient>`
-      + `<linearGradient id="${id}-filante" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="-64" y2="-17"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`
-      + `<linearGradient id="${id}-houle" gradientUnits="userSpaceOnUse" x1="560" y1="0" x2="1200" y2="0"><stop offset="0" style="stop-color:var(--bj-ecume);stop-opacity:0"/>`
-      + '<stop offset=".25" style="stop-color:var(--bj-ecume)"/><stop offset=".86" style="stop-color:var(--bj-ecume)"/><stop offset="1" style="stop-color:var(--bj-ecume);stop-opacity:0"/></linearGradient></defs>';
-    // le ciel : les étoiles et l'étoile filante par nuit claire ; des nuages plats, gris et nombreux si le temps se couvre
-    let ciel = nuit && !gris ? etoiles(typ === 'clair' ? 1 : .5) + (typ === 'clair' ? `<g class="bj-filante"><path d="M0 0L-64 -17" stroke="${u('filante')}" stroke-width="1.6" stroke-linecap="round"/></g>` : '') : '';
-    // (lot 286) à la télé, les nuages du beau temps quittent la gauche, où s'écrivent l'état, l'heure et la météo : deux d'entre
-    // eux passaient derrière « soleil 9 h 04 → 17 h 26 », écrit en blanc ; ils montent dans le ciel ajouté, à droite
-    const BEAU = accueil ? [[1255, -8, 150], [1500, 6, 88], [1010, 34, 84]] : haut ? [[1150, -46, 150], [1300, 16, 88], [1500, -78, 84]] : [[760, 30, 150], [1300, 16, 88], [606, 54, 84]];
-    const nuages = (liste, k0 = 0) => liste.map(([x, y, w], i) => strate(x, y, w, i + k0)).join('');
-    // un ciel couvert : de longues nappes plates en deux tons (un plafond, plutôt que des nuages posés), immobiles
-    const nappes = (liste) => liste.map(([x, y, w, hh, k]) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${n2(hh / 2)}"/>`
-      + (k ? `<rect x="${n2(x + w * k)}" y="${n2(y - hh * .6)}" width="${n2(w * .36)}" height="${hh}" rx="${n2(hh / 2)}"/>` : '')).join('');
-    if (typ === 'clair') ciel += nuages(BEAU) + (K && K.code === 1 ? strate(1110, 40, 74, 3) : '');
-    else if (typ === 'eclaircies') ciel += nuages([...BEAU, [1040, 44, 120], [1460, 50, 96]]);
-    else if (typ === 'averse') ciel += nuages(BEAU) + `<g class="bj-gros">${nuages([[1150, 16, 250], [1400, 28, 210], [960, 34, 180]], 3)}</g>`;
-    else if (typ !== 'brouillard') ciel += `<g class="bj-nappes${typ === 'orage' ? ' bj-noir' : ''}">`
-      + `<g class="bj-n-haut">${nappes([[470, 2, 700, 15, .22], [1150, -3, 520, 17, .3], [820, 24, 480, 12, .5], [1380, 30, 300, 11, 0]])}</g>`
-      + `<g class="bj-n-bas">${nappes([[560, 44, 380, 9, .3], [1000, 50, 340, 10, .6], [1270, 64, 260, 8, 0]])}</g></g>`;
-    ciel += AILES(K ? n2(borne(160 / (K.vent + 4), 4.5, 40)) : 0) + (nuit || gris || typ === 'averse' ? '' : oiseaux(1096, 46))
-      + (typ === 'orage' ? '<path class="bj-foudre" d="M1186 20l-9 20h7l-6 18 17-25h-8l7-13z"/>' : '');
-    if (vis > .05) {
-      let reflet = '';
-      const large = leve && p !== 'jour';
-      for (let i = 0; i < 10; i++) {
-        const y = 115.5 + i * 3.6, w = (large ? 9 : 6) + i * (large ? 3.4 : 2.4) + alea(i + 3) * 9;
-        const x = ax - w / 2 + (alea(i + 21) - .5) * (4 + i * 2.2);
-        reflet += `<rect x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="1.7" rx=".85" style="opacity:${n2(1 - i / 12)};animation-delay:${n2(-alea(i + 40) * 2.4)}s"/>`;
-      }
-      ciel += `<g class="bj-reflet" style="opacity:calc(var(--bj-reflet) * ${n2(vis)})">${reflet}</g>`;
-    }
-    // le voilier traverse la baie en 200 s ; il reprend où l'heure le met (un nouveau rendu ne le ramène pas au départ)
-    const departVoilier = n2(-((Date.now() / 1000) % 200));
-    let mer = flots([[120.5, 1, 44, '18 26', 12, .9, .55], [127.5, 1.3, 52, '26 26', 14, 1, .45], [135.5, 1.7, 62, '36 28', 16, 1.2, .38], [144.5, 2.1, 76, '48 30', 19, 1.4, .3]],
-      560, 1200, '', `stroke="${u('houle')}"`)
-      + (typ === 'orage' || typ === 'brouillard' ? '' : `<g class="bj-voilier6" style="animation-delay:${departVoilier}s"><g><g transform="translate(0 121)">`
-        + '<path class="bj-reflet-bateau" d="M-8 7.5h16M-5.5 10.5h11M-3 13.5h6" fill="none"/>'
-        + '<path class="bj-coque" d="M-12 0H12L8.4 4.6H-8.4Z"/><path class="bj-mat" d="M-.4 0V-24" fill="none"/>'
-        + '<path class="bj-voile" d="M1 -2.6V-23L11 -2.6Z"/><path class="bj-voile2" d="M-1.8 -4V-17.6L-9.4 -4Z"/></g></g></g>');
-    // la pluie sur la mer : des ronds qui s'ouvrent et s'effacent
-    if (typ === 'pluie' || typ === 'averse' || typ === 'orage') {
-      let rc = '';
-      for (let i = 0, nr = Math.round(8 + 8 * force); i < nr; i++) {
-        const y = 114.5 + alea(i + 340) * 31, w = 2.6 + (y - 114) * .2;
-        rc += `<ellipse cx="${n2(590 + alea(i + 300) * 640)}" cy="${n2(y)}" rx="${n2(w)}" ry="${n2(w * .3)}" style="animation-delay:${n2(-alea(i + 380) * 1.7)}s"/>`;
-      }
-      mer += `<g class="bj-ricochets" fill="none">${rc}</g>`;
-    }
-    // au pied de la falaise, les rochers et l'écume ; le faisceau et la lueur, seulement phare allumé
-    const pied = '<path class="bj-roc" d="M1192 154L1200 141L1212 137L1224 139L1232 146L1236 154ZM1228 154L1236 144L1245 142L1252 146L1256 154Z"/>'
-      + '<g class="bj-ecume-bord" fill="none" stroke-linecap="round"><path d="M1186 149h12M1230 150h8M1242 141.5h7"/><path d="M1204 152h10M1250 150.5h8" style="animation-delay:-1.7s"/></g>'
-      + (allume ? `<g class="bj-rai" style="transform-origin:1458px 36px"><path d="M1458 36L690 -34L690 46Z" fill="${u('rai-doux')}"/><path d="M1458 36L760 6L760 40Z" fill="${u('rai-coeur')}"/></g>`
-        + `<circle class="bj-lueur" cx="1458" cy="36.3" r="40" fill="${u('lueur')}"/>` : '');
-    const vie = dVie + `<g class="bj-px" data-k=".25">${ciel}</g><g class="bj-px" data-k=".55">${mer}</g><g class="bj-px" data-k="1">${pied}</g>`;
-    const html = meteoQuiTombe(K, id);
-    const couches = [['bj-fond', fond], ['bj-vie', vie]];
-    if (html) couches.push(['#html', html]);
-    const v = K ? vitre(K, id) : '';
-    if (v) couches.push(['bj-vitre', v]);
-    return couches;
-  }
-
   /* ---------------------------------------------------------------- 10 · l'épuré, ondes tissées -- */
   /* la composition de l'épuré : l'icône pleine, des ondes calmes qui ne se croisent pas ; chaque onde tissée de fils fins, aux
      couleurs de l'heure ; la plus haute garde le trait plein. Chaque onde est son propre calque, qui ondule lentement. */
@@ -949,17 +635,9 @@
   function defaire() {
     const g = tete.querySelector(':scope > .bj-gauche'); if (g) g.replaceWith(...g.childNodes);
     tete.querySelectorAll(':scope > .bj-badge, :scope > .bj-decor').forEach((x) => x.remove());
-    tete.classList.remove('bj', 'bj-s6', 'bj-s10', 'bj-s14');
+    tete.classList.remove('bj', 'bj-s10', 'bj-s14');
     for (const k of ['phase', 'sombre', 'ciel', 'encre']) delete tete.dataset[k];
     h1.textContent = TITRE;
-  }
-  // (ADRIA, 23/12) le ciel au-dessus du paysage, en unités du dessin, et la première abscisse à droite du texte : d'après la taille de
-  // l'encart et celle du paysage (bonjour.css). Encart étroit (téléphone, tablette) ou pas encore affiché : le dessin d'origine, l'astre sous le texte.
-  function cielAccueil() {
-    const L = tete.clientWidth, H = Math.max(tete.clientHeight, 312);
-    if (L < 900) return null;
-    const hp = Math.min(H - 62, Math.max(154, (L - 500) * .2)), e = Math.max(L / 1600, hp / 150);
-    return { haut: borne(Math.round((H / e - 150) / 5) * 5, 0, 160), gauche: Math.round((1600 - (L - 520) / e) / 10) * 10 };
   }
   function construire(style, p, h, K, nom, id) {
     tete.classList.add('bj', 'bj-s' + style);
@@ -971,7 +649,7 @@
     const sal = d.createElement('span'); sal.className = 'bj-salut'; sal.textContent = (h >= 18 || h < 5) ? 'Bonsoir' : 'Bonjour'; h1.append(sal);
     if (nom) { const n = d.createElement('span'); n.className = 'bj-nom'; n.textContent = nom; h1.append(' ', n); }
     const lec = d.createElement('span'); lec.className = 'bj-pour-lecteur'; lec.textContent = ' — vue d’ensemble'; h1.append(lec);
-    // le décor : des calques SVG (et, au littoral, la pluie, la neige, la brume en calques HTML), puis un grain fixe
+    // le décor : le panorama (l'image, ses calques qui bougent, ce qui tombe du ciel) ou les ondes de l'épuré
     const decor = d.createElement('div'); decor.className = 'bj-decor'; decor.setAttribute('aria-hidden', 'true');
     if (style === 14) {   // l'image, le phare s'il est allumé (son faisceau, son éclat), puis ce qui tombe du ciel
       const nomP = photoDe(h, K), allume = PHARE_ALLUME.test(nomP), scene = d.createElement('div'); scene.className = 'bj-scene';
@@ -981,17 +659,11 @@
       tete.prepend(decor);
       return;
     }
-    const ac = style === 10 ? null : cielAccueil();
-    const couches = style === 10 ? sceneOndesTissees(p, id) : sceneLittoral(p, h, id, K, ac ? ac.haut : 0, ac);
-    const cadre = style === 10 ? 'xMaxYMid slice' : 'xMaxYMax slice';
-    decor.innerHTML = couches.map(([cls, c]) => cls === '#html' ? c
-      : `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 1600 150" preserveAspectRatio="${cadre}" focusable="false">${c}</svg>`).join('')
-      + (style === 6 ? '<div class="bj-grain"></div>' : '');
+    // l'épuré : ses ondes, et l'icône à gauche du titre
+    decor.innerHTML = sceneOndesTissees(p, id).map(([cls, c]) => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 1600 150" preserveAspectRatio="xMaxYMid slice" focusable="false">${c}</svg>`).join('');
     tete.prepend(decor);
-    if (style === 10) {   // l'icône, à gauche du titre
-      const b = d.createElement('span'); b.className = 'bj-badge'; b.setAttribute('aria-hidden', 'true'); b.innerHTML = badge(p, K);
-      const g = d.createElement('div'); g.className = 'bj-gauche'; titre.before(g); g.append(b, titre);
-    }
+    const b = d.createElement('span'); b.className = 'bj-badge'; b.setAttribute('aria-hidden', 'true'); b.innerHTML = badge(p, K);
+    const g = d.createElement('div'); g.className = 'bj-gauche'; titre.before(g); g.append(b, titre);
   }
   function rendre(etat, force) {
     if (etat) dernier = etat;
@@ -1002,8 +674,8 @@
     const h = heure(), p = phaseDe(h), style = styleChoisi(), nom = prenom(), sb = sombre();
     // (panorama : l'image du moment suffit, avec « Bonjour » ou « Bonsoir » ; rien à refaire tous les quarts d'heure)
     const cle = style === 14 ? [style, p, photoDe(h, K), h >= 18 || h < 5, sb ? 'sombre' : '', nom, K ? [K.type, K.force, Math.round(K.vent / 5), Math.round(K.dir / 30)].join(',') : ''].join('|')
-      : [style, p, Math.round(h * 4), lampe(h) ? 'phare' : '', sb ? 'sombre' : '', nom, jourDe().toDateString(), LAT, LON, JSON.stringify(style === 6 ? cielAccueil() : 0),
-      K ? [K.code, Math.round(K.vent / 5), Math.round(K.dir / 30), K.temp === null ? '' : Math.round(K.temp)].join(',') : ''].join('|');
+      : [style, p, Math.round(h * 4), lampe(h) ? 'phare' : '', sb ? 'sombre' : '', nom, jourDe().toDateString(), LAT, LON,
+        K ? [K.code, Math.round(K.vent / 5), Math.round(K.dir / 30), K.temp === null ? '' : Math.round(K.temp)].join(',') : ''].join('|');
     if (!force && cle === cleRendu) return;
     cleRendu = cle;
     defaire();
@@ -1013,7 +685,7 @@
 
   /* ---------------------------------------------------------------- « Personnaliser l'accueil » : le décor, le prénom -- */
   // (accueil.js, basculerEdition) en édition, une petite barre juste SOUS l'encart (dedans, elle l'agrandissait : le décor se
-  // recadrait et des nuages passaient sous le texte) : le décor (Littoral / Panorama / Épuré) et le prénom ; chaque choix s'applique et
+  // recadrait et des nuages passaient sous le texte) : le décor (Panorama / Épuré) et le prénom ; chaque choix s'applique et
   // s'enregistre aussitôt, au nom du compte (vuePrefs, prenomPrefs d'app.js), sinon dans ce navigateur
   let reglages = null;
   function construireReglages() {
@@ -1021,8 +693,7 @@
     reglages = d.createElement('div'); reglages.className = 'bj-reglages'; reglages.hidden = true;
     reglages.setAttribute('role', 'group'); reglages.setAttribute('aria-label', 'L’encart de l’accueil');
     reglages.innerHTML = '<span class="bj-r-groupe"><span class="bj-r-lib" id="bjRegDecor">Encart</span>'
-      + '<span class="bj-r-choix" role="group" aria-labelledby="bjRegDecor"><button type="button" data-bj-decor="littoral">Littoral</button>'
-      + '<button type="button" data-bj-decor="panorama">Panorama</button>'
+      + '<span class="bj-r-choix" role="group" aria-labelledby="bjRegDecor"><button type="button" data-bj-decor="panorama">Panorama</button>'
       + '<button type="button" data-bj-decor="epure">Épuré</button></span></span>'
       + '<span class="bj-r-groupe"><label class="bj-r-lib" for="bjRegPrenom">Prénom</label>'
       + '<input class="bj-r-prenom" id="bjRegPrenom" type="text" maxlength="30" autocomplete="off" spellcheck="false"></span>'
@@ -1058,25 +729,7 @@
     if (oui) majReglages();
   }
 
-  /* ---------------------------------------------------------------- le relief au survol (littoral), le thème -- */
-  // les plans lointains bougent moins que les proches ; les transformations vont droit sur les groupes du décor (pas de
-  // variable CSS changeante sur l'encart) ; rien si « réduire les animations »
-  const reduit = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: true };
-  let px = 0, py = 0, rafPx = 0;
-  const poserPx = () => {
-    rafPx = 0;
-    for (const g of tete.querySelectorAll('.bj-px')) {
-      const k = Number(g.dataset.k) || 0;
-      g.style.transform = (px || py) ? `translate(${n2(-px * 14 * k)}px, ${n2(-py * 5 * k)}px)` : '';
-    }
-  };
-  tete.addEventListener('pointermove', (e) => {
-    if (reduit.matches || !tete.querySelector('.bj-px')) return;
-    const r = tete.getBoundingClientRect();
-    px = borne((e.clientX - r.left) / r.width - .5, -.5, .5); py = borne((e.clientY - r.top) / r.height - .5, -.5, .5);
-    if (!rafPx) rafPx = requestAnimationFrame(poserPx);
-  });
-  tete.addEventListener('pointerleave', () => { px = 0; py = 0; if (!rafPx) rafPx = requestAnimationFrame(poserPx); });
+  /* ---------------------------------------------------------------- le thème -- */
   // le thème (clair, sombre, celui du système) et la télé : l'encart suit
   new MutationObserver(() => rendre(null)).observe(racine, { attributes: true, attributeFilter: ['data-theme', 'class'] });
   if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => rendre(null));
@@ -1089,24 +742,23 @@
     // (24/12) la télé en panorama : le calque de l'image (les ailes seules, tele = true), et les ailes au vent qui tourne
     animer(img, nom, K, tele) { try { return animerPhoto(img, nom, K, tele); } catch (e) { return null; } },
     vent(racine, K) { try { ventPhoto(racine, K); } catch (e) { /* idem */ } },
-    /* (lot 284) l'écran calme de la télé (tele.js) prend le décor du littoral, à l'heure et au temps qu'il fait : la scène en
-       calques (rendue par la télé seulement quand « cle » change, au plus tous les quarts d'heure), l'icône du temps, le soleil */
-    decor(etat, id, opts) {
+    /* (lot 284) l'écran calme de la télé (tele.js) prend le décor de l'accueil, à l'heure et au temps qu'il fait (rendu par la
+       télé seulement quand « cle » change, au plus tous les quarts d'heure), l'icône du temps, le soleil ; (ADRIA, 23/12) le
+       panorama : l'image du moment, l'encre, ce qui tombe du ciel ; (24/12) lui seul, le littoral est retiré */
+    decor(etat, id) {
       try {
         const m = meteoDe(etat || dernier), K = cielDe(m);
         if (m && isFinite(+m.lat) && isFinite(+m.lon) && m.lat !== null && m.lon !== null) { LAT = +m.lat; LON = +m.lon; }
         SOLEIL = soleilJour(jourDe(), LAT, LON);
-        const h = heure(), p = phaseDe(h), sb = sombre();
-        const photo = opts && opts.panorama ? photoDe(h, K) : '';   // (ADRIA, 23/12) la télé en panorama : l'image du moment, l'encre, ce qui tombe du ciel
+        const h = heure(), p = phaseDe(h), sb = sombre(), photo = photoDe(h, K);
         const cle = [photo, p, Math.round(h * 4), lampe(h) ? 'phare' : '', sb ? 'sombre' : '', jourDe().toDateString(), LAT, LON,
           K ? [K.code, Math.round(K.vent / 5), Math.round(K.dir / 30), K.temp === null ? '' : Math.round(K.temp)].join(',') : ''].join('|');
         return { cle, p, h, K, sombre: sb, lieu: String((m && m.lieu) || 'Quimper'), soleil: { lever: SOLEIL.lever, coucher: SOLEIL.coucher },
-          photo, encre: photo ? encreDe(photo, K) : '', chute: () => meteoQuiTombe(K, id || 'tlbj'),
-          icone: badge(p, K), couches: () => sceneLittoral(p, h, id || 'tlbj', K, (opts && +opts.ciel) || 0) };
+          photo, encre: encreDe(photo, K), chute: () => meteoQuiTombe(K, id || 'tlbj'), icone: badge(p, K) };
       } catch (e) { return null; }
     },
     // (bancs d'essai) une heure, un jour (aaaa-mm-jj), un temps ({ code, temp, vent, ventDir } ; null = beau temps), un
-    // décor (6, 10), un prénom imposés — fusionnés avec les précédents ; null efface tout. Rend le cadre de l'encart.
+    // décor (10, 14), un prénom imposés — fusionnés avec les précédents ; null efface tout. Rend le cadre de l'encart.
     essai(r) {
       essai = r ? Object.assign({}, essai, r) : null;
       rendre(null, true);

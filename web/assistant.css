@@ -123,7 +123,6 @@ html.as-ouvert, html.as-ouvert body { overflow: hidden; }
 .tl-rd-poignee:hover { background: var(--etiq-info-fond); color: var(--etiq-info); }
 .tl-rd.re-glisse { z-index: 5; box-shadow: 0 14px 28px rgba(10, 16, 28, .22); }
 .tl-rd-suite { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 0; min-height: 20px; margin: 0; font-size: 12.5px; color: var(--texte-doux); }
-.tl-pg { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 #telePaysage { font-size: 12.5px; color: var(--texte-doux); }
 .tl-rd-msg:not(:empty) { margin-right: 16px; }
 .tl-rd-msg[data-etat="ok"] { color: var(--etat-ok); }

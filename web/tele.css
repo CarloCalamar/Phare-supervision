@@ -425,7 +425,7 @@
 
 /* ======================================================================================================================
    (lot 284, 22/12, « j'aime bien le A avec les ajouts et tout ») LES DEUX VISAGES DE LA TÉLÉ (tele.js, majVisages).
-   Au repos, la vue d'ensemble devient l'écran calme : le bandeau du littoral (bonjour.js), le grand état et l'heure, les
+   Au repos, la vue d'ensemble devient l'écran calme : le bandeau du panorama (bonjour.js), le grand état et l'heure, les
    chiffres du parc, trois cartes, la frise des coupures du jour. Un équipement coupé : la colonne de gauche montre la panne
    en grand. Tailles en vh : lisibles de loin, quelle que soit la télé. Aplats, pas de flou, rien qui tourne en continu.
    ====================================================================================================================== */
@@ -463,7 +463,7 @@
 /* les boutons (thème, son, quitter) restent à portée de souris, par-dessus */
 .tele[data-visage="calme"][data-scene="ensemble"]:not([data-perdu]) .tl-boutons { visibility: visible; z-index: 11; }
 
-/* le bandeau du littoral, bord à bord ; le texte posé sur le ciel, à gauche
+/* le bandeau du paysage (le panorama), bord à bord ; le texte posé sur le ciel, à gauche
    (ADRIA, 23/12, « une petite barre blanche en haut et à gauche ») il déborde de 4 px sur les côtés et de 3 px en haut : l'écran
    calme glisse chaque minute de 3 px de côté et de 2 px en hauteur au plus (tele.js, deriverCalme), et le fond se voyait au bord */
 .tl-c-bande { position: relative; isolation: isolate; overflow: hidden; margin: -3px calc(-1.4vw - 4px) 0; color: var(--bj-encre);
@@ -475,7 +475,7 @@
    ailes fluides 15,9 %, par crans 10,4 % (le décor tout animé : 53 %) */
 .tl-c-bande .bj-ailes { animation: bj-tourne var(--bj-ailes-duree, 16s) steps(72) infinite !important; }
 /* (lot 291, « pluie fluide quand il pleut ») et la pluie qui tombe, en continu, seulement quand il pleut (bruine, pluie, orage ;
-   la neige, le balancement, les ricochets et les gouttes sur la vitre restent figés) : mesuré sans carte graphique,
+   la neige et le balancement restent figés) : mesuré sans carte graphique,
    médianes de 3 × 30 s, 12 % d'un cœur sans elle, 40 % avec ; c'est son choix, en connaissance de cause */
 .tl-c-bande .bj-pluie-fine .bj-chute, .tl-c-bande .bj-pluie-loin .bj-chute, .tl-c-bande .bj-pluie-pres .bj-chute {
   animation: bj-chute-120 var(--bj-chute-duree, 1s) linear infinite !important; }

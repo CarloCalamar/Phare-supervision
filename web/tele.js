@@ -60,9 +60,9 @@
       '<div class="tl-carte">' +
       '  <div class="tl-scene" hidden><span class="tl-scene-lib"></span><span class="tl-scene-pos"></span><i class="tl-scene-barre"></i></div>' +
       '</div>' +
-      // (lot 284) le visage « calme » : le bandeau du littoral, le grand état et l'heure, les chiffres du parc, trois cartes, la frise du jour
+      // (lot 284) le visage « calme » : le bandeau du paysage (le panorama), le grand état et l'heure, les chiffres du parc, trois cartes, la frise du jour
       '<div class="tl-calme">' +
-      '  <section class="tl-c-bande bj bj-s6" data-phase="jour"><div class="tl-c-decor bj-decor" aria-hidden="true"></div>' +
+      '  <section class="tl-c-bande bj bj-s14" data-phase="jour"><div class="tl-c-decor bj-decor" aria-hidden="true"></div>' +
       '    <div class="tl-c-txt"><p class="tl-c-etat"><span class="tl-c-g" aria-hidden="true">✓</span><span class="tl-c-lib">Tout fonctionne</span></p>' +
       '      <div class="tl-c-notes" hidden></div>' +
       '      <div class="tl-c-ligne"><strong class="tl-c-heure">--:--</strong><div class="tl-c-droite"><p class="tl-c-date"></p><div class="tl-c-meteo"></div></div></div>' +
@@ -1572,7 +1572,7 @@
   }
 
   /* ---- (lot 284, 22/12, « j'aime bien le A avec les ajouts et tout ») LES DEUX VISAGES DE LA TÉLÉ.
-     Au repos — rien de coupé —, la vue d'ensemble devient un tableau d'ambiance : le bandeau du littoral de l'accueil (bonjour.js :
+     Au repos — rien de coupé —, la vue d'ensemble devient un tableau d'ambiance : le bandeau du paysage de l'accueil (bonjour.js :
      l'heure, le temps qu'il fait), un grand « Tout fonctionne », l'heure, les chiffres du parc, ce qui reste à traiter (résumé par
      famille), ce qui a été rétabli depuis 24 h, la disponibilité des liaisons sur 30 jours et la frise des coupures du jour. Dès
      qu'un équipement est coupé — ce qui ouvre la grande fenêtre (equipementsHs, prises en charge comprises : une panne prise en
@@ -1790,10 +1790,8 @@
   // une partie ne se refait que si ce qu'elle montre a changé (la télé dessine sans carte graphique : pas de repeinture pour rien)
   function poser(cle, box, donnees, faire) { const s = JSON.stringify(donnees); if (sigs[cle] === s || !box) return; sigs[cle] = s; faire(box); }
   let bandeCle = '', bandeNum = 0;
-  const CIEL_BANDE = 140;   // (en unités du paysage, large de 1300 : le bandeau de 38 vh sur 16/9 en demande 128)
-  /* (ADRIA, 23/12, « sur la télé je veux aussi le style panorama ») le paysage choisi dans Réglages › Télé : le littoral, dessiné, ou le
-     panorama, l'image du moment (bonjour.js, photoDe). Elle est chargée et décodée avant de remplacer l'autre : rien ne clignote. */
-  const panoramaTele = () => { const e = visageEtat || etatCourant(); return !!e && e.telePaysage === 'panorama'; };
+  /* (ADRIA, 23/12, « sur la télé je veux aussi le style panorama ») l'image du moment (bonjour.js, photoDe) ; (24/12) elle seule, le
+     littoral est retiré du site. Elle est chargée et décodée avant de remplacer l'autre : rien ne clignote. */
   let photoTele = '';
   function poserPanorama(dec, m) {
     let sc = dec.querySelector(':scope > .bj-scene');
@@ -1802,7 +1800,7 @@
     const PB = window.PhareBonjour;
     if (m.photo === photoTele) { if (PB && PB.vent) PB.vent(sc, m.K); return; }
     const nom = photoTele = m.photo, img = document.createElement('img'); img.className = 'bj-photo bj-la'; img.alt = '';
-    // (24/12) les ailes du moulin tournent ici aussi, par crans comme au littoral (tele.css) : le reste de l'image ne bouge pas
+    // (24/12) les ailes du moulin tournent ici aussi, par crans (tele.css) : le reste de l'image ne bouge pas
     const la = () => {
       if (photoTele !== nom) return;
       const cal = PB && PB.animer ? PB.animer(img, nom, m.K, true) : null;
@@ -1815,20 +1813,13 @@
   }
   function majBande(force) {
     const b = cadre && cadre.querySelector('.tl-c-bande'); if (!b) return;
-    const pano = panoramaTele();
-    const m = window.PhareBonjour && window.PhareBonjour.decor ? window.PhareBonjour.decor(visageEtat, 'tlbj' + (bandeNum + 1), { ciel: CIEL_BANDE, panorama: pano }) : null;
+    const m = window.PhareBonjour && window.PhareBonjour.decor ? window.PhareBonjour.decor(visageEtat, 'tlbj' + (bandeNum + 1)) : null;
     if (!m) { if (bandeCle !== 'aucun') { bandeCle = 'aucun'; b.querySelector('.tl-c-decor').replaceChildren(); b.dataset.phase = 'jour'; } return; }
     if (!force && m.cle === bandeCle) return;
     bandeCle = m.cle; bandeNum++;
     b.dataset.phase = m.p; if (m.sombre) b.dataset.sombre = '1'; else delete b.dataset.sombre;
     if (m.K) b.dataset.ciel = m.K.type; else delete b.dataset.ciel;
-    // le paysage entier, posé au bas du bandeau ; (lot 286) son ciel monte jusqu'en haut (CIEL_BANDE), le soleil avec : il plafonnait
-    // à mi-hauteur, sous un ciel vide. La vitre et ses gouttes partout
-    b.classList.toggle('bj-s14', pano); b.classList.toggle('bj-s6', !pano);
-    if (pano) { b.dataset.encre = m.encre; poserPanorama(b.querySelector('.tl-c-decor'), m); } else { delete b.dataset.encre; photoTele = ''; }
-    if (!pano) b.querySelector('.tl-c-decor').innerHTML = m.couches().map(([cls, c]) => cls === '#html' ? c
-      : cls === 'bj-vitre' ? `<svg class="bj-vitre" viewBox="0 0 1600 150" preserveAspectRatio="xMidYMid slice" focusable="false">${c}</svg>`
-        : `<svg${cls ? ` class="${cls}"` : ''} viewBox="300 ${-CIEL_BANDE} 1300 ${150 + CIEL_BANDE}" preserveAspectRatio="xMidYMax slice" focusable="false">${c}</svg>`).join('') + '<div class="bj-grain"></div>';
+    b.dataset.encre = m.encre; poserPanorama(b.querySelector('.tl-c-decor'), m);
     b.querySelector('.tl-c-meteo').replaceChildren(...blocMeteo(m, 'tl-me').childNodes);
   }
   /* (ADRIA, 23/12, « choisir les petits ronds qu'on souhaite voir apparaître, si je veux rajouter ou enlever les switchs ») les ronds

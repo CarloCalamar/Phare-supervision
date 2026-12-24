@@ -399,31 +399,8 @@
     bloc.hidden = !r.ok || !Array.isArray(r.j.ronds) || !ronds();   // (pas connecté, ou un serveur d'avant : rien à régler)
     if (bloc.hidden || attenteRonds) return;
     choixRonds = r.j.ronds;
-    dessinerPaysageTele(r.j.paysage);
     // (relu toutes les minutes : pas pendant qu'on s'en sert, le clavier perdrait sa place)
     if (!bloc.contains(document.activeElement) && !bloc.querySelector('.re-glisse')) dessinerRondsTele();
-  }
-  // (ADRIA, 23/12) le paysage de la télé : un clic l'enregistre, elle suit au prochain état
-  function dessinerPaysageTele(actuel, message, etatMsg) {
-    const bloc = document.getElementById('telePaysageBloc'), box = document.getElementById('telePaysage'); if (!box) return;
-    bloc.hidden = !actuel; if (!actuel) return;
-    const avait = box.contains(document.activeElement) ? document.activeElement.dataset.paysage : '';
-    const g = el('div', 'tl-pg'); g.setAttribute('role', 'group'); g.setAttribute('aria-labelledby', 'telePaysageTitre');
-    for (const [cle, nom, aide] of [['littoral', 'Littoral', 'dessiné, en aplats'], ['panorama', 'Panorama', 'une image par moment']]) {
-      const b = el('button', 'tl-rd-puce'), la = cle === actuel; b.type = 'button'; b.dataset.paysage = cle; b.setAttribute('aria-pressed', String(la));
-      const signe = el('i', null, la ? '✓' : ''); signe.setAttribute('aria-hidden', 'true'); b.append(signe, el('span', null, nom), el('small', null, aide));
-      b.onclick = async () => {
-        if (la) return;
-        dessinerPaysageTele(cle, 'Enregistrement…');
-        const p = await api('/api/tele-acces', { paysage: cle }).catch(() => ({ ok: false, j: {} }));
-        if (p.ok && p.j.paysage) dessinerPaysageTele(p.j.paysage, '✓ Enregistré : la télé suit dans quelques secondes.', 'ok');
-        else dessinerPaysageTele(actuel, p.code === 401 ? 'Connectez-vous pour régler les télés.' : (p.j.erreur || 'Phare n’a pas enregistré ce changement.'), 'critique');
-      };
-      g.append(b);
-    }
-    const msg = el('span', 'tl-rd-msg', message || ''); msg.setAttribute('role', 'status'); msg.dataset.etat = etatMsg || '';
-    box.replaceChildren(g, msg);
-    if (avait) { const b = box.querySelector('[data-paysage="' + avait + '"]'); if (b) b.focus({ preventScroll: true }); }
   }
   function listeRondsTele() {
     const R = ronds(), l = (choixRonds || []).filter(R.valide);
