@@ -456,7 +456,7 @@
     return R;
   }
   function voiliersPhoto(img, nuit) {
-    const out = [];
+    const pieces = [], voiles = [];
     VOILIERS.forEach(({ b: [x0, y0, l, h], duree, de, a, feu, formes }, n) => {
       const dx = l, L = 3 * l, N = l * h, { D } = lirePixels(img, x0 - l, y0, L, h), P = D.data;
       const pix = (x, y, k) => P[(y * L + x) * 4 + k];   // (x de la lecture : la boîte va de l à 2l)
@@ -496,7 +496,9 @@
         const x = i % l, y = (i - x) / l, o = i * 4;
         PD.data[o] = F[i * 3]; PD.data[o + 1] = F[i * 3 + 1]; PD.data[o + 2] = F[i * 3 + 2]; PD.data[o + 3] = c1[i] ? 255 : c2[i] ? 170 : c3[i] ? 85 : 0;
         if (!c1[i]) continue;
-        const t = borne((E[i] - 10) / 34, 0, 1); if (t < .06) continue;
+        // (lot 299) les voiles et la coque plus pleines : le foc, peint translucide, laissait voir l'autre voilier au travers
+        const plein = formes.slice(0, 2).some((fo) => dansPoly(fo, x0 + x + .5, y0 + y + .5));
+        const t = borne(plein ? (E[i] - 4) / 14 : (E[i] - 10) / 34, 0, 1); if (t < .06) continue;
         for (let k = 0; k < 3; k++) VD.data[o + k] = F[i * 3 + k] + (pix(x + dx, y, k) - F[i * 3 + k]) / t;
         VD.data[o + 3] = Math.round(t * 255);
       }
@@ -504,9 +506,11 @@
       pc.className = 'bj-retouche'; pc.style.cssText = PXP(x0, y0, l, h);
       vc.className = 'bj-retouche bj-p-voilier';
       vc.style.cssText = PXP(x0, y0, l, h) + `;--bj-de:${n2(de / l * 100)}%;--bj-a:${n2(a / l * 100)}%;animation-duration:${duree}s;animation-delay:${n2(-((Date.now() / 1000 + n * 97) % duree))}s`;
-      out.push(pc, vc);
+      pieces.push(pc); voiles.push(vc);
     });
-    return out;
+    // (lot 299, « les 2 bateaux se transpercent ») les pièces d'abord (celle du petit recouvrait le grand quand il passait sur sa place),
+    // puis le voilier du large, puis le proche par-dessus : le grand passe DEVANT le petit
+    return [...pieces, ...voiles.reverse()];
   }
   // les fenêtres allumées (relevées dans l'atelier de l'image : le village de l'île, la maison du gardien ; [x, y, demi-largeur, demi-
   // hauteur]) : leur lueur vacille, chacune à son rythme ; chez le gardien, une fenêtre s'éteint de temps en temps, puis se rallume
@@ -531,21 +535,30 @@
       }).join('');
     return [s];
   }
-  // l'eau ondule : une copie de la mer, chaque ligne un peu décalée vers le bas et de côté (plus au premier plan qu'au large), qui
-  // apparaît et s'efface lentement : les rides peintes de l'eau semblent bouger. Ni les rochers de droite ni les voiliers (leur place
-  // est fondue dans l'image : leur reflet ne se dédouble pas)
-  function ondePhoto(img) {
-    const x0 = 0, y0 = 546, l = 1880, h = 210, c = d.createElement('canvas'); c.width = l; c.height = h;
-    const g = c.getContext('2d');
-    for (let y = 0; y < h; y++) {
-      const t = y / h, dy = .5 + 2.5 * t, dx = Math.sin(y / 4.7) * (.8 + 2.6 * t);
-      g.drawImage(img, x0 + dx, y0 + y - dy, l, 1, 0, y, l, 1);
-    }
-    g.globalCompositeOperation = 'destination-out'; g.filter = 'blur(6px)';
-    for (const { b: [a, b, e, f] } of VOILIERS) g.fillRect(a - x0 - 8, b - y0, e + 16, f + 8);
-    g.fillRect(-20, -20, l + 40, 24);   // (le haut fondu : la ligne d'horizon ne bouge pas)
-    c.className = 'bj-retouche bj-p-onde'; c.style.cssText = PXP(x0, y0, l, h);
-    return [c];
+  // l'eau ondule : deux copies de la mer, chaque ligne décalée de côté (en vague, plus au premier plan qu'au large) et un peu en hauteur,
+  // l'une dans un sens, l'autre dans l'autre ; elles prennent le relais l'une de l'autre : les rides peintes de l'eau se balancent.
+  // La mer copiée est celle de l'image SANS les voiliers (leurs pièces posées dessus, « pieces ») : elle ondule aussi là où ils
+  // étaient ; sans les pièces (un voilier raté), leur place est laissée hors du calque. Pas les rochers de droite.
+  function ondePhoto(img, pieces) {
+    const A = 1.4;   // (lot 299, « il n'y a pas d'animation sur la mer ? » : le premier réglage, une copie à 1, ne se voyait pas à la taille de l'accueil)
+    const x0 = 0, y0 = 546, l = 1880, h = 210, m = 8, src = d.createElement('canvas'); src.width = l; src.height = h + 2 * m;
+    const sg = src.getContext('2d');
+    sg.drawImage(img, x0, y0 - m, l, h + 2 * m, 0, 0, l, h + 2 * m);
+    const ok = pieces && pieces.length === VOILIERS.length;
+    if (ok) VOILIERS.forEach(({ b: [a, b] }, n) => sg.drawImage(pieces[n], a - x0, b - y0 + m));
+    return [1, -1].map((sens, k) => {
+      const c = d.createElement('canvas'); c.width = l; c.height = h;
+      const g = c.getContext('2d');
+      for (let y = 0; y < h; y++) {
+        const t = y / h, dy = sens * (.4 + 1.8 * t) * A, dx = sens * Math.sin(y / 4.2) * (1.4 + 5.2 * t) * A;
+        g.drawImage(src, dx, y + m - dy, l, 1, 0, y, l, 1);
+      }
+      g.globalCompositeOperation = 'destination-out'; g.filter = 'blur(6px)';
+      if (!ok) for (const { b: [a, b, e, f] } of VOILIERS) g.fillRect(a - x0 - 10, b - y0, e + 20, f + 8);
+      g.fillRect(-20, -20, l + 40, 24);   // (le haut fondu : la ligne d'horizon ne bouge pas)
+      c.className = 'bj-retouche bj-p-onde' + (k ? ' bj-p-onde2' : ''); c.style.cssText = PXP(x0, y0, l, h);
+      return c;
+    });
   }
   // les éclats : là où la mer est bien plus claire que sa ligne (le reflet du soleil ou de la lune), des paillettes qui s'allument tour à tour
   function eclatsPhoto(img) {
@@ -615,9 +628,13 @@
     const m = moulinPhoto(img, K); if (m) cal.append(...m);
     if (tele) return m ? cal : null;
     if (!nuit) suite.push(() => mouettesPhoto(img));
-    suite.push(() => ondePhoto(img));
+    // les voiliers : d'abord les pièces qui les effacent, puis l'eau qui ondule (copiée de la mer sans eux), les éclats, et enfin les
+    // voiliers qui avancent, par-dessus tout ; le feu de mât s'allume avec le phare
+    let pieces = [], voiles = [];
+    suite.push(() => { const v = voiliersPhoto(img, PHARE_ALLUME.test(nom)); voiles = v.filter((c) => c.classList.contains('bj-p-voilier')); pieces = v.filter((c) => !voiles.includes(c)); return pieces; });
+    suite.push(() => ondePhoto(img, pieces));
     if (!gris) suite.push(() => eclatsPhoto(img));
-    suite.push(() => voiliersPhoto(img, PHARE_ALLUME.test(nom)));   // (le feu de mât s'allume avec le phare)
+    suite.push(() => voiles);
     if (PHARE_ALLUME.test(nom)) suite.push(() => lumieresPhoto(img));
     if (nuit && !gris) suite.push(() => etoilesPhoto(img, nom.startsWith('clair-')));
     const pas = () => { try { cal.append(...suite.shift()()); } catch (e) { /* une pièce ratée : les autres bougent quand même */ } if (suite.length) setTimeout(pas, 40); };

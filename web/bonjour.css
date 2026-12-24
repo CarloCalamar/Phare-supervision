@@ -259,9 +259,10 @@
 @keyframes bj-p-volet { 0%, 70%, 90.6%, 100% { opacity: 0; } 70.6%, 90% { opacity: .94; } }
 .bj-p-eteint { animation: bj-p-eteint 60s linear infinite; }
 @keyframes bj-p-eteint { 0%, 70%, 90.6%, 100% { opacity: 1; } 70.6%, 90% { opacity: 0; } }
-/* l'eau ondule : la copie décalée de la mer (bonjour.js) apparaît et s'efface, par petits crans (sans carte graphique, la mer entière
-   refondue à chaque image coûtait 4,5 points d'un cœur ; par crans, 2, et le pas ne se voit pas) */
+/* l'eau ondule : deux copies décalées de la mer (bonjour.js), en sens opposés, prennent le relais l'une de l'autre, par petits crans
+   (sans carte graphique, la mer refondue à chaque image coûtait 4,5 points d'un cœur pour une copie ; par crans, 2, et le pas ne se voit pas) */
 .bj-p-onde { opacity: 0; animation: bj-p-onde 4.5s steps(20) infinite alternate; }
+.bj-p-onde2 { animation-delay: -4.5s; }
 @keyframes bj-p-onde { to { opacity: .9; } }
 @keyframes bj-p-plane { to { transform: translate(7px, -3px); } }
 @keyframes bj-p-eclat { 0%, 100% { opacity: 0; transform: scaleX(.3); } 50% { opacity: .95; transform: scaleX(1); } }
